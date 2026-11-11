@@ -456,8 +456,9 @@ without a new form, and widening types belongs to a different design.
    aliases them after its imports, as the compiler's modules already did — the stage-1
    drivers, suites and fixtures, which stage 0 runs, and `std/`'s modules and tests; the
    language server reads files through `I.read`. Two fixtures call `box_ptr`, `unbox` and
-   `array_ptr` through the keyword itself: lowering recognises those by the `prim` node it
-   is handed, which a call through a top-level alias is not. Test programs inside the
-   suites' strings write `$primitives.name`. The Zig root-block test checks the root binds
+   `array_ptr` through the keyword itself: lowering recognised those by the `prim` node it
+   is handed, which a call through a top-level alias is not; it now knows them by their
+   marker types, as inference does, and inference a module's alias (`M.unbox`) too
+   (`ffi_alias.mpl`). Test programs inside the suites' strings write `$primitives.name`. The Zig root-block test checks the root binds
    none of them.
 7. **Arrays**, by the same principle, separately.

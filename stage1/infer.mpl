@@ -3414,22 +3414,36 @@ $decl infer_call_std $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_
 $decl ffi_member $func ($decl nm "")
   $if ($call P.or ($call eq_str (nm, "box_ptr"),
                   $call P.or ($call eq_str (nm, "unbox"), $call eq_str (nm, "array_ptr")))) nm ""
+// The intrinsic a marker type stands for, or "".
+$decl ffi_marker $func ($decl t T.proto_ty)
+  $if ($call T.same (t, T.ffi_box)) "box_ptr"
+  ($if ($call T.same (t, T.ffi_unbox)) "unbox"
+  ($if ($call T.same (t, T.ffi_array)) "array"
+  ($if ($call T.same (t, T.ffi_at)) "at"
+  ($if ($call T.same (t, T.ffi_alen)) "alen"
+  ($if ($call T.same (t, T.ffi_aptr)) "array_ptr" "")))))
 $decl ffi_named $func ($decl e env.node, $decl c Pa.proto_node) {
   $decl f   $call lookup (e, $call callee_name (c))
   // By the marker alone, as lowering's `ffi_l` does: an alias of the intrinsic is the
   // intrinsic, whatever it is called, and a user's own `unbox` has no marker type.
-  $decl t   f.ty
-  $decl ret $if ($call not (f.ok)) ""
-      ($if ($call T.same (t, T.ffi_box)) "box_ptr"
-      ($if ($call T.same (t, T.ffi_unbox)) "unbox"
-      ($if ($call T.same (t, T.ffi_array)) "array"
-      ($if ($call T.same (t, T.ffi_at)) "at"
-      ($if ($call T.same (t, T.ffi_alen)) "alen"
-      ($if ($call T.same (t, T.ffi_aptr)) "array_ptr" ""))))))
+  $decl ret $if ($call not (f.ok)) "" ($call ffi_marker (f.ty))
+}.ret
+// A module's alias, `M.unbox`: a name's block holding the member at a marker type.
+$decl ffi_field $func ($decl e env.node, $decl c proto_projn) {
+  $decl f   $call lookup (e, $call callee_name (c.target))
+  $decl t   $call T.unroll ($call deref_ty (f.ty))
+  $decl ret $if ($call not (f.ok)) "" ($match t (
+      $case {$prop tag "block"} {
+        $decl fd   $call T.find_field (t.fields, c.field)
+        $decl pr   $call T.find_prop (t.props, c.field)
+        $decl ret2 $if ($call not ($call eq_str (fd.name, ""))) ($call ffi_marker (fd.ty))
+                       ($if ($call not ($call eq_str (pr.name, ""))) ($call ffi_marker (pr.ty)) "")
+      }.ret2,
+      $case t ""))
 }.ret
 $decl ffi_which $func ($decl e env.node, $decl c Pa.proto_node) $match c (
   $case {$prop tag "proj_name"}
-    $if ($call is_primitives (c.target)) ($call ffi_member (c.field)) "",
+    $if ($call is_primitives (c.target)) ($call ffi_member (c.field)) ($call ffi_field (e, c)),
   $case c ($call ffi_named (e, c))
 )
 

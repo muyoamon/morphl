@@ -5197,20 +5197,19 @@ $decl lower_call $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
 // because the root block cannot say "for any T". Inference typed the call; here the
 // intrinsic is given the monomorphic signature this call needs — `(&T) -> Int` with the
 // storage passed as itself, `(Int, T) -> &^T`, `(Int, T) -> [T]`, `([T], Int) -> &mut T`
-// or `([T]) -> Int` — so the backend sees an ordinary prim call.
+// or `([T]) -> Int` — so the backend sees an ordinary prim call. The intrinsic is known by
+// its marker type alone, as inference knows it: through an alias — `$decl unbox
+// $primitives.unbox`, a global — the callee is a read of the alias, which the new prim node
+// stands in for, so only a callee with no effect of its own (`ir_pure`) is answered.
 $decl ffi_l $func ($decl f proto_lres) {
-  $decl x   f.ir
   $decl t   f.ty
-  $decl ret $match x (
-      $case {$prop tag "prim"}
-        $if ($call T.same (t, T.ffi_box)) "box_ptr"
-        ($if ($call T.same (t, T.ffi_unbox)) "unbox"
-        ($if ($call T.same (t, T.ffi_array)) "array"
-        ($if ($call T.same (t, T.ffi_at)) "at"
-        ($if ($call T.same (t, T.ffi_alen)) "alen"
-        ($if ($call T.same (t, T.ffi_aptr)) "array_ptr" ""))))),
-      $case x ""
-    )
+  $decl ret $if ($call ir_pure (f.ir))
+      ($if ($call T.same (t, T.ffi_box)) "box_ptr"
+      ($if ($call T.same (t, T.ffi_unbox)) "unbox"
+      ($if ($call T.same (t, T.ffi_array)) "array"
+      ($if ($call T.same (t, T.ffi_at)) "at"
+      ($if ($call T.same (t, T.ffi_alen)) "alen"
+      ($if ($call T.same (t, T.ffi_aptr)) "array_ptr" "")))))) ""
 }.ret
 
 // An array's element type, read the way inference's `arr_elem` reads it.
