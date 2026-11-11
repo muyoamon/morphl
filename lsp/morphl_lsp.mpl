@@ -234,16 +234,50 @@ $decl hex2 $func ($decl s "", $decl i 0)
                    ($call add ($call mul (hi, 16), lo))
   }.ret2
 
-// The file a `file://` URI names, with its `%XX` escapes decoded; anything else as it is.
+// The byte the escape `%XX` at `i` stands for, or -1 when there is none there.
+$decl esc_byte $func ($decl s "", $decl i 0)
+  $if ($call Co.and ($call lt (i, $call len (s)), $call eq ($call byte (s, i), 37)))
+      ($call hex2 (s, $call add (i, 1))) -1
+
+// A URI's escapes are bytes (RFC 3986), and a `Str` is UTF-8 (§3.1): a code point past
+// U+007F is the escapes of its encoding, one lead byte and its continuation bytes, which
+// `utf8_at` reads back from the escape after the lead, `k` still to come. `{cp, next}`, the
+// code point and where its last escape ends, or `cp` -1 when a continuation byte is not one.
+$decl utf8_go $func ($decl s "", $decl i 0, $decl k 0, $decl acc 0)
+  $if ($call eq (k, 0)) { $decl cp acc  $decl next i } {
+    $decl c    $call esc_byte (s, i)
+    $decl ret2 $if ($call Co.and ($call lt (127, c), $call lt (c, 192)))
+                   ($call utf8_go (s, $call add (i, 3), $call sub (k, 1),
+                                   $call add ($call mul (acc, 64), $call sub (c, 128))))
+                   { $decl cp -1  $decl next i }
+  }.ret2
+// The code point whose lead byte `c` is the escape at `i`, or `cp` -1 when the escapes from
+// there are not a well-formed encoding of one: a stray continuation byte, a lead with too
+// few after it, more bytes than the code point needs, a surrogate, or past U+10FFFF.
+$decl utf8_at $func ($decl s "", $decl i 0, $decl c 0) {
+  $decl w   $if ($call lt (c, 194)) 0 ($if ($call lt (c, 224)) 2
+                ($if ($call lt (c, 240)) 3 ($if ($call lt (c, 245)) 4 0)))
+  $decl lo  $if ($call eq (w, 2)) 128 ($if ($call eq (w, 3)) 2048 65536)
+  $decl r   $if ($call eq (w, 0)) { $decl cp -1  $decl next i }
+                ($call utf8_go (s, $call add (i, 3), $call sub (w, 1),
+                    $call band (c, $if ($call eq (w, 2)) 31 ($if ($call eq (w, 3)) 15 7))))
+  $decl ok  $call Co.and ($call Co.not ($call lt (r.cp, lo)),
+                $call Co.and ($call lt (r.cp, 1114112),
+                    $call Co.not ($call Co.and ($call lt (55295, r.cp), $call lt (r.cp, 57344)))))
+  $decl ret $if ok r { $decl cp -1  $decl next i }
+}.ret
+
+// The file a `file://` URI names, with its `%XX` escapes decoded; anything else as it is,
+// an escape that does not stand for UTF-8 included.
 $decl unescape_go $func ($decl s "", $decl i 0, $decl start 0, $decl b S.proto_text)
-  $if ($call lt (i, $call len (s)))
-      ($if ($call eq ($call byte (s, i), 37)) {
-         $decl h    $call hex2 (s, $call add (i, 1))
-         $decl ret2 $if ($call lt (h, 0)) ($call unescape_go (s, $call add (i, 1), start, b))
-             ($do ($call b.write ($call slice (s, start, i)))
-                  ($do ($call b.code (h))
-                       ($call unescape_go (s, $call add (i, 3), $call add (i, 3), b))))
-       }.ret2 ($call unescape_go (s, $call add (i, 1), start, b)))
+  $if ($call lt (i, $call len (s))) {
+    $decl c    $call esc_byte (s, i)
+    $decl u    $if ($call lt (127, c)) ($call utf8_at (s, i, c))
+                   { $decl cp c  $decl next $call add (i, 3) }
+    $decl ret2 $if ($call lt (u.cp, 0)) ($call unescape_go (s, $call add (i, 1), start, b))
+        ($do ($call b.write ($call slice (s, start, i)))
+             ($do ($call b.code (u.cp)) ($call unescape_go (s, u.next, u.next, b))))
+  }.ret2
       ($call b.write ($call slice (s, start, i)))
 $decl uri_path $func ($decl uri "")
   $if ($call S.starts_with (uri, "file://")) {

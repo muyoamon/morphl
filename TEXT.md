@@ -425,8 +425,9 @@ without a new form, and widening types belongs to a different design.
    paths, a diagnostic from another file, the two failure messages, a root under the
    workspace — is written into a frame text, a header name is compared without lowering it
    first, and a URI's `%XX` is read with `J.hex_val` rather than `J.hex4` over `"00"`. A
-   decoded `%XX` above 127 is still written as the code point of that value, not the byte,
-   as before. `std/str_test.mpl` lost the builder's six checks (55 to 49); `test-lsp`'s
+   decoded `%XX` above 127 was written as the code point of that value, not the byte, as it
+   always had been, so `caf%C3%A9` named `cafÃ©`; the escapes of a code point's UTF-8
+   encoding are now read as that code point, and ones that encode none stay as written. `std/str_test.mpl` lost the builder's six checks (55 to 49); `test-lsp`'s
    recorded session replies byte for byte as before.
 5f. **A double's digits written into the text.** Done. `F.float` writes what `to_str`
    answers — the shortest of 15, 16 and 17 significant digits that reads back, in `%g`'s

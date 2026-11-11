@@ -41,6 +41,15 @@ msgs = [
     {"method": "textDocument/didOpen",
      "params": {"textDocument": {"uri": "file:///nonexistent/ws/big.mpl", "version": 1,
                                  "text": big}}},
+    # A URI's escapes are UTF-8 bytes, decoded as a code point each: the failing import names
+    # the directory decoded. Escapes that are not a code point's encoding stay as written —
+    # a lead byte without its continuation, an encoded surrogate.
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": "file:///nonexistent/caf%C3%A9%F0%9F%98%80/x.mpl",
+                                 "version": 1, "text": "$decl m $import \"nope\"\n"}}},
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": "file:///nonexistent/bad%C3x%ED%A0%80%41/y.mpl",
+                                 "version": 1, "text": "$decl m $import \"nope\"\n"}}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]
