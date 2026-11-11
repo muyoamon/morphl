@@ -3,6 +3,9 @@
 // place the caller lent into a cell this call made, and a constructor keeping a place its
 // caller lent, which its deferral writes through. Each aliases rather than copies, which the
 // answers show. Both stages run it; stage 0 checks none of §5.3a.
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+
 $decl ival $func ($decl x 0) x
 
 // A: 9 written through `loc` is read through `s.r`, beside storage of `s`'s own: 11.

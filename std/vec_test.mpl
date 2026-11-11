@@ -6,6 +6,7 @@ $decl C $import "std/core"
 $decl Q $import "std/seq"
 $decl T $import "std/test"
 $decl V $import "std/vec"
+$decl concat $primitives.concat
 
 $decl ivec $specialize V.vec 0
 $decl svec $specialize V.vec ""

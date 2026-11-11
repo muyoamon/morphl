@@ -8,6 +8,8 @@
 // is an effect's, released at its item's end; "e " and the module's "u " run at exit,
 // after the answer, the entry's first.
 $decl U    $import "ctor_util"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 $decl log  $mut $alloc ""
 $decl ival $func ($decl x 0) x
 $decl sval $func ($decl x "") x

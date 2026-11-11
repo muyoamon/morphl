@@ -4,6 +4,9 @@
 // releases nothing.
 // A top-level place: a function naming it captures nothing (it is a static, read where it
 // is), so `cell`'s deferral may write it from an `$alloc`ed block (§5.3a: A0 is about age).
+$decl raw_alloc $primitives.raw_alloc
+$decl raw_free  $primitives.raw_free
+
 $decl dropped $mut $new 0
 $decl ival    $func ($decl x 0) x
 

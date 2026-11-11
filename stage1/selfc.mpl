@@ -8,6 +8,7 @@
 // can be diffed byte-for-byte.
 $decl C $import "compiler"
 $decl P $import "prelude"
+$decl read_file $primitives.read_file
 
 $decl tf  $call read_file ("target")
 $decl raw $match tf (

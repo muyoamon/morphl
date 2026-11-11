@@ -24,6 +24,8 @@
 // `main`'s answer — the number that passed — is the whole of stdout.
 
 $decl C $import "std/core"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl proto { $prop name ""  $prop run $func () C.bool }
 $decl test  $traitsof proto

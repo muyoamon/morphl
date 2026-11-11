@@ -10,6 +10,9 @@
 // 5050 * 10^10 + 110 * 10^8 + 55 * 10^6 + 3200 * 10^3 + 320 = 50511058200320: the two
 // sums, the allocations the arena served, and the bytes each build used.
 
+$decl raw_alloc $primitives.raw_alloc
+$decl raw_free  $primitives.raw_free
+
 $decl ival $func ($decl x 0) x
 
 // The arena's state, made before `allocator` is rebound, so from the root's.

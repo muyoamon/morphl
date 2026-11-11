@@ -5,6 +5,7 @@
 $decl C $import "std/core"
 $decl R $import "std/result"
 $decl T $import "std/test"
+$decl int_to_str $primitives.int_to_str
 
 $decl ires $specialize R.result (0, "")
 // Both sides `Str`, which is why the members are tag blocks.

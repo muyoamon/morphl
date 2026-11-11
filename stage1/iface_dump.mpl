@@ -12,6 +12,8 @@ $decl T  $import "types"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
 $decl Y  $import "tyio"
+$decl concat    $primitives.concat
+$decl read_file $primitives.read_file
 
 $decl pick $func ($decl fs T.fields.node, $decl nm "") $match fs (
   $case {$prop tag "cons"}

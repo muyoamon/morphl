@@ -5408,12 +5408,12 @@ $decl lower_override $func ($decl st proto_lst, $decl e benv.node, $decl n proto
 
 // A projection by name. A block literal projected on the spot is discarded there: a scope
 // (§4.15a). DEFER.md step 5: a projection consumes what its value does not hold (`consume_at`).
-// §8's `$primitives.name`: the root block's intrinsic of that name, looked up in the root's
-// own environment (`st.rootenv`), so no binding between here and the root stands in for it.
-// The node is the one a root name lowers to, so the C is the same. Inference has refused a
-// name that is not a member.
+// §8's `$primitives.name`: the intrinsic of that name, which the root binds as `$p:<name>`
+// (inference's `prim_key`), a name no source can write, so nothing but the keyword reaches it.
+// The node is the one a root name lowered to before TEXT.md's step 6, so the C is the same.
+// Inference has refused a name that is not a member.
 $decl lower_primitive $func ($decl st proto_lst, $decl n proto_projn) {
-  $decl f   $call lookup ($call benv.val (st.rootenv), n.field)
+  $decl f   $call lookup ($call benv.val (st.rootenv), $call concat ("$p:", n.field))
   // The byte type and `view` are `$primitives`' own, with no root binding (`T.prim_extra`).
   $decl x   $call T.prim_extra (n.field)
   $decl ret $if ($if f.hit true x.ok) {

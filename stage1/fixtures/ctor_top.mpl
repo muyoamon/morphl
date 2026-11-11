@@ -8,10 +8,10 @@
 //   c5  another module's member, through its block's field, run after the entry's.
 $decl U $import "ctor_top_util"
 
-$decl mk  $func ($decl n 0) $new { $decl v n  $defer $call print ($call concat ("a",
-              $call concat ($call int_to_str (v), " "))) }
-$decl mk2 $func ($decl n 0) $new { $decl v n  $defer $call print ($call concat ("b",
-              $call concat ($call int_to_str (v), " "))) }
+$decl mk  $func ($decl n 0) $new { $decl v n  $defer $call print ($call $primitives.concat ("a",
+              $call $primitives.concat ($call $primitives.int_to_str (v), " "))) }
+$decl mk2 $func ($decl n 0) $new { $decl v n  $defer $call print ($call $primitives.concat ("b",
+              $call $primitives.concat ($call $primitives.int_to_str (v), " "))) }
 $decl mke $func ($decl n 0) $new { $decl v n  $defer $call print ("e ") }
 
 $decl chosen $if ($call lt (2, 1)) mk mk2

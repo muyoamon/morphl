@@ -13,12 +13,15 @@
 //               "q"; failed, nothing was built and nothing runs.
 // The number is each call's answer, a digit apiece; the last is the failed parse's 0.
 
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+
 $decl log $mut $alloc ""
 $decl say $func ($decl s "") $set log ($call concat (log, s))
 
 $decl mk $func ($decl n 0) $new {
   $decl v n
-  $defer $call say ($call int_to_str (v))
+  $defer $call say ($call $primitives.int_to_str (v))
 }
 
 $decl pick  $func ($decl c $union (false, true)) $if c ($call mk (1)) ($call mk (2))

@@ -5,6 +5,8 @@
 // reference or the failure, `<&T, none>`, and the caller runs the block's deferrals only when
 // it was built. Each case appends digits to `log`, so the answer is the order.
 $decl U    $import "ctor_util"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 $decl log  $mut $alloc ""
 $decl sval $func ($decl x "") x
 $decl say  $func ($decl d 0) $set log ($call concat ($call sval (log), $call int_to_str (d)))

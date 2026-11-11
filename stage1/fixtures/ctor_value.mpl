@@ -18,6 +18,8 @@
 // The number is each call's answer, a digit apiece, then `U.hits` and `deep`'s and `chosen`'s.
 
 $decl U $import "ctor_value_util"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl log $mut $alloc ""
 $decl say $func ($decl s "") $set log ($call concat (log, s))

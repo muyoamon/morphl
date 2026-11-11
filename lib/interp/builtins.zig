@@ -31,11 +31,11 @@ const Scope = value.Scope;
 const Field = value.Field;
 
 /// §8's `$primitives`: the members a projection off the keyword may name. Stage 0 answers
-/// each with the root block's builtin of that name, which the root still binds until
-/// TEXT.md's step 6; stage 1's `prim_members` in `infer.mpl` must list the same names. The
-/// byte type and `view` have no root binding, and stage 0 refuses them: a byte is storage
-/// written through `unbox`, which BOOTSTRAP 1.2 keeps out of the subset with the rest of
-/// the FFI group.
+/// each with the builtin of that name in `table`, which the root block does not bind
+/// (TEXT.md's step 6), so nothing but the keyword reaches it; stage 1's `prim_members` in
+/// `infer.mpl` must list the same names. The byte type and `view` have no builtin, and
+/// stage 0 refuses them: a byte is storage written through `unbox`, which BOOTSTRAP 1.2
+/// keeps out of the subset with the rest of the FFI group.
 pub const primitives = [_][]const u8{
     "concat",    "concat_all", "to_str",    "int_to_str", "from_code", "read_file",
     "u8",        "to_u8",      "of_u8",     "view",       "str_ptr",   "str_from_ptr",
@@ -50,6 +50,7 @@ pub fn rootScope(arena: Allocator, rt: *Runtime) Error!*Scope {
     // shadowable name). Scopes compare names by identity, so an intrinsic
     // defined with a Zig literal would be invisible to source that names it.
     for (&table) |*b| {
+        if (isPrimitive(b.name)) continue;
         _ = try define(scope, try rt.pool.intern(b.name), .{ .builtin = b });
     }
 
@@ -68,6 +69,21 @@ pub fn rootScope(arena: Allocator, rt: *Runtime) Error!*Scope {
     }));
 
     return scope;
+}
+
+pub fn isPrimitive(name: []const u8) bool {
+    for (primitives) |m| {
+        if (std.mem.eql(u8, m, name)) return true;
+    }
+    return false;
+}
+
+/// `$primitives.name`'s builtin, or null for a member stage 0 does not have.
+pub fn primitiveBuiltin(name: []const u8) ?*const value.Builtin {
+    for (&table) |*b| {
+        if (std.mem.eql(u8, b.name, name)) return b;
+    }
+    return null;
 }
 
 fn define(scope: *Scope, name: []const u8, v: Value) Error!void {
@@ -616,19 +632,25 @@ test "the root block is complete per BOOTSTRAP 2" {
     for ([_][]const u8{
         // Numeric, comparison, strings, conversion, arrays, control.
         "add",        "sub",        "mul",   "div",  "mod",   "neg",   "lt",
-        "eq",         "to_float",   "to_int", "to_str",
+        "eq",         "to_float",   "to_int",
         "add_wrap",   "sub_wrap",   "mul_wrap", "add_sat", "sub_sat", "mul_sat",
         "band",       "bor",        "bxor",  "shl",  "shr",
-        "eq_int",     "eq_str",     "concat", "concat_all", "len", "slice", "byte",
-        "int_to_str", "str_to_int", "from_code", "array", "at", "alen", "panic",
+        "eq_int",     "eq_str",     "len", "slice", "byte",
+        "str_to_int", "array", "at", "alen", "panic",
         // Shapes (§4.15) and platform.
-        "err",        "none",       "print", "eprint", "read_file", "write_file", "args",
-        "run",        "errno",      "str_ptr",    "str_from_ptr", "array_ptr", "box_ptr", "unbox",
-        "raw_alloc",  "raw_free",   "allocator",
+        "err",        "none",       "print", "eprint", "write_file", "args",
+        "run",        "errno",      "allocator",
     }) |name| {
         if (scope.findLocalText(name) == null) {
             std.debug.print("root block is missing '{s}'\n", .{name});
             return error.MissingIntrinsic;
+        }
+    }
+    // TEXT.md's step 6: what §8 moved behind `$primitives` is the keyword's alone.
+    for (primitives) |name| {
+        if (scope.findLocalText(name) != null) {
+            std.debug.print("the root block binds $primitives' '{s}'\n", .{name});
+            return error.PrimitiveInRoot;
         }
     }
 }

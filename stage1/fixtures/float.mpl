@@ -11,6 +11,9 @@
 //
 // -3 + -1 + 123 + 0 + 1 + 7 + -1 + 0 = 126.
 
+$decl concat $primitives.concat
+$decl to_str $primitives.to_str
+
 $decl say $func ($decl s "") $call print ($call concat (s, " "))
 
 $decl b2i $func ($decl c $union (false, true)) $if c 1 0

@@ -8,6 +8,8 @@
 // keeps its type as an interned *index*, so the nodes `shw_fields` built across
 // that call could not be revised — and `shw_fields` was only ever re-lowered
 // when it named *itself*, which is not what a group does.
+$decl concat $primitives.concat
+
 $fwd shw
 
 $decl shw_fields $func ($decl n 0, $decl acc "")

@@ -11,6 +11,7 @@
 $decl C  $import "compiler"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
+$decl read_file $primitives.read_file
 
 $decl path "stage1/lexer.mpl"
 

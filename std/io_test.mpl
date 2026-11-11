@@ -6,6 +6,7 @@ $decl L $import "std/list"
 $decl I $import "std/io"
 $decl S $import "std/str"
 $decl T $import "std/test"
+$decl concat $primitives.concat
 
 $decl strs $specialize L.list ""
 $decl ws   $specialize L.list I.writer

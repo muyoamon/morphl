@@ -12,6 +12,8 @@
 // The numbers are `hits` and the calls' answers summed.
 
 $decl U $import "ctor_alias_util"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl log $mut $alloc ""
 $decl say $func ($decl s "") $set log ($call concat (log, s))

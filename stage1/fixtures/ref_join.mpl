@@ -4,6 +4,8 @@
 // had one). Read as a value it is `Str`, member by member, and lowering reads it through
 // with a `switch`. A function's result keeps the reference (§5.4), so `pick` and `num`
 // carry the union to every position below.
+$decl concat $primitives.concat
+
 $decl s $new "ab"
 $decl m $mut $new 5
 $decl pick $func ($decl c $union (true, false)) $if c s "xyz"

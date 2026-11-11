@@ -4,6 +4,9 @@
 // `tricky` holds a quote, a backslash, a newline and a two-byte UTF-8 code
 // point — so its length is 9 bytes, not 7 characters, and the C literal it
 // emits has to survive all four.
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+
 $decl greet $func ($decl who "") $call concat ("hello, ", $call concat (who, "!"))
 
 $decl tricky "a\"b\\c\nd\u{00e9}"

@@ -11,6 +11,8 @@
 $decl C  $import "compiler"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
+$decl concat    $primitives.concat
+$decl read_file $primitives.read_file
 
 $decl pick $func ($decl want "", $decl fs C.ir.ofiles.node) $match fs (
   $case {$prop tag "cons"}

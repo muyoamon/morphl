@@ -2,6 +2,8 @@
 // is inline, and a `$func` or a `$prop`'s `$func` naming it captures nothing — the lifted
 // form of a file's `$decl isub sub`. `count` runs 2,000,000 deep through the aliases, so a
 // self tail call that stopped being one would overflow at -O0 (§7.7).
+$decl concat $primitives.concat
+
 $decl main $func () {
   $decl ilt   lt
   $decl isub  sub

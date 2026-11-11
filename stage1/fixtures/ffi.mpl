@@ -10,6 +10,9 @@
 // invalid UTF-8 is `none` (+ 100000), zero bytes from a null address is the empty
 // `Str` (+ 1000000), and a negative length is `none` (+ 10000000) — 11117493.
 
+$decl str_ptr      $primitives.str_ptr
+$decl str_from_ptr $primitives.str_from_ptr
+
 $decl ival $func ($decl x 0) x
 
 $decl sum_bytes  $extern "host_sum_bytes"  $func ($decl p 0, $decl n 0) 0
@@ -36,10 +39,10 @@ $decl main $func () {
   $decl w1   $set a1 "de"
   $decl a2   $call at (av, 2)
   $decl w2   $set a2 "fghij"
-  $decl r1   $call total_len ($call array_ptr (av), $call alen (av))
-  $decl r2   $call bump ($call box_ptr (cell))
+  $decl r1   $call total_len ($call $primitives.array_ptr (av), $call alen (av))
+  $decl r2   $call bump ($call $primitives.box_ptr (cell))
   $decl r3   $call ival (cell)
-  $decl p    $call unbox ($call point (), { $decl x 0  $decl y 0 })
+  $decl p    $call $primitives.unbox ($call point (), { $decl x 0  $decl y 0 })
   $decl r4   $call add ($call mul (p.x, 100), p.y)
   $decl w3   $set p { $decl x 9  $decl y 8 }
   $decl r5   $call point_sum ()

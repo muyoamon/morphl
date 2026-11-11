@@ -24,6 +24,9 @@
 //
 // 42 - 1 - 1 - 1 - 7 + 2 - 1 + 0 = 33.
 
+$decl from_code $primitives.from_code
+$decl read_file $primitives.read_file
+
 $decl num $func ($decl s "") {
   $decl r $call str_to_int (s)
   $decl ret $match r (

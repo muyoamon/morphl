@@ -16,6 +16,9 @@
 $decl C $import "compiler"
 $decl T $import "types"
 $decl P $import "prelude"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+$decl read_file  $primitives.read_file
 
 $decl argv $call args ()
 $decl path $if ($call lt (0, $call alen (argv)))

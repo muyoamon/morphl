@@ -14,14 +14,16 @@
 $decl C $import "std/core"
 $decl L $import "std/list"
 $decl M $import "std/mem"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl strs $specialize L.list ""
 $decl cl   strs.cell
 
 // ---------------------------------------------------------------- joining
 
-// §8's, named before this module's own `concat_all` shadows it (§4.1).
-$decl cat_all concat_all
+// §8's, which this module's own `concat_all` is built on.
+$decl cat_all $primitives.concat_all
 
 // The pieces go into an array of their count, which `cat_all` copies into one allocation.
 $decl fill_back $func ($decl a $call array (0, ""), $decl xs strs.node, $decl i 0) $match xs (

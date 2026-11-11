@@ -13,6 +13,7 @@ $decl E  $import "emit"
 $decl IR $import "ir"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
+$decl concat $primitives.concat
 
 $decl not P.not
 
@@ -223,7 +224,7 @@ $decl t15 $call check ("global data is read from its static",
 // ----------------------------------------------------------------- strings
 
 $decl str_c $call compile ($call concat (
-  "$decl greet $func ($decl who \"\") $call concat (\"hi \", who) ",
+  "$decl greet $func ($decl who \"\") $call $primitives.concat (\"hi \", who) ",
   "$decl main $func () $call greet (\"x\") "))
 
 $decl t16 $call check ("a program using Str emits cleanly",

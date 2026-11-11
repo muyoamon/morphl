@@ -4,6 +4,7 @@
 
 $decl C $import "std/core"
 $decl T $import "std/test"
+$decl int_to_str $primitives.int_to_str
 
 $decl idiv    $func ($decl a 0, $decl b 0)
   $if ($call eq (b, 0)) ($call C.fail ("division by zero")) ($call div (a, b))

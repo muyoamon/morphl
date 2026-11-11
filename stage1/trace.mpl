@@ -4,6 +4,8 @@ $decl I  $import "infer"
 $decl T  $import "types"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl nl $func ($decl s "") $do ($call print (s)) ($call print ("\n"))
 $decl on $call T.enable_trace ()

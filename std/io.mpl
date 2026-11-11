@@ -9,6 +9,8 @@
 $decl C $import "std/core"
 $decl L $import "std/list"
 $decl S $import "std/str"
+$decl concat    $primitives.concat
+$decl read_file $primitives.read_file
 
 $decl strs $specialize L.list ""
 

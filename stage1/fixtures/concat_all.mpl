@@ -9,6 +9,10 @@
 //   6          `concat_all` as a value, through an alias;
 //   a-b-c      and passed to a function taking one.
 
+$decl concat     $primitives.concat
+$decl concat_all $primitives.concat_all
+$decl int_to_str $primitives.int_to_str
+
 $decl fill $func ($decl a $call array (0, ""), $decl i 0, $decl s "")
   $if ($call lt (i, $call alen (a)))
       ($do ($set ($call at (a, i)) s) ($call fill (a, $call add (i, 1), s)))

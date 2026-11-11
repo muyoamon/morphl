@@ -7,6 +7,9 @@
 // deferral ran as soon as its instance was built (compiled 123564978123112), and §5.3a did
 // not count the instance as a place at all, so returning one was accepted
 // (`tmpl_escape.mpl`).
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+
 $decl log  $mut $alloc 0
 $decl ival $func ($decl x 0) x
 $decl say  $func ($decl d 0) $set log ($call add ($call mul ($call ival (log), 10), d))

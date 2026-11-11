@@ -5,6 +5,9 @@
 //
 // Each line is printed; the answer is a checksum of the cases that fit in a line.
 
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+
 $decl id $func ($decl x 0) x
 
 $decl big   9223372036854775807

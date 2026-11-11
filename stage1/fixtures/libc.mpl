@@ -7,6 +7,8 @@
 // `abs (-42)`, where `strchr` found the `l` (through its pointer result), and `abs` used
 // as a value through the wrapper a function value points at.
 
+$decl str_ptr $primitives.str_ptr
+
 $decl puts   $extern "int puts(const char *)"            $func ($decl s 0) 0
 $decl strlen $extern "size_t strlen(const char *)"       $func ($decl s 0) 0
 $decl abs    $extern "int abs(int)"                      $func ($decl n 0) 0

@@ -10,6 +10,7 @@ $decl T  $import "types"
 $decl I  $import "infer"
 $decl IR $import "ir"
 $decl L  $import "lower"
+$decl concat $primitives.concat
 
 // A morphl program, as a string, so the answer depends on nothing outside.
 $decl src $call concat ("$decl twice $func ($decl n 0) $call add (n, n) ",

@@ -3,6 +3,9 @@
 // the backend laid it out as two `int64_t`s — then wrote a `Str` into one, which `cc`
 // refused. Every shape below reads no payload: a `$match` on the call itself, the same
 // through an alias, an overload's candidate, and results bound and never read.
+$decl from_code $primitives.from_code
+$decl read_file $primitives.read_file
+
 $decl rf read_file
 $decl main $func () {
   $decl a   $match ($call read_file ("/nonexistent/x")) ($case {$prop tag "some"} 1, $case () 2)

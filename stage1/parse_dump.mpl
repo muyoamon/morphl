@@ -10,6 +10,9 @@
 
 $decl Pa $import "parser"
 $decl P  $import "prelude"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+$decl read_file  $primitives.read_file
 
 $decl not P.not
 

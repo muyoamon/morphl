@@ -10,6 +10,8 @@
 // The round trip is the test that matters: §8 requires the two implementations of an
 // intrinsic to agree, and writing bytes out and reading them back checks both halves
 // against each other rather than against an assumption.
+$decl read_file $primitives.read_file
+
 $decl path "/tmp/mpl_write_fixture.txt"
 
 $decl wrote $call write_file (path, "morphl")

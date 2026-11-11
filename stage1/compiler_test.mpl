@@ -13,6 +13,8 @@ $decl IR $import "ir"
 $decl T  $import "types"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl not P.not
 

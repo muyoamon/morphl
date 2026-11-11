@@ -11,6 +11,9 @@
 // template at two argument types (4, 2). 351742.
 
 // 1. Counts up to 3.
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+
 $decl upto $template T {
   $decl n T
   $decl m $if ($call lt (n, 3)) ($specialize upto ($call add (n, 1))).m n

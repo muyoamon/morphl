@@ -6,6 +6,7 @@
 // (5 + 10) + (3 + 20) + 9 = 47: two implementations through a function in another
 // module, and the scalar read directly off an object made here ("apple!!!!").
 $decl U $import "tscalar_util"
+$decl concat $primitives.concat
 
 $decl apple { $prop name "apple"  $prop size $func () 10 }
 $decl fig   { $prop name "fig"    $prop size $func () 20 }

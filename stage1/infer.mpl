@@ -808,31 +808,42 @@ $decl errno_t $call T.t_func (T.tys.nil, T.t_int)
 // §8's `concat_all (parts)`: the pieces of a `[Str]` joined in one allocation (STRINGS.md).
 $decl catall_t $call T.t_func ($call T.tys.cons (arr_str, T.tys.nil), T.t_str)
 
+// §8's `$primitives`: the members with a binding of their own, typed as the root block
+// typed them before TEXT.md's step 6. The root binds each under `$p:<name>` (`prim_key`),
+// which no source can write (§2.1: no identifier starts with `$`), so the keyword reaches
+// them and nothing else does — lowering, handed this environment, finds them the same way.
+$decl prim_env
+  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
+  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (env.nil,
+    "concat", ss_s), "concat_all", catall_t), "to_str", tostr), "int_to_str", i_s),
+    "from_code", $call T.t_func ($call T.tys.cons (T.t_int, T.tys.nil), opt_str)),
+    "read_file", $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), opt_str)),
+    "str_ptr", s_i), "str_from_ptr", strf_t), "array_ptr", T.ffi_aptr), "box_ptr", T.ffi_box),
+    "unbox", T.ffi_unbox), "raw_alloc", ralloc_t), "raw_free", rfree_t)
+$decl prim_key $func ($decl n "") $call concat ("$p:", n)
+$decl hide_prims $func ($decl xs env.node, $decl acc env.node) $match xs (
+  $case {$prop tag "cons"}
+    $call hide_prims (xs.tail, $call bind (acc, $call prim_key (xs.head.name), xs.head.ty)),
+  $case xs acc
+)
+
 $decl root_env
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
-  $call bind ($call bind ($call bind (
-  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
-  $call bind ($call bind ($call bind ($call bind ($call bind (
-  $call bind ($call bind ($call bind ($call bind (
-  $call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
-  $call bind ($call bind ($call bind (env.nil,
+  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
+  $call bind ($call bind ($call bind ($call bind ($call hide_prims (prim_env, env.nil),
     "add", num2), "sub", num2), "mul", num2), "div", num2), "mod", num2), "neg", num1),
-    "lt", cmp2), "eq", eq4), "to_float", i_f), "to_int", toint), "to_str", tostr),
-    "str_ptr", s_i), "str_from_ptr", strf_t), "array_ptr", T.ffi_aptr), "box_ptr", T.ffi_box), "unbox", T.ffi_unbox),
-    "run", run_t), "errno", errno_t), "raw_alloc", ralloc_t), "raw_free", rfree_t), "allocator", T.ffi_alloc),
+    "lt", cmp2), "eq", eq4), "to_float", i_f), "to_int", toint),
+    "run", run_t), "errno", errno_t), "allocator", T.ffi_alloc),
     "add_wrap", ii_i), "sub_wrap", ii_i), "mul_wrap", ii_i),
     "add_sat", ii_i), "sub_sat", ii_i), "mul_sat", ii_i),
     "band", ii_i), "bor", ii_i), "bxor", ii_i), "shl", ii_i), "shr", ii_i),
-    "eq_int", ii_b), "eq_str", ss_b), "concat", ss_s), "concat_all", catall_t), "len", s_i),
-    "slice", sii_s), "byte", si_i), "int_to_str", i_s),
+    "eq_int", ii_b), "eq_str", ss_b), "len", s_i), "slice", sii_s), "byte", si_i),
     "str_to_int", $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), opt_int)),
-    "from_code", $call T.t_func ($call T.tys.cons (T.t_int, T.tys.nil), opt_str)),
     "panic", s_bot), "print", s_u), "eprint", s_u),
-    "read_file", $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), opt_str)),
     "write_file", $call T.t_func ($call T.tys.cons (T.t_str, $call T.tys.cons (T.t_str, T.tys.nil)),
                                   $call T.union2 (t_ok, t_err))),
     "array", T.ffi_array), "at", T.ffi_at), "alen", T.ffi_alen), "args", args_t),
@@ -973,7 +984,7 @@ $decl is_primitives $func ($decl x Pa.proto_node) $match x (
   $case x false
 )
 $decl infer_primitive $func ($decl cx proto_ctx, $decl n proto_projn) {
-  $decl f   $call lookup (root_env, n.field)
+  $decl f   $call lookup (root_env, $call prim_key (n.field))
   $decl ret $if ($call prim_member (prim_members, n.field))
       ($if f.ok f.ty ($call T.prim_extra (n.field)).ty)
       ($call err (cx, $call concat ("'", $call concat (n.field,

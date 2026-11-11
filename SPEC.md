@@ -1189,7 +1189,6 @@ These follow from stated rules and are accepted by design:
 
 ## 11. Deferred / Open
 
-- **Owned text is being implemented** (TEXT.md's plan). Until its step 6 the root block still binds the names §8 moved to `$primitives`, and `std/str`'s text is not yet written.
 - Arrays allocate outside `$new` and `$alloc` as building strings did: `array (n, example)` and `args`. TEXT.md applies the same principle to them — an array becomes a view, owning sequences are `std/vec`'s — as a later step.
 
 - Whether the pass-facing compiler functions should be `$template`s bounded by the node type (§9.3), so that a pass's own annotations survive a call into the compiler instead of being prefix-copied away (§7.4). It is the difference between passes carrying analysis beside the tree and inside it.

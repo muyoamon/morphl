@@ -18,6 +18,8 @@ $decl C $import "std/core"
 $decl L $import "std/list"
 $decl Q $import "std/seq"
 $decl S $import "std/str"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 // A text, as the default of a parameter that takes one: `std/str`'s, one empty text
 // nothing writes to. A writer borrows the text it is given, so a frame text or a heap one

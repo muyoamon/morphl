@@ -5,6 +5,9 @@
 // it is passed as it is, in all three implementations, and a callee handing the place back
 // passes ownership as it would for `&T`. The log is "1762": `n_of` consumes `parse ("6")`'s
 // block, `pass` hands `parse ("7")`'s to `p`, which releases it after `say (1)`.
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+
 $decl log  $mut $alloc ""
 $decl sval $func ($decl x "") x
 $decl say  $func ($decl d 0) $set log ($call concat ($call sval (log), $call int_to_str (d)))

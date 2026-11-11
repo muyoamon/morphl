@@ -10,6 +10,8 @@
 // (lowering's own `free_names` lacked `$alloc`'s implicit read). Compiled only: the arena is
 // built from §8's raw memory, outside stage 0's subset.
 
+$decl raw_alloc $primitives.raw_alloc
+
 $decl ival $func ($decl x 0) x
 
 $decl arena $func ($decl cap 0) {

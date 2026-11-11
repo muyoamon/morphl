@@ -11,6 +11,7 @@
 $decl IR $import "ir"
 $decl T  $import "types"
 $decl P  $import "prelude"
+$decl concat $primitives.concat
 
 $decl not P.not
 

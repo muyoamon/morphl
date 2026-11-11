@@ -16,6 +16,8 @@
 // base for a block that has `same`. Compiled only: stage 0 leaves `$override` out.
 
 $decl U $import "override_util"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl shape_proto { $prop area $func () 0 }
 

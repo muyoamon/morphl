@@ -6,6 +6,8 @@ $decl C $import "std/core"
 $decl J $import "std/json"
 $decl S $import "std/str"
 $decl T $import "std/test"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 // The text `s` reads back as, or the failure as `err <msg> at <pos>`.
 $decl again $func ($decl s "") {

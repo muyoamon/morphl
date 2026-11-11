@@ -66,7 +66,7 @@ $decl diags_json $func ($decl ds Pa.diags.node, $decl path "", $decl a abuild) $
 
 $decl check_mode $func () {
   $decl path $call arg_at (2)
-  $decl src  $call Co.or_else ($call read_file ($call arg_at (1)), "")
+  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
   $decl t    $call C.infer ($call C.parse (src, path, $call roots_from (4, Pa.pstrs.nil)))
   $decl a    $call J.array_of ()
   $decl w    $call diags_json (t.diagnostics, path, a)
@@ -418,7 +418,7 @@ $decl check_text $func ($decl path "", $decl text "") {
   $decl wb   $call write_file (tmp_buf, text)
   $decl rc   $call run ($call check_argv (path))
   $decl code $match rc ($case {$prop tag "some"} rc.v, $case rc -1)
-  $decl out  $call read_file (tmp_out)
+  $decl out  $call I.read (tmp_out)
   $decl got  $match out (
     $case {$prop tag "some"} $call J.parse (out.v),
     $case out $call J.err_at ("", 0))

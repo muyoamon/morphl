@@ -7,6 +7,8 @@ $decl L $import "std/list"
 $decl Q $import "std/seq"
 $decl T $import "std/test"
 $decl V $import "std/vec"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl ints $specialize L.list 0
 $decl ivec $specialize V.vec 0

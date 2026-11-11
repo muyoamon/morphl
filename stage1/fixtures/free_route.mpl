@@ -2,8 +2,8 @@
 // name this function bound from storage whose allocator is known, freed where that allocator
 // is in scope, and a callee freeing its argument (through the root) needs root storage.
 $decl arena $func () {
-  $decl a   { $prop alloc $func ($decl n 0) $call raw_alloc (n)
-              $prop free  $func ($decl p 0, $decl s 0) $call raw_free (p) }
+  $decl a   { $prop alloc $func ($decl n 0) $call $primitives.raw_alloc (n)
+              $prop free  $func ($decl p 0, $decl s 0) $call $primitives.raw_free (p) }
   $decl ret a
 }.ret
 $decl open  $func ($decl id 0) $alloc { $decl k id }

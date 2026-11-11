@@ -1,6 +1,9 @@
 // SPEC §5.3a: `$alloc` of a constructing call allocates the block the call constructs, and its
 // deferrals are then the allocator's — run by `$free`, never by the frame the call stands in —
 // so one constructor serves both lifetimes. Each case appends digits to `log`.
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+
 $decl log  $mut $alloc ""
 $decl sval $func ($decl x "") x
 $decl ival $func ($decl x 0) x

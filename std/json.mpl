@@ -18,6 +18,8 @@
 $decl C $import "std/core"
 $decl L $import "std/list"
 $decl S $import "std/str"
+$decl int_to_str $primitives.int_to_str
+$decl from_code  $primitives.from_code
 
 $decl strs $specialize L.list ""
 $decl cl   strs.cell

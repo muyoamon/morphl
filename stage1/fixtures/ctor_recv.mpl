@@ -5,6 +5,8 @@
 // a member called on a constructing call.
 // Compiled only: stage 0 refuses a constructor's receiver (BOOTSTRAP 1.2).
 $decl U    $import "ctor_recv_util"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 $decl log  $mut $alloc ""
 $decl sval $func ($decl x "") x
 $decl ival $func ($decl x 0) x

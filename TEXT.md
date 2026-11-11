@@ -445,7 +445,19 @@ without a new form, and widening types belongs to a different design.
    stands and nothing can hold it past the call (CLAUDE.md, "Closures are in"), and
    `std/str`'s `put_code` and `view_slice` no longer make a capturing `$func` per call. A
    million `F.float`s into one text now run in 30 MB.
-6. **The root's allocating names removed.** Stage 0's `builtins.zig`, `infer.mpl`'s `root_env`,
-   `emit.mpl`, the Zig test that the two root blocks name the same things, and every fixture
-   and `std/` module that still calls them.
+6. **The root's allocating names removed.** Done, with the FFI group: the root block binds
+   none of the thirteen names §8 puts behind `$primitives` (`concat concat_all to_str
+   int_to_str from_code read_file`, `str_ptr str_from_ptr array_ptr box_ptr unbox raw_alloc
+   raw_free`). Stage 0 leaves them out of the root scope and answers the keyword from its
+   builtin table; inference types them in `prim_env` and binds each in `root_env` as
+   `$p:<name>`, which no source can write, and both passes look the keyword's member up
+   there — lowering is handed the same environment, so it needed only the key. Emit is
+   untouched: a member lowers to the `prim` node a root name did. What called the names
+   aliases them after its imports, as the compiler's modules already did — the stage-1
+   drivers, suites and fixtures, which stage 0 runs, and `std/`'s modules and tests; the
+   language server reads files through `I.read`. Two fixtures call `box_ptr`, `unbox` and
+   `array_ptr` through the keyword itself: lowering recognises those by the `prim` node it
+   is handed, which a call through a top-level alias is not. Test programs inside the
+   suites' strings write `$primitives.name`. The Zig root-block test checks the root binds
+   none of them.
 7. **Arrays**, by the same principle, separately.

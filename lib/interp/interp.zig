@@ -1457,18 +1457,13 @@ pub const Interp = struct {
         };
     }
 
-    /// §8's `$primitives.name`: the root block's builtin of that name, looked up in the
-    /// root itself so that no binding in between can stand in for it. Until TEXT.md's
-    /// step 6 the root still binds these names too; `builtins.primitives` is the set.
+    /// §8's `$primitives.name`: the builtin of that name, which the root block does not bind
+    /// (TEXT.md's step 6), so no binding anywhere can stand in for it;
+    /// `builtins.primitives` is the set.
     fn primitive(self: *Interp, name: []const u8, span: Span) Error!Value {
-        for (builtins.primitives) |m| {
-            if (std.mem.eql(u8, m, name)) {
-                if (self.root.findLocal(name)) |e| switch (e) {
-                    .value => |v| return v,
-                    else => {},
-                };
-                return self.rt.fail(span, "$primitives.{s} is outside the bootstrap subset (BOOTSTRAP 1.2)", .{name});
-            }
+        if (builtins.isPrimitive(name)) {
+            if (builtins.primitiveBuiltin(name)) |b| return .{ .builtin = b };
+            return self.rt.fail(span, "$primitives.{s} is outside the bootstrap subset (BOOTSTRAP 1.2)", .{name});
         }
         return self.rt.fail(span, "'{s}' is not one of $primitives' members", .{name});
     }
@@ -3140,7 +3135,7 @@ test "read_file's option threads through $try, and args through the array intrin
     const host: FakeHost = .{ .contents = "42" };
     const src =
         \\$decl load $func ($decl p "")
-        \\  { $decl c $try ($call read_file (p)) none
+        \\  { $decl c $try ($call $primitives.read_file (p)) none
         \\    $decl out ($call str_to_int (c.v)).v }.out
         \\$decl good $call load ("known")
         \\$decl argc $call alen ($call args ())
@@ -3157,7 +3152,7 @@ test "a missing file comes back as none, not as a failure" {
     const host: FakeHost = .{ .contents = "x" };
     var h = try Harness.run(
         \\$decl load $func ($decl p "")
-        \\  { $decl c $try ($call read_file (p)) none
+        \\  { $decl c $try ($call $primitives.read_file (p)) none
         \\    $decl out "read" }.out
         \\$decl r $call load ("absent")
     , .{ .platform = host.platform() });

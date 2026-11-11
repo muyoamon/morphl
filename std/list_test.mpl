@@ -6,6 +6,8 @@
 $decl C $import "std/core"
 $decl L $import "std/list"
 $decl T $import "std/test"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl ints $specialize L.list 0
 $decl strs $specialize L.list ""

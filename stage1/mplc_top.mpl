@@ -8,6 +8,8 @@
 // full-size one to reach for if the ordering is ever touched again.
 $decl C $import "compiler"
 $decl P $import "prelude"
+$decl concat    $primitives.concat
+$decl read_file $primitives.read_file
 
 $decl argv $call args ()
 $decl path $if ($call lt (0, $call alen (argv)))

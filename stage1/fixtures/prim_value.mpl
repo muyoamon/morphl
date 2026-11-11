@@ -9,6 +9,10 @@
 // closure, and an overload whose candidate on `Float` the program never otherwise uses; and
 // 30000009 from a module naming `str_to_int` and `concat` as values too (`test-split`).
 $decl u   $import "prim_value_util"
+$decl concat    $primitives.concat
+$decl to_str    $primitives.to_str
+$decl from_code $primitives.from_code
+$decl read_file $primitives.read_file
 $decl toi str_to_int
 $decl top $func () {
   $decl o   $call toi ("42")

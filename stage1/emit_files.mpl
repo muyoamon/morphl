@@ -7,6 +7,9 @@
 // driver can put each output where its `path` says.
 $decl C $import "compiler"
 $decl P $import "prelude"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+$decl read_file  $primitives.read_file
 
 $decl nl $func ($decl s "") $do ($call print (s)) ($call print ("\n"))
 

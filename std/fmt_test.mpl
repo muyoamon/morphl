@@ -7,6 +7,7 @@ $decl F $import "std/fmt"
 $decl L $import "std/list"
 $decl S $import "std/str"
 $decl T $import "std/test"
+$decl to_str $primitives.to_str
 
 $decl ints $specialize L.list 0
 

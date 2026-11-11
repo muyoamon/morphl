@@ -9,6 +9,8 @@ $decl I  $import "infer"
 $decl T  $import "types"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
 
 $decl not P.not
 $decl and P.and
@@ -594,7 +596,7 @@ $decl t50 $call check ("one mistake yields one diagnostic",
 
 // ------------------------------------------- the intrinsics have real types
 
-$decl t51 $call check_str ("concat", $call field_ty ("$decl x $call concat (\"a\", \"b\")", "x"), "Str")
+$decl t51 $call check_str ("concat", $call field_ty ("$decl x $call $primitives.concat (\"a\", \"b\")", "x"), "Str")
 $decl t52 $call check_str ("len", $call field_ty ("$decl x $call len (\"a\")", "x"), "Int")
 $decl t53 $call check_str ("eq_int yields Bool",
   $call field_ty ("$decl x $call eq_int (1, 2)", "x"), "<false,true>")
@@ -1273,7 +1275,7 @@ $decl fl03 $call check_str ("mixing Int and Float is an error",
 $decl fl04 $call check_str ("to_int on a Float is an option",
   $call field_ty ("$decl x $call to_int (2.5)", "x"), "<{tag=s\"none\",},{v:Int,tag=s\"some\",}>")
 $decl fl05 $call check_str ("to_str and to_float",
-  $call field_ty ("$decl x $call to_str ($call to_float (3))", "x"), "Str")
+  $call field_ty ("$decl x $call $primitives.to_str ($call to_float (3))", "x"), "Str")
 $decl fl06 $call check_str ("eq on strings",
   $call field_ty ("$decl x $call eq (\"a\", \"b\")", "x"), "<false,true>")
 $decl fl07 $call check_str ("an aliased intrinsic keeps both candidates",
@@ -1285,13 +1287,13 @@ $decl done14 $call nl ("all float tests passed")
 // is typed by its example. Both are bound at markers, so a user's own `unbox`
 // shadows the intrinsic like any other.
 $decl ff01 $call check_str ("box_ptr of storage is an Int",
-  $call field_ty ("$decl c $mut $alloc 1  $decl x $call box_ptr (c)", "x"), "Int")
+  $call field_ty ("$decl c $mut $alloc 1  $decl x $call $primitives.box_ptr (c)", "x"), "Int")
 $decl ff02 $call check_str ("box_ptr of a value is an error",
-  $call errs_of ("$decl x $call box_ptr (3)"), "box_ptr takes storage, found Int")
+  $call errs_of ("$decl x $call $primitives.box_ptr (3)"), "box_ptr takes storage, found Int")
 $decl ff03 $call check_str ("unbox is allocated, writable storage of the example's type",
-  $call field_ty ("$decl x $call unbox (0, \"\")", "x"), "&^mut Str")
+  $call field_ty ("$decl x $call $primitives.unbox (0, \"\")", "x"), "&^mut Str")
 $decl ff04 $call check_str ("unbox's address must be an Int",
-  $call errs_of ("$decl x $call unbox (\"a\", 0)"), "unbox's address is Str, expected Int")
+  $call errs_of ("$decl x $call $primitives.unbox (\"a\", 0)"), "unbox's address is Str, expected Int")
 $decl ff05 $call check_str ("a user's unbox shadows the intrinsic",
   $call field_ty ("$decl unbox $func ($decl a 0) a  $decl x $call unbox (4)", "x"), "Int")
 $decl ff06 $call check_str ("run answers an option of the exit status",
@@ -1299,7 +1301,7 @@ $decl ff06 $call check_str ("run answers an option of the exit status",
   "<{tag=s\"none\",},{v:Int,tag=s\"some\",}>")
 
 $decl ff07 $call check_str ("str_from_ptr answers an option of a Str",
-  $call field_ty ("$decl x $call str_from_ptr (0, 0)", "x"),
+  $call field_ty ("$decl x $call $primitives.str_from_ptr (0, 0)", "x"),
   "<{tag=s\"none\",},{v:Str,tag=s\"some\",}>")
 
 // TEXT.md step 4: the byte type and `view` are `$primitives`' own, and the FFI group is
@@ -1408,7 +1410,7 @@ $decl st09 $call check_str ("...but may pass one it borrowed",
 $decl st10 $call check_str ("...or a value read out of its own",
   $call errs_of ($call concat (st_pre, "$decl scratch $func ($decl n 0, $decl acc 0) $if ($call eq_int (n, 0)) acc ($call scratch ($call sub (n, 1), $call ival ($new n)))")), "")
 $decl st11 $call check_str ("...or its own place to an intrinsic, which ends nothing",
-  $call errs_of ("$decl f $func ($decl n 0) $call box_ptr ($new n)"), "")
+  $call errs_of ("$decl f $func ($decl n 0) $call $primitives.box_ptr ($new n)"), "")
 
 $decl done16 $call nl ("all storage tests passed")
 
@@ -1417,9 +1419,9 @@ $decl done16 $call nl ("all storage tests passed")
 $decl al01 $call check_str ("the root allocator's members are raw memory",
   $call field_ty ("$decl x allocator.alloc", "x"), "[Int]->Int")
 $decl al02 $call check_str ("...and free takes an address",
-  $call errs_of ("$decl c $alloc 1  $decl x $call allocator.free ($call box_ptr (c))"), "")
+  $call errs_of ("$decl c $alloc 1  $decl x $call allocator.free ($call $primitives.box_ptr (c))"), "")
 $decl al03 $call check_str ("an allocator of one's own serves $alloc",
-  $call errs_of ("$decl a { $prop alloc $func ($decl n 0) $call raw_alloc (n) }  $decl allocator a  $decl f $func () $alloc 5"), "")
+  $call errs_of ("$decl a { $prop alloc $func ($decl n 0) $call $primitives.raw_alloc (n) }  $decl allocator a  $decl f $func () $alloc 5"), "")
 $decl al04 $call check_str ("...if its alloc answers an address",
   $call errs_of ("$decl a { $prop alloc $func ($decl n 0) \"x\" }  $decl allocator a  $decl f $func () $alloc 5"),
   "the allocator in scope cannot serve $alloc: its alloc is [Int]->Str, which must take a size and answer an address (§7.6)")
