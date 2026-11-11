@@ -261,6 +261,8 @@ $decl put_bytes $func ($decl s proto_st, $decl al M.any, $decl p 0, $decl n 0) {
 $decl code_ok $func ($decl c 0)
   $call C.and ($call C.and ($call lt (-1, c), $call lt (c, 1114112)),
                $call C.not ($call C.and ($call lt (55295, c), $call lt (c, 57344))))
+// A continuation byte: bits `k` and up of `c`, six of them.
+$decl lo $func ($decl c 0, $decl k 0) $call bor (128, $call band ($call shr (c, k), 63))
 $decl put_code $func ($decl s proto_st, $decl al M.any, $decl c0 0) {
   $decl c   $if ($call code_ok (c0)) c0 65533
   $decl w   $if ($call lt (c, 128)) 1 ($if ($call lt (c, 2048)) 2 ($if ($call lt (c, 65536)) 3 4))
@@ -268,17 +270,17 @@ $decl put_code $func ($decl s proto_st, $decl al M.any, $decl c0 0) {
   $decl g   $if ($call lt ($call C.ival (s.cap), $call add (u, w)))
                 ($call grow (s, al, $call add (u, w), 0, 0)) ()
   $decl a   $call add ($call C.ival (s.p), u)
-  $decl lo  $func ($decl k 0) $call bor (128, $call band ($call shr (c, k), 63))
   $decl b   $if ($call eq (w, 1)) ($call poke (a, 0, c))
       ($if ($call eq (w, 2))
            ($do ($call poke (a, 0, $call bor (192, $call shr (c, 6))))
-                ($call poke (a, 1, $call lo (0))))
+                ($call poke (a, 1, $call lo (c, 0))))
       ($if ($call eq (w, 3))
            ($do ($call poke (a, 0, $call bor (224, $call shr (c, 12))))
-                ($do ($call poke (a, 1, $call lo (6))) ($call poke (a, 2, $call lo (0)))))
+                ($do ($call poke (a, 1, $call lo (c, 6))) ($call poke (a, 2, $call lo (c, 0)))))
            ($do ($call poke (a, 0, $call bor (240, $call shr (c, 18))))
-                ($do ($call poke (a, 1, $call lo (12)))
-                     ($do ($call poke (a, 2, $call lo (6))) ($call poke (a, 3, $call lo (0))))))))
+                ($do ($call poke (a, 1, $call lo (c, 12)))
+                     ($do ($call poke (a, 2, $call lo (c, 6)))
+                          ($call poke (a, 3, $call lo (c, 0))))))))
   $decl ret $do ($set s.used ($call add (u, w))) ()
 }.ret
 
@@ -368,16 +370,19 @@ $decl view_byte $func ($decl v proto_view, $decl i 0)
       ($call panic ($call concat ("str: byte ", $call concat ($call int_to_str (i),
            $call concat (" of a view of ", $call int_to_str (v.n))))))
 
+// Whether offset `k` of the `n` bytes at `a` falls inside a code point.
+$decl inside $func ($decl a 0, $decl n 0, $decl k 0)
+  $if ($call lt (k, n)) ($call is_cont (a, k)) false
+
 // Bytes `i` to `j` of the view, a view of the same text; as §8's `slice`, `i ≤ j ≤ len` and
 // neither inside a code point.
 $decl view_slice $func ($decl v proto_view, $decl i 0, $decl j 0) {
   $decl a   $call view_addr (v)
-  $decl bad $func ($decl k 0) $if ($call lt (k, v.n)) ($call is_cont (a, k)) false
   $decl ok  $if ($call C.or ($call C.or ($call lt (i, 0), $call lt (j, i)), $call lt (v.n, j)))
                 ($call panic ($call concat ("str: slice ", $call concat ($call int_to_str (i),
                      $call concat (" to ", $call concat ($call int_to_str (j),
                      $call concat (" of a view of ", $call int_to_str (v.n))))))))
-                ($if ($call C.or ($call bad (i), $call bad (j)))
+                ($if ($call C.or ($call inside (a, v.n, i), $call inside (a, v.n, j)))
                      ($call panic ("str: slice inside a code point")) 0)
   $decl ret $call view_of (v.of, $call add (v.at, i), $call sub (j, i), v.gen)
 }.ret

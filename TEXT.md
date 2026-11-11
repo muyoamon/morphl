@@ -438,9 +438,12 @@ without a new form, and widening types belongs to a different design.
    memory, `raw_alloc`ed and freed per comparison, since list cells are never reclaimed: the
    first cut on `std/list` limbs took ~200 KB a double. `std/fmt_test.mpl` checks the
    layout's and the range's edges and 20,000 doubles of random bits against `to_str` (31 to
-   35); a million more agreed. What a double still leaves behind is the text's: each call
-   to one of a text's members allocates an 8-byte environment for its receiver that is never
-   freed, about 22 of them a double.
+   35); a million more agreed. Each call to one of a text's members allocated an 8-byte
+   environment for its receiver that was never freed, about 22 of them a double; emit now
+   keeps a closure literal's environment in the caller's frame when it is called where it
+   stands and nothing can hold it past the call (CLAUDE.md, "Closures are in"), and
+   `std/str`'s `put_code` and `view_slice` no longer make a capturing `$func` per call. A
+   million `F.float`s into one text now run in 30 MB.
 6. **The root's allocating names removed.** Stage 0's `builtins.zig`, `infer.mpl`'s `root_env`,
    `emit.mpl`, the Zig test that the two root blocks name the same things, and every fixture
    and `std/` module that still calls them.

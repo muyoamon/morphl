@@ -3190,6 +3190,160 @@ $decl emit_free_in $func ($decl st proto_est, $decl ts T.tys.node, $decl as strs
   $decl ret $call assign (st, dest, "0")
 }.ret
 
+// §7.3: a closure literal called where it stands may keep its environment in the caller's
+// frame. A member called through its receiver (§4.10) is one, built per call, and the heap
+// copy was never freed: eight bytes a `t.write (…)`. The frame will do when nothing can hold
+// the environment past the call — the callee takes no capture's address and makes no closure
+// over itself, which `is_self_closure` hands this environment — and when the call need not be
+// a jump: a tail call that can come back round to the caller must be one (§7.7), which C
+// never makes of a call passed a local's address. Other tail calls only nest a bounded way.
+$decl env_name $func ($decl i 0) $call concat ("mpl_env", $call int_to_str (i))
+
+$fwd lets_env_out
+$decl lets_env_list $func ($decl xs IR.exprs.node, $decl fi 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lets_env_out (xs.head, fi)) true
+        ($call lets_env_list ($call IR.exprs.val (xs.tail), fi)),
+  $case xs false
+)
+$decl lets_env_arms $func ($decl xs IR.arms.node, $decl fi 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lets_env_out (xs.head.body, fi)) true
+        ($call lets_env_arms ($call IR.arms.val (xs.tail), fi)),
+  $case xs false
+)
+$decl lets_env_slots $func ($decl xs IR.bslots.node, $decl fi 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lets_env_out (xs.head.init, fi)) true
+        ($call lets_env_slots ($call IR.bslots.val (xs.tail), fi)),
+  $case xs false
+)
+// Whether `e`, in the body of function `fi`, may let that function's environment out: the
+// walk `news_of` makes, and a `$func` literal's own body is not entered.
+$decl lets_env_out $func ($decl e IR.proto_expr, $decl fi 0) $match e (
+  $case {$prop tag "addr"} {
+    $decl x   $call IR.eval (e.src)
+    $decl ret $match x ($case {$prop tag "capture"} true, $case x ($call lets_env_out (x, fi)))
+  }.ret,
+  $case {$prop tag "closure"}
+    $if ($call is_self_closure (e, fi)) true
+        ($call lets_env_list ($call IR.exprs.val (e.captures), fi)),
+  $case {$prop tag "new"}     ($call lets_env_out ($call IR.eval (e.init), fi)),
+  $case {$prop tag "field"}   ($call lets_env_out ($call IR.eval (e.target), fi)),
+  $case {$prop tag "deref"}   ($call lets_env_out ($call IR.eval (e.src), fi)),
+  $case {$prop tag "copy"}    ($call lets_env_out ($call IR.eval (e.src), fi)),
+  $case {$prop tag "try"}
+    $if ($call lets_env_out ($call IR.eval (e.value), fi)) true
+        ($call lets_env_list ($call IR.exprs.val (e.pre), fi)),
+  $case {$prop tag "set"}
+    $if ($call lets_env_out ($call IR.eval (e.target), fi)) true
+        ($call lets_env_out ($call IR.eval (e.value), fi)),
+  $case {$prop tag "do"}
+    $if ($call lets_env_out ($call IR.eval (e.first), fi)) true
+        ($call lets_env_out ($call IR.eval (e.then), fi)),
+  $case {$prop tag "if"}
+    $if ($call lets_env_out ($call IR.eval (e.cond), fi)) true
+    ($if ($call lets_env_out ($call IR.eval (e.then), fi)) true
+         ($call lets_env_out ($call IR.eval (e.els), fi))),
+  $case {$prop tag "call"}
+    $if ($call lets_env_out ($call IR.eval (e.callee), fi)) true
+        ($call lets_env_list ($call IR.exprs.val (e.args), fi)),
+  $case {$prop tag "group"}   ($call lets_env_list ($call IR.exprs.val (e.items), fi)),
+  $case {$prop tag "block"}   ($call lets_env_slots ($call IR.bslots.val (e.slots), fi)),
+  $case {$prop tag "switch"}
+    $if ($call lets_env_out ($call IR.eval (e.scrut), fi)) true
+    ($if ($call lets_env_arms ($call IR.arms.val (e.arms), fi)) true
+         ($call lets_env_out ($call IR.eval (e.default), fi))),
+  $case {$prop tag "tobj"}    ($call lets_env_out ($call IR.eval (e.ref), fi)),
+  $case {$prop tag "tmem"}    ($call lets_env_out ($call IR.eval (e.obj), fi)),
+  $case e false
+)
+
+// The functions a body's tail calls name directly (§7.7's positions, as lowering's
+// `tail_targets`), aliases resolved and a closure literal's own included.
+$fwd tail_fns
+$decl tail_fns_arms $func ($decl st proto_est, $decl xs IR.arms.node, $decl acc IR.ints.node)
+  $match xs (
+    $case {$prop tag "cons"}
+      $call tail_fns_arms (st, $call IR.arms.val (xs.tail), $call tail_fns (st, xs.head.body, acc)),
+    $case xs acc
+  )
+$decl tail_fns $func ($decl st proto_est, $decl e IR.proto_expr, $decl acc IR.ints.node)
+  $match e (
+    $case {$prop tag "call"} {
+      $decl k   $call direct_fn (st, $call IR.eval (e.callee))
+      $decl ret $if ($call lt (k, 0)) acc ($call IR.ints.cons (k, acc))
+    }.ret,
+    $case {$prop tag "if"}
+      $call tail_fns (st, $call IR.eval (e.els), $call tail_fns (st, $call IR.eval (e.then), acc)),
+    $case {$prop tag "do"} ($call tail_fns (st, $call IR.eval (e.then), acc)),
+    $case {$prop tag "switch"}
+      $call tail_fns (st, $call IR.eval (e.default),
+          $call tail_fns_arms (st, $call IR.arms.val (e.arms), acc)),
+    $case e acc
+  )
+// Whether tail calls lead from any of `todo` to `to`; `seen` the functions already followed.
+$decl tail_reach $func ($decl st proto_est, $decl todo IR.ints.node, $decl seen IR.ints.node,
+                        $decl to 0) $match todo (
+  $case {$prop tag "cons"}
+    $if ($call eq_int (todo.head, to)) true
+    ($if ($call mem_int (seen, todo.head)) ($call tail_reach (st, todo.tail, seen, to))
+         ($call tail_reach (st, $call tail_fns (st, ($call em_at (todo.head)).fn.body, todo.tail),
+                            $call IR.ints.cons (todo.head, seen), to))),
+  $case todo false
+)
+
+// Answers already found, by function: whose environment cannot get out, and whose can.
+$decl em_envin  $mut $alloc IR.ints.node
+$decl em_envout $mut $alloc IR.ints.node
+$decl env_stays $func ($decl k 0)
+  $if ($call mem_int ($call IR.ints.val (em_envin), k)) true
+  ($if ($call mem_int ($call IR.ints.val (em_envout), k)) false {
+    $decl out  $call lets_env_out (($call em_at (k)).fn.body, k)
+    $decl w    $if out ($set em_envout ($call IR.ints.cons (k, $call IR.ints.val (em_envout))))
+                       ($set em_envin ($call IR.ints.cons (k, $call IR.ints.val (em_envin))))
+    $decl ret2 $call not (out)
+  }.ret2)
+
+// Whether the closure literal `c`, called from function `fi`, takes its environment from the
+// frame; `tail` whether the call is a tail call.
+$decl frame_env $func ($decl st proto_est, $decl c IR.proto_expr, $decl fi 0, $decl tail P.boolean)
+  $match c (
+    $case {$prop tag "closure"}
+      $if ($call IR.exprs.is_nil ($call IR.exprs.val (c.captures))) false
+      ($if ($call is_self_closure (c, fi)) false
+      ($if ($call not ($call env_stays (c.fn))) false
+      ($if tail
+           ($call not ($call tail_reach (st, $call IR.ints.cons (c.fn, IR.ints.nil), IR.ints.nil,
+                                         fi)))
+           true))),
+    $case c false
+  )
+
+// Its environment as a local of this frame, filled, and the call made through it.
+$decl fill_env $func ($decl st proto_est, $decl fi 0, $decl xs IR.exprs.node,
+                      $decl ev "", $decl i 0, $decl ts T.tys.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl d   $call emit_expr (st, fi, xs.head,
+                  $call concat (ev, $call concat ("->c", $call int_to_str (i))), ts)
+    $decl ret $call fill_env (st, fi, $call IR.exprs.val (xs.tail), ev, $call add (i, 1), ts)
+  }.ret,
+  $case xs ()
+)
+$decl frame_env_ptr $func ($decl st proto_est, $decl fi 0, $decl c IR.proto_expr,
+                           $decl ts T.tys.node) $match c (
+  $case {$prop tag "closure"} {
+    $decl en  $call env_name (c.fn)
+    $decl ev  $call fresh_tmp (st)
+    $decl d0  $call say (st, $call concat ("  ", $call concat (en, $call concat (" ",
+                  $call concat (ev, $call concat ("_e; ", $call concat (en, $call concat (" *",
+                  $call concat (ev, $call concat (" = &", $call concat (ev, "_e;\n")))))))))))
+    $decl d1  $call fill_env (st, fi, $call IR.exprs.val (c.captures), ev, 0, ts)
+    $decl ret ev
+  }.ret,
+  $case c "0"
+)
+
 $decl emit_call $func ($decl st proto_est, $decl fi 0, $decl e proto_call,
                        $decl dest "", $decl ts T.tys.node) {
   $decl cal $call IR.eval (e.callee)
@@ -3308,11 +3462,13 @@ $decl emit_call $func ($decl st proto_est, $decl fi 0, $decl e proto_call,
             // closure (§4.10) captures the target's own storage, which may be this
             // frame's, and §6a's trampoline would make the call after the frame
             // had gone. A direct call keeps it alive for the call's duration.
-            $decl fv   $call into_tmp (st, fi, cal, ts)
+            $decl env  $if ($call frame_env (st, cal, fi, e.tail))
+                           ($call frame_env_ptr (st, fi, cal, ts))
+                           ($call concat ($call into_tmp (st, fi, cal, ts), ".env"))
             $decl d0   $call assign (st, dest,
                            $call concat ($call fn_name (st, $call closure_fn (cal)),
-                           $call concat ("(", $call concat (fv, $call concat (".env",
-                           $call concat ($call join_args (as, "", false), ")"))))))
+                           $call concat ("(", $call concat (env,
+                           $call concat ($call join_args (as, "", false), ")")))))
             $decl ret4 $if ($call drives_after (st, ts, cal, e.tail, e.ty))
                 ($call say (st, $call concat ("  mpl_tcdrive(&", $call concat (dest, ");\n")))) ()
           }.ret4 {
@@ -3399,7 +3555,6 @@ $decl emit_slot_reads $func ($decl st proto_est, $decl xs IR.bslots.node,
   $case xs ()
 )
 
-$decl env_name $func ($decl i 0) $call concat ("mpl_env", $call int_to_str (i))
 
 $decl env_fields $func ($decl st proto_est, $decl ts T.tys.node, $decl xs IR.ints.node,
                         $decl i 0, $decl acc "") $match xs (
@@ -5210,6 +5365,7 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl fx $set em_fnix ($call ft_fill ($call ft_leaf (fents.nil), fs, $call strs.val (st.fnames),
       0))
   $decl tx $set em_tyix ($call IR.ix_of (ts))
+  $decl ex $do ($set em_envin IR.ints.nil) ($set em_envout IR.ints.nil)
   $decl tk $set st.thunks ($call thunk_ids (fs, 0, IR.ints.nil))
   // Before anything is emitted: `res_fn` is asked at every global callee.
   $decl al $set st.aliases ($call collect_aliases (fs, 0, fnals.nil))

@@ -662,4 +662,15 @@ $decl twu_c $call compile ("$decl wide_proto { $prop make $func ($decl n 0) { $d
 $decl t82 $call check ("an adapter's member result is interned, so its signature is spelt",
   $if ($call eq_int (twu_c.nerrs, 0)) ($call has (twu_c.code, "ret.f0 = r.f0;")) false)
 
+// A member called through its receiver is a closure literal called where it stands; its
+// environment is a local of the caller's frame, where the heap copy was never freed. A tail
+// call that can come back round keeps the heap's, since it has to be a jump (§7.7).
+$decl rv_c $call compile ("$decl mk $func ($decl n 0) { $decl o { $decl v n  $prop get $func ($decl k 0) $call add (o.v, k) }  $decl ret o }.ret  $decl main $func () { $decl o $call mk (3)  $decl a $call o.get (1)  $decl ret $call add (a, $call o.get (2)) }.ret")
+$decl t83 $call check ("a receiver's member call takes its environment from the frame",
+  $if ($call has (rv_c.code, "_e; mpl_env")) ($call not ($call has (rv_c.code, "sizeof(mpl_env")))
+      false)
+$decl rc_c $call compile ("$decl mk $func ($decl n 0) { $decl o { $decl v n  $prop down $func ($decl k 0) $if ($call lt (k, 1)) o.v ($call o.up ($call sub (k, 1)))  $prop up $func ($decl k 0) $call o.down (k) }  $decl ret o }.ret  $decl main $func () $call ($call mk (7)).down (10)")
+$decl t84 $call check ("...but not one in a cycle of tail calls, which must be a jump",
+  $if ($call has (rc_c.code, "_e; mpl_env")) ($call has (rc_c.code, "sizeof(mpl_env")) false)
+
 $decl done $call nl ("all C backend tests passed")
