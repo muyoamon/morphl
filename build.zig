@@ -691,6 +691,15 @@ pub fn build(b: *std.Build) void {
             .count = "errors: 3\n",
             .stage0 = "unknown name 'array'",
         },
+        // A module's errors survive its importer's retype for §5.3a's hints (`cx.kept`).
+        .{
+            .src = "stage1/fixtures/kept_errs.mpl",
+            .stage1 = &.{
+                "kept_bad.mpl:3:1: 'f' is already bound in this block",
+            },
+            .count = "errors: 1\n",
+            .stage0 = "'f' is already declared in this block",
+        },
         .{
             .src = "stage1/fixtures/fwd_uninit.mpl",
             .stage1 = &.{

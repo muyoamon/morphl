@@ -520,6 +520,9 @@ $decl ctx $func () {
   // decides at the function's close, where provenance is known.
   $decl setchk   $mut $alloc strs.node
   $decl settrait $mut $alloc strs.node
+  // What loading modules reported (`load_module`), newest first: a file typed again for
+  // §5.3a's hints does not load them again, so it keeps these when it rolls `errs` back.
+  $decl kept     $mut $alloc Pa.diags.node
   // The language server's index (lsp/README.md): with `index` on, a binder leaves its site
   // beside its name (`site_bind`) and each name read in the file `ientry` is recorded in
   // `uses` with its type and that site. Off, nothing is bound or recorded.
@@ -4915,7 +4918,7 @@ $decl key_imports $func ($decl cx proto_ctx, $decl ns strs.node, $decl n Pa.prot
   $case ns acc
 )
 
-$decl load_module $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.proto_node) {
+$decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.proto_node) {
   $decl marked $set cx.mods
       ($call mod_list.cons ($call mod_ent (key, "loading", T.t_bot), $call eval_mods (cx.mods)))
   $decl rf $call read_file (key)
@@ -4985,6 +4988,36 @@ $decl load_module $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n 
       ($call mod_list.cons ($call mod_ent_h (key, "done", $call T.tval (ty.ty), ty.ifh),
            $call eval_mods (cx.mods)))
   $decl ret $call T.tval (ty.ty)
+}.ret
+
+// The first `k` of `xs`, in order, and `xs` in front of `ys`.
+$decl diags_take $func ($decl xs Pa.diags.node, $decl k 0, $decl acc Pa.diags.node)
+  $if ($call lt (0, k)) ($match xs (
+      $case {$prop tag "cons"}
+        $call diags_take ($call Pa.diags.val (xs.tail), $call sub (k, 1),
+            $call Pa.diags.cons (xs.head, acc)),
+      $case xs ($call Pa.diags.reverse (acc, Pa.diags.nil))))
+      ($call Pa.diags.reverse (acc, Pa.diags.nil))
+$decl diags_cat $func ($decl xs Pa.diags.node, $decl ys Pa.diags.node)
+  $call Pa.diags.reverse ($call Pa.diags.reverse (xs, Pa.diags.nil), ys)
+// What `xs` gained over `x0`, newest first: every change to a diagnostics list in a load
+// conses on, or rolls back to a list the load began with or made.
+$decl diags_since $func ($decl xs Pa.diags.node, $decl x0 Pa.diags.node)
+  $call diags_take (xs, $call sub ($call Pa.diags.length (xs, 0), $call Pa.diags.length (x0, 0)),
+      Pa.diags.nil)
+
+// A module, loaded, and what that reported kept (`cx.kept`): the whole of it, the modules it
+// loaded included, in place of what they kept. A file typed again for §5.3a's hints does
+// not load again what its first typing did, so rolling its diagnostics back to where it
+// began lost every error in such a module: beside `std/mem`, whose hint retypes its
+// importer, a module binding a name twice compiled without a word, exit 0.
+$decl load_module $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.proto_node) {
+  $decl e0  $call Pa.diags.val (cx.errs)
+  $decl k0  $call Pa.diags.val (cx.kept)
+  $decl t   $call load_go (cx, key, nm, n)
+  $decl kp  $set cx.kept ($call diags_cat ($call diags_since ($call Pa.diags.val (cx.errs), e0),
+                k0))
+  $decl ret t
 }.ret
 
 // §4.14: "Loads a source file as a block ... the type is that block's type."
@@ -5888,6 +5921,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl h0     $call hint_list.length (cx.hints, 0)
   $decl es0    $call Pa.diags.val (cx.errs)
   $decl us0    $call strs.val (cx.uses)
+  $decl kp0    $call Pa.diags.val (cx.kept)
   $decl ds0    $call eval_defer (cx.defer)
   $decl pc0    $call pesc_list.val (cx.pesc)
   $decl uniq   $call check_unique (cx, items, Pa.nodes.nil, "bound in this block")
@@ -5989,7 +6023,9 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   // recursion; CLAUDE.md records the same symptom from an earlier attempt).
   $decl ret  $if ($if ($call eq_int (x.line, 0))
                       ($call lt (h0, $call hint_list.length (cx.hints, 0))) false) {
-    $decl a    $set cx.errs es0
+    // What this file's first typing loaded is not loaded again, so what it reported stays.
+    $decl a    $set cx.errs ($call diags_cat ($call diags_since ($call Pa.diags.val (cx.kept), kp0),
+                   es0))
     $decl b    $set cx.defer ds0
     $decl c    $set cx.pesc pc0
     $decl d    $set cx.uses us0
