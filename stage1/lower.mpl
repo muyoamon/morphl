@@ -1180,7 +1180,12 @@ $decl seal_kids $func ($decl st proto_lst, $decl t T.proto_ty) $match t (
   $case {$prop tag "union"} ($call seal_tys (st, $call T.tys.val (t.members))),
   $case {$prop tag "block"} ($call seal_flds (st, $call T.fields.val (t.fields))),
   $case {$prop tag "group"} ($call seal_tys (st, $call T.tys.val (t.items))),
-  $case {$prop tag "array"} ($call intern (st, $call T.tval (t.elem))),
+  // A `const [T]` is laid out as `[T]`, under its name (emit's `c_type`), so that is
+  // interned beside it.
+  $case {$prop tag "array"}
+    $do ($call intern (st, $call T.tval (t.elem)))
+        ($if ($call eq_str (t.qual, "")) 0
+             ($call intern (st, $call T.t_array ($call T.tval (t.elem))))),
   $case {$prop tag "ref"}   ($call intern (st, $call T.tval (t.inner))),
   $case {$prop tag "with"}  ($call intern (st, $call T.tval (t.base))),
   $case t 0
@@ -5278,6 +5283,13 @@ $decl ffi_l $func ($decl f proto_lres) {
       ($if ($call T.same (t, T.ffi_aview)) "array_view" "")))))))) ""
 }.ret
 
+// What `at` answers through it: `&const T` through a `const [T]` (§8), as inference has it.
+$decl arr_qual $func ($decl t0 T.proto_ty) {
+  $decl t   $call T.unroll (t0)
+  $decl ret $match t ($case {$prop tag "array"} $if ($call eq_str (t.qual, "const")) "const" "mut",
+                      $case t "mut")
+}.ret
+
 // An array's element type, read the way inference's `arr_elem` reads it.
 $decl elem_of $func ($decl t0 T.proto_ty) {
   $decl t   $call T.unroll (t0)
@@ -5297,7 +5309,7 @@ $decl lower_ffi $func ($decl st proto_lst, $decl e benv.node, $decl n proto_form
             ($if ($call eq_str (w, "array")) ($call T.t_array (a1))
             ($if ($call eq_str (w, "array_view"))
                  ($call T.t_array ($call ps_head ($call ps_tail ($call ps_tail (as.tys)))))
-            ($if ($call eq_str (w, "at")) ($call T.t_ref ("mut", $call elem_of (a0)))
+            ($if ($call eq_str (w, "at")) ($call T.t_ref ($call arr_qual (a0), $call elem_of (a0)))
             ($if ($call eq_str (w, "unbox")) ($call T.t_ref_k ("mut", a1, T.k_alloc))
                  T.t_int))))
   $decl ft  $call T.t_func (as.tys, ty)
@@ -5603,8 +5615,12 @@ $decl lower_form $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
     // §4.3: a view, not a value — no node, only a different type.
     ($if ($call P.or ($call eq_str (k, "mut"), $call eq_str (k, "const"))) {
       $decl v  $call lval ($call lower (st, e, $call op (n, 0), false))
-      // §5.3: a view preserves the kind.
-      $decl rt   $call T.t_ref_k (k, $call deref_ty (v.ty), $call ref_kind (v.ty))
+      // §5.3: a view preserves the kind. §8: `$const` of an array is `const [T]`, laid out
+      // as `[T]`, so the node is the array's own.
+      $decl au   $call T.unroll (v.ty)
+      $decl rt   $match au (
+          $case {$prop tag "array"} $call T.t_array_q ($call T.tval (au.elem), "const"),
+          $case au ($call T.t_ref_k (k, $call deref_ty (v.ty), $call ref_kind (v.ty))))
       $decl ret2 $call lres (v.ir, rt)
     }.ret2
     // §4.4: writes *through* storage; the type is the written value's.

@@ -305,7 +305,7 @@ without a new form, and widening types belongs to a different design.
 
 1. **Arrays.** `array (n, x)` and `args` allocate outside `$new`/`$alloc` too, so the same
    principle applies: an array becomes a view and owning sequences live in `std/vec`. Step 7
-   did it; `args` still makes a fresh array per call.
+   did it, and `args` is made once and shared, a `const [Str]` (SPEC §8).
 2. **A lint for `$primitives` outside `std/` and the compiler**, which waits on suppressible
    warnings.
 

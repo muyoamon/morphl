@@ -291,6 +291,9 @@ $decl proto_ty $union (
   {
     $prop tag "array" $decl elem $alloc proto_ty  $decl h 0  $decl cid -1
     $decl pv P.boolean  $decl pa P.boolean
+    // §8: `""` for an array whose elements `at` may write, `"const"` for one it may only
+    // read — `args`'s, shared by every call. Last, so a reader of the rest is unchanged.
+    $decl qual ""
   },
   {
     $prop tag "union" $decl members $alloc ($specialize P.list proto_ty).node  $decl h 0
@@ -922,18 +925,22 @@ $decl t_ref   $func ($decl q "", $decl t proto_ty) $call t_ref_k (q, t, "")
 // that means "allocated" lives in one place.
 $decl k_alloc  "alloc"
 $decl is_alloc $func ($decl k "") $call eq_str (k, k_alloc)
-$decl t_array $func ($decl e proto_ty) {
-  $decl hv $call hmix (17, $call hash_of (e))
+$decl t_array_q $func ($decl e proto_ty, $decl q "") {
+  // A mutable array hashes and keys as it always did, so no name moved.
+  $decl hv $if ($call eq_str (q, "")) ($call hmix (17, $call hash_of (e)))
+               ($call hmix ($call hash_str (q, 0, 17), $call hash_of (e)))
   $decl ks $call kid1 (e)
-  $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (5, "", "", ks, strs.nil, strs.nil,
+  $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (5, q, "", ks, strs.nil, strs.nil,
       cvals.nil, 0))
   $decl pvv $if ($call has_var (e, 0)) true false
   $decl pav $if ($call has_pa (e, 0)) true false
   $decl n   {
     $prop tag "array" $decl elem $alloc e  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
+    $decl qual q
   }
   $decl ret n
 }.ret
+$decl t_array $func ($decl e proto_ty) $call t_array_q (e, "")
 $decl t_rec   $func ($decl b proto_ty) {
   $decl hv $call hmix (20, $call hash_of (b))
   $decl ks $call kid1 (b)
@@ -1174,7 +1181,8 @@ $decl show_to $func ($decl t proto_ty, $decl acc strs.node) $match t (
   }.ret,
   $case {$prop tag "ref"}
     $call show_to (t.inner, $call strs.cons ($call show_qual (t.qual, t.kind), acc)),
-  $case {$prop tag "array"}  $call show_to (t.elem, $call strs.cons ("[]", acc)),
+  $case {$prop tag "array"}
+    $call show_to (t.elem, $call strs.cons ($if ($call eq_str (t.qual, "")) "[]" "[]const ", acc)),
   $case {$prop tag "union"}
     $call strs.cons (">", $call show_set_to (t.members, $call strs.cons ("<", acc))),
   $case {$prop tag "inter"}
@@ -1289,7 +1297,8 @@ $decl kshow $func ($decl t proto_ty, $decl vs cints.node) $match t (
   }.ret,
   $case {$prop tag "ref"}
     $call concat ($call show_qual (t.qual, t.kind), $call kshow_v (t.inner, vs)),
-  $case {$prop tag "array"}  $call concat ("[]", $call kshow_v (t.elem, vs)),
+  $case {$prop tag "array"}
+    $call concat ($if ($call eq_str (t.qual, "")) "[]" "[]const ", $call kshow_v (t.elem, vs)),
   $case {$prop tag "union"}
     $call concat ("<", $call concat ($call join_strs ($call kshow_sorted (t.members, vs, strs.nil),
         "", true), ">")),
@@ -1395,7 +1404,9 @@ $decl same_deep $func ($decl a proto_ty, $decl b proto_ty) $match a (
       $case b false
     ),
   $case {$prop tag "array"} $match b (
-      $case {$prop tag "array"} $call same (a.elem, b.elem), $case b false),
+      $case {$prop tag "array"}
+        $if ($call eq_str (a.qual, b.qual)) ($call same (a.elem, b.elem)) false,
+      $case b false),
   // §3.6 makes both of these *sets*, so membership and not order is what decides
   // equality — but a **union** is now canonically ordered by construction, and
   // that makes the set comparison unnecessary. `t_union` is the only caller of
@@ -2019,7 +2030,7 @@ $decl remap_go $func ($decl t proto_ty, $decl o proto_rop, $decl d 0) $match t (
     $call t_func_x ($call remap_tys (t.params, o, d, tys.nil), $call remap (t.result, o, d),
         t.frame, t.rmut, $call cints.val (t.esc), $call cints.val (t.marks)),
   $case {$prop tag "ref"}   $call t_ref_k (t.qual, $call remap (t.inner, o, d), t.kind),
-  $case {$prop tag "array"} $call t_array ($call remap (t.elem, o, d)),
+  $case {$prop tag "array"} $call t_array_q ($call remap (t.elem, o, d), t.qual),
   $case {$prop tag "union"} $call t_union ($call remap_tys (t.members, o, d, tys.nil)),
   $case {$prop tag "inter"} $call t_inter ($call remap_tys (t.members, o, d, tys.nil)),
   $case {$prop tag "over"}  $call t_over ($call remap_tys (t.cands, o, d, tys.nil)),
@@ -2130,7 +2141,7 @@ $decl mark_deep $func ($decl t proto_ty, $decl m 0) $match t (
     $call raw_block ($call mark_fields ($call fields.val (t.fields), m, fields.nil),
         $call props.val (t.props)),
   $case {$prop tag "group"} $call t_group ($call mark_tys ($call tys.val (t.items), m, tys.nil)),
-  $case {$prop tag "array"} $call t_array ($call mark_deep (t.elem, m)),
+  $case {$prop tag "array"} $call t_array_q ($call mark_deep (t.elem, m), t.qual),
   $case {$prop tag "union"} $call t_union ($call mark_tys ($call tys.val (t.members), m, tys.nil)),
   $case {$prop tag "rec"}   $call t_rec ($call mark_deep (t.body, m)),
   $case {$prop tag "with"}  $call t_with ($call mark_deep (t.base, m), $call props.val (t.props)),
@@ -2275,7 +2286,7 @@ $decl unmark $func ($decl t proto_ty, $decl lim 0) $match t (
     $call raw_block ($call unmark_fields ($call fields.val (t.fields), lim, fields.nil),
         $call props.val (t.props)),
   $case {$prop tag "group"} $call t_group ($call unmark_tys ($call tys.val (t.items), lim, tys.nil)),
-  $case {$prop tag "array"} $call t_array ($call unmark (t.elem, lim)),
+  $case {$prop tag "array"} $call t_array_q ($call unmark (t.elem, lim), t.qual),
   $case {$prop tag "union"} $call t_union ($call unmark_tys ($call tys.val (t.members), lim, tys.nil)),
   $case {$prop tag "rec"}   $call t_rec ($call unmark (t.body, lim)),
   $case {$prop tag "with"}  $call t_with ($call unmark (t.base, lim), $call props.val (t.props)),
@@ -3122,8 +3133,12 @@ $decl sub_step $func ($decl a proto_ty, $decl b proto_ty, $decl st proto_actx) $
               $case b false
             ),
           $case {$prop tag "array"} $match b (
-              // Element type is invariant: an array's references are `&mut`.
-              $case {$prop tag "array"} $call inv_eq (a.elem, b.elem, st),
+              // Element type is invariant: an array's references are `&mut`. Its elements
+              // may be written through `[T]` and only read through `const [T]` (§8), so
+              // `[T] <: const [T]` and not the other way.
+              $case {$prop tag "array"}
+                $if ($call P.or ($call eq_str (a.qual, b.qual), $call eq_str (b.qual, "const")))
+                    ($call inv_eq (a.elem, b.elem, st)) false,
               $case b false
             ),
           // Base types are unrelated (§5.1) and equality was already checked,
@@ -3655,7 +3670,8 @@ $decl canon_node $func ($decl t proto_ty, $decl ctx vsubs.node, $decl g P.boolea
     $call canon_at ($call t_ref_k (t.qual, $call canon_go ($call tval (t.inner), ctx, true),
         t.kind), ctx, g),
   $case {$prop tag "array"}
-    $call canon_at ($call t_array ($call canon_go ($call tval (t.elem), ctx, true)), ctx, g),
+    $call canon_at ($call t_array_q ($call canon_go ($call tval (t.elem), ctx, true), t.qual),
+        ctx, g),
   $case {$prop tag "inter"} $call t_inter ($call canon_tys ($call tys.val (t.members), ctx, g,
                                 tys.nil)),
   $case {$prop tag "over"}
@@ -4143,7 +4159,8 @@ $decl pretty_to $func ($decl t proto_ty, $decl d 0, $decl acc strs.node) $match 
   $case {$prop tag "ref"}
     $call pretty_to (t.inner, d, $call strs.cons ($call show_qual (t.qual, t.kind), acc)),
   $case {$prop tag "array"}
-    $call strs.cons ("]", $call pretty_to (t.elem, d, $call strs.cons ("[", acc))),
+    $call strs.cons ("]", $call pretty_to (t.elem, d,
+        $call strs.cons ($if ($call eq_str (t.qual, "")) "[" "const [", acc))),
   $case {$prop tag "union"} $call union_shape ($call tys.val (t.members), d, acc),
   $case {$prop tag "inter"} $call pretty_tys (t.members, " & ", d, acc, true),
   $case {$prop tag "rec"} {

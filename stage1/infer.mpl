@@ -903,7 +903,11 @@ $decl tostr $call ov2 (i_s, f_s)
 // base+index handle rather than an interior pointer, which is a reference — so reading
 // one is §5.4's transparency, and `$decl p $call at (a, 0)` binds a reference, not a copy.
 $decl arr_str $call T.t_array (T.t_str)
-$decl args_t  $call T.t_func (T.tys.nil, arr_str)
+// `args` is one array for the whole program, so its elements are read-only (§8's
+// `const [T]`, which `at` reads through as `&const T`); `run` and `concat_all` only read
+// theirs, so they take one, and a `[Str]` is one (`[T] <: const [T]`).
+$decl arr_cstr $call T.t_array_q (T.t_str, "const")
+$decl args_t  $call T.t_func (T.tys.nil, arr_cstr)
 
 // §8's FFI addresses are `Int`s — §3.1 has one integer type, and an address is one
 // as far as `$extern`'s ABI mapping is concerned. `str_ptr` is monomorphic; `box_ptr`,
@@ -928,10 +932,10 @@ $decl rdefer_t $call T.t_func ($call T.tys.cons (T.t_int, $call T.tys.cons (
 
 // BOOTSTRAP §2's `run (argv)`: the process's exit status, or `none` when it could
 // not be started.
-$decl run_t   $call T.t_func ($call T.tys.cons (arr_str, T.tys.nil), opt_int)
+$decl run_t   $call T.t_func ($call T.tys.cons (arr_cstr, T.tys.nil), opt_int)
 $decl errno_t $call T.t_func (T.tys.nil, T.t_int)
 // §8's `concat_all (parts)`: the pieces of a `[Str]` joined in one allocation (STRINGS.md).
-$decl catall_t $call T.t_func ($call T.tys.cons (arr_str, T.tys.nil), T.t_str)
+$decl catall_t $call T.t_func ($call T.tys.cons (arr_cstr, T.tys.nil), T.t_str)
 
 // §8's `$primitives`: the members with a binding of their own, typed as the root block
 // typed them before TEXT.md's step 6. The root binds each under `$p:<name>` (`prim_key`),
@@ -2577,6 +2581,12 @@ $decl infer_mut $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form,
       // §5.3: a view preserves the kind — `$mut` of allocated storage is
       // still allocated.
       $case {$prop tag "ref"} $call T.t_ref_k (q, t.inner, t.kind),
+      // §8: an array is a view of its elements, and `$const` makes it a read-only one,
+      // `const [T]` — which a function that only reads takes, so `args ()` passes too.
+      // `$mut` of one would undo that, so it is refused like any other value.
+      $case {$prop tag "array"}
+        $if ($call eq_str (q, "const")) ($call T.t_array_q ($call T.tval (t.elem), "const"))
+            ($call err (cx, "$mut expects storage, found an array; an array's elements are written through at, and a const [T] stays one (§8)", n)),
       $case t ($call err (cx, $call concat ("$", $call concat (q, $call concat (" expects storage, found ",
                    $call concat ($call T.show (t), "; only $new creates storage")))), n))
     )
@@ -3669,6 +3679,14 @@ $decl is_bot_ty $func ($decl t T.proto_ty) $match t (
   $case t false
 )
 
+// What `at` answers through an array of type `t`: `&mut T`, or `&const T` through a
+// `const [T]` (§8).
+$decl arr_ref_q $func ($decl t0 T.proto_ty) {
+  $decl t   $call T.unroll (t0)
+  $decl ret $match t ($case {$prop tag "array"} $if ($call eq_str (t.qual, "const")) "const" "mut",
+                      $case t "mut")
+}.ret
+
 // The element type of an array argument, or ⊥ after reporting what it was instead.
 $decl arr_elem $func ($decl cx proto_ctx, $decl t T.proto_ty, $decl w "", $decl n Pa.proto_node) {
   $decl u   $call T.unroll (t)
@@ -3706,7 +3724,10 @@ $decl infer_arr $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form,
                         ($call want_int (cx, $call deref_ty ($call infer (cx, e,
                              $call Pa.nodes.nth (args, 1))), "at's index", n)) true
          $decl ret2 $if ($call is_bot_ty (el)) T.t_bot
-                        ($if ($call eq_str (w, "at")) ($if ok ($call T.t_ref ("mut", el)) T.t_bot)
+                        ($if ($call eq_str (w, "at"))
+                             ($if ok ($call T.t_ref ($call arr_ref_q ($call deref_ty (
+                                  $call infer (cx, e, $call Pa.nodes.nth (args, 0)))), el))
+                                  T.t_bot)
                              T.t_int)
        }.ret2)
 }.ret

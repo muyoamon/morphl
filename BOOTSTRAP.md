@@ -115,7 +115,7 @@ Stage 1 types and compiles §8's overloads: `add sub mul div mod neg lt` over `(
 | `$primitives` | `concat concat_all` (a `[Str]`), `int_to_str`, `from_code`, `read_file`, `array`, and the byte, view, array-view (`size_of array_view`) and FFI members — SPEC §8's, plus these three of §2's, which allocate too. Stage 0 implements the allocating ones and refuses the rest (§1.2) |
 | Conversion | `str_to_int` → `none` or `{$prop tag "some" $decl v 0}` so `$try x none` works; `to_int` (from `Str`) is the same at stage 0, and `to_float` refuses. `int_to_str` and `to_str` make a string, so they are `$primitives`' |
 | Characters | `$primitives.from_code (cp)` → `none \| some Str`. **An addition to §8, not an implementation of it** — see §7 |
-| Arrays | `at alen`, and `$primitives.array` — as §8, over any element type (the example fixes it); `at` returns a reference into the elements. `args` and `run` keep `[Str]` |
+| Arrays | `at alen`, and `$primitives.array` — as §8, over any element type (the example fixes it); `at` returns a reference into the elements. `args` answers a shared `const [Str]`, and `run` takes one |
 | Control | `panic` |
 | Shapes | `err none` — prop-tagged blocks, per §4.15 |
 | Platform | `print eprint write_file args run errno`, and `$primitives.read_file`, which makes a string — opaque Zig builtins, reached through an interface the driver supplies (see below) |
@@ -128,7 +128,7 @@ Stage 1 types and compiles §8's overloads: `add sub mul div mod neg lt` over `(
 - `write_file (path, contents)` → `{$prop tag "ok"} | err` (SPEC §4.15's success shape), so a caller writes `$try ($call write_file (p, s)) err` and the error set is inferred (§4.15).
 - `run (argv)` → `none | {$prop tag "some" $decl v Int}`: runs the program `argv[0]` names with `argv` as its arguments — no shell, so no argument is ever quoted — inheriting the standard streams, which are flushed first. The status is the exit code, or 128 plus the signal that ended it, as a shell reports one; `none` when it cannot be started. It is what §9.1's `link` runs `cc` with, and like the rest of this group it stands in for library code over `$extern`.
 - `errno ()` → `Int`: the platform's last error code, for a program that has just had an `$extern` call fail. It is what `std/io` reports a failed stream operation with, and it replaced reading C's `int` by copying its four bytes into an `Int` cell, which held only on a little-endian machine. Stage 0 has no `$extern` (§1.2), so nothing in it can have set one, and it answers 0.
-- `args ()` → an array of `Str`: the arguments after the input file, i.e. the *program's* arguments rather than the compiler's. A zero-arity function, so a program that never asks pays nothing, and a fresh array per call since §8's arrays are `&mut [T]`.
+- `args ()` → a `const [Str]` (SPEC §8): the arguments after the input file, i.e. the *program's* arguments rather than the compiler's. A zero-arity function, so a program that never asks pays nothing; the array is made once and every call shares it, which is why its elements are read-only. `run` and `concat_all` take a `const [Str]`, so either kind of array passes.
 
 The evaluator holds these as an injected interface and never opens a file itself — the same arrangement as the `$import` resolver, and for the same reason: §4.16 puts the platform in a per-target root block, not in the language.
 

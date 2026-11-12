@@ -691,6 +691,16 @@ pub fn build(b: *std.Build) void {
             .count = "errors: 3\n",
             .stage0 = "unknown name 'array'",
         },
+        // §8: `args ()` is read-only (`const [Str]`); stage 0 has no qualifiers to check.
+        .{
+            .src = "stage1/fixtures/args_const.mpl",
+            .stage1 = &.{
+                "args_const.mpl:5:28: $set through a read-only reference",
+                "args_const.mpl:7:22: argument 1 is []const Str, expected []Str",
+            },
+            .count = "errors: 2\n",
+            .stage0 = null,
+        },
         // A module's errors survive its importer's retype for §5.3a's hints (`cx.kept`).
         .{
             .src = "stage1/fixtures/kept_errs.mpl",

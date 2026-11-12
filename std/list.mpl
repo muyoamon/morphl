@@ -132,7 +132,7 @@ $decl list $template T {
 
     // The elements of an array, in order (§8).
     // No block around the recursion: §7.7 would make it a frame per element.
-    $prop of_array $func ($decl a $call array_view (0, 0, T), $decl i 0, $decl acc node)
+    $prop of_array $func ($decl a $const ($call array_view (0, 0, T)), $decl i 0, $decl acc node)
       $if ($call lt (0, i))
           ($call of_array (a, $call sub (i, 1), $call cons ($call at (a, $call sub (i, 1)), acc)))
           acc
@@ -168,6 +168,6 @@ $decl list $template T {
   }.ret
 
   $prop empty      $func () $call of (nil)
-  $prop from_array $func ($decl a $call array_view (0, 0, T))
+  $prop from_array $func ($decl a $const ($call array_view (0, 0, T)))
     $call of ($call cell.of_array (a, $call alen (a), nil))
 }

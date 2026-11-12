@@ -1002,7 +1002,7 @@ Every program is wrapped in an implicit **root block**, assembled by the build p
 | Conversion | `to_float to_int` | `to_int` overloaded: `Str -> option Int`, `Float -> option Int` (truncates toward zero; `none` if out of range or NaN). From a `Str` it accepts exactly §2.1's integer literals — an optional `-`, then decimal digits, in range — so `+5`, `1_000` and ` 5` are `none` |
 | Equality | `eq` | overloaded over `Int Float Str Bool`; structural equality on blocks is a trait. On `Float` it is IEEE equality — NaN is not equal to itself and `0.0` equals `-0.0` — so `eq` is not reflexive on `Float`, and an equality built from it over a block with a `Float` field inherits that |
 | Strings | `len slice byte` | **byte** units, over views (§3.1); none of them allocates. `byte (s, i)` reads one byte as `Int`. `len` counts bytes; `slice (s, i, j)` takes byte offsets and panics if an offset splits a code point, preserving the validity invariant, and shares the bytes. Code-point and grapheme iteration are library; `eq` is bytewise (equal to code-point equality under the invariant). Building text is `std/str`'s, and `$primitives`' below |
-| Arrays | `at alen` | over `[T]`, a `&mut` view of contiguous elements, bounds-checked; `at` → fat `&mut T` (or `&const T` through a `&const` array); length not part of the type. Neither allocates: an array is made by `$primitives.array` or over memory an owner holds (`$primitives.array_view`) |
+| Arrays | `at alen` | over `[T]`, a view of contiguous elements, bounds-checked; `at` → fat `&mut T`, or `&const T` through a `const [T]` — a read-only view, which `$const` makes of an array and `[T]` coerces to (`[T] <: const [T]`, never the reverse); length not part of the type. Neither allocates: an array is made by `$primitives.array` or over memory an owner holds (`$primitives.array_view`) |
 | Control | `panic` | returns `⊥`; aborts, no catch |
 | Shapes | `err none` | failure and absence (§4.15); patterns for `$try` and `$match` |
 | Bounds | `sendable` | compiler-known template bound (§7.8) |
@@ -1192,7 +1192,6 @@ These follow from stated rules and are accepted by design:
 
 ## 11. Deferred / Open
 
-- `args` still makes a fresh array per call, outside `$new` and `$alloc`. TEXT.md's step 7 made an array a view — `array` is `$primitives`', with `size_of` and `array_view` beside it — and the sequences a program owns `std/vec`'s, a constructor whose buffer its allocator gives and its deferral frees.
 
 - Whether the pass-facing compiler functions should be `$template`s bounded by the node type (§9.3), so that a pass's own annotations survive a call into the compiler instead of being prefix-copied away (§7.4). It is the difference between passes carrying analysis beside the tree and inside it.
 - Whether a *library* allocator can be made safe rather than unsafe by declaration — some form of scoped allocator whose references cannot outlive it, which would be §5.3a's rule generalised from the frame to any allocator. Deliberately not attempted: it is the step from two kinds to arbitrarily many, and that is a lifetime system.

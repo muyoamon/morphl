@@ -206,7 +206,7 @@ $decl put_body $func ($decl st proto_cst, $decl t T.proto_ty) $match t (
     $decl ret $call put_ty (st, $call T.tval (t.inner))
   }.ret,
   $case {$prop tag "array"} {
-    $decl a   $call put (st, "a")
+    $decl a   $call put (st, $if ($call eq_str (t.qual, "")) "a" "A")
     $decl ret $call put_ty (st, $call T.tval (t.elem))
   }.ret,
   $case {$prop tag "rec"} {
@@ -440,6 +440,10 @@ $decl read_body $func ($decl st proto_cst, $decl s "", $decl i 0) {
            $decl e    $call rtval ($call read_at (st, s, j))
            $decl ret2 $call rt (e.at, $call T.t_array (e.val))
          }.ret2
+         ($if ($call one (s, i, "A")) {
+           $decl e    $call rtval ($call read_at (st, s, j))
+           $decl ret2 $call rt (e.at, $call T.t_array_q (e.val, "const"))
+         }.ret2
          ($if ($call one (s, i, "m")) {
            $decl e    $call rtval ($call read_at (st, s, j))
            $decl ret2 $call rt (e.at, $call T.t_rec (e.val))
@@ -475,7 +479,7 @@ $decl read_body $func ($decl st proto_cst, $decl s "", $decl i 0) {
            $decl ps   $call read_prps (st, s, np.at, np.val, T.props.nil)
            $decl ret2 $call rt (ps.at, $call T.t_with (bs.val, ps.val))
          }.ret2
-              ($call rt (j, T.t_bot)))))))))))))))))))))))
+              ($call rt (j, T.t_bot))))))))))))))))))))))))
 }.ret
 
 $decl read_at $func ($decl st proto_cst, $decl s "", $decl i 0)
