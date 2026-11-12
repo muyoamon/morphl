@@ -2,17 +2,17 @@ Content-Length: 314
 
 {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{}},"hoverProvider":true,"definitionProvider":true,"completionProvider":{"triggerCharacters":["."]},"referencesProvider":true,"documentSymbolProvider":true},"serverInfo":{"name":"morphl-lsp","version":"0.1"}}}Content-Length: 663
 
-{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/a%20b.mpl","diagnostics":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":13}},"severity":1,"source":"morphl","message":"no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments (§4.8)"},{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":25}},"severity":1,"source":"morphl","message":"unknown name 'zz'"},{"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"nope\" (/nonexistent/ws/nope.mpl)"}]}}Content-Length: 173
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/a%20b.mpl","diagnostics":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":13}},"severity":1,"source":"morphl","message":"no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments (§4.8)"},{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":25}},"severity":1,"source":"morphl","message":"unknown name 'zz'"},{"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"nope\" (/nonexistent/ws/nope.mpl)"}]}}Content-Length: 175
 
-{"jsonrpc":"2.0","id":4,"result":{"contents":{"kind":"markdown","value":"```morphl\nb: !\n```"},"range":{"start":{"line":1,"character":21},"end":{"line":1,"character":22}}}}Content-Length: 152
+{"jsonrpc":"2.0","id":4,"result":{"contents":{"kind":"markdown","value":"```morphl\nb: ⊥\n```"},"range":{"start":{"line":1,"character":21},"end":{"line":1,"character":22}}}}Content-Length: 152
 
-{"jsonrpc":"2.0","id":5,"result":{"uri":"file:///nonexistent/ws/a%20b.mpl","range":{"start":{"line":1,"character":21},"end":{"line":1,"character":22}}}}Content-Length: 212
+{"jsonrpc":"2.0","id":5,"result":{"uri":"file:///nonexistent/ws/a%20b.mpl","range":{"start":{"line":1,"character":21},"end":{"line":1,"character":22}}}}Content-Length: 218
 
-{"jsonrpc":"2.0","id":6,"result":{"contents":{"kind":"markdown","value":"```morphl\nadd: O<[Int,Int]->Int,[Float,Float]->Float>\n```"},"range":{"start":{"line":0,"character":14},"end":{"line":0,"character":17}}}}Content-Length: 38
+{"jsonrpc":"2.0","id":6,"result":{"contents":{"kind":"markdown","value":"```morphl\nadd: (Int, Int) -> Int or (Float, Float) -> Float\n```"},"range":{"start":{"line":0,"character":14},"end":{"line":0,"character":17}}}}Content-Length: 38
 
-{"jsonrpc":"2.0","id":7,"result":null}Content-Length: 221
+{"jsonrpc":"2.0","id":7,"result":null}Content-Length: 233
 
-{"jsonrpc":"2.0","id":8,"result":[{"label":"add_sat","kind":3,"detail":"[Int,Int]->Int"},{"label":"add_wrap","kind":3,"detail":"[Int,Int]->Int"},{"label":"add","kind":3,"detail":"O<[Int,Int]->Int,[Float,Float]->Float>"}]}Content-Length: 154
+{"jsonrpc":"2.0","id":8,"result":[{"label":"add_sat","kind":3,"detail":"(Int, Int) -> Int"},{"label":"add_wrap","kind":3,"detail":"(Int, Int) -> Int"},{"label":"add","kind":3,"detail":"(Int, Int) -> Int or (Float, Float) -> Float"}]}Content-Length: 154
 
 {"jsonrpc":"2.0","id":9,"result":[{"uri":"file:///nonexistent/ws/a%20b.mpl","range":{"start":{"line":1,"character":21},"end":{"line":1,"character":22}}}]}Content-Length: 37
 

@@ -1195,6 +1195,7 @@ $decl show_to $func ($decl t proto_ty, $decl acc strs.node) $match t (
 
 $decl show $func ($decl t proto_ty) $call chunks_text ($call show_to (t, strs.nil))
 
+
 // ------------------------------------------- the rendering a specialisation is keyed by
 //
 // Both passes key a specialisation by its argument types rendered (§4.9's memo key, and
@@ -4000,3 +4001,165 @@ $decl prim_extra $func ($decl n "")
       ($call prim_hit (true, $call t_func ($call tys.cons (t_int, $call tys.cons (t_int,
            tys.nil)), t_str)))
        ($call prim_hit (false, t_bot)))))
+
+// ------------------------------------------------------- a type for a reader
+//
+// `pretty` is `show` for a person — the language server's hovers and completion details —
+// where `show` is for the compiler, which keys interfaces and caches on it and so must not
+// change. A function is `(A, B) -> R`; a union of `true` and `false` is `Bool`, §4.15's
+// option union `option T`, and the prelude's list (a `μ` of `nil` and a `cons` with a `head`)
+// `list T`; a block is its tag, then its fields and its props, a function-valued prop as
+// `name()`, a scalar one as `name = 5`; a placeholder still unsolved is `?`. Bounded — ten
+// members a block, three levels deep — so a module's record costs no more than a field's
+// type, and it needs no cache.
+$decl pretty_cap   10
+$decl pretty_depth 3
+$fwd pretty_to
+$decl cstr_of $func ($decl c proto_cv) $match c ($case {$prop tag "cstr"} c.v, $case c "")
+$decl prop_str $func ($decl ps props.node, $decl nm "") $match ps (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (ps.head.name, nm)) ($call cstr_of (ps.head.value))
+        ($call prop_str (ps.tail, nm)),
+  $case ps ""
+)
+$decl is_fun $func ($decl t proto_ty) $match t ($case {$prop tag "func"} true, $case t false)
+// What follows a prop's name: `()` for a function, ` = v` for a scalar, nothing for the rest.
+$decl pretty_cv $func ($decl c proto_cv, $decl t proto_ty) $match c (
+  $case {$prop tag "copaque"} $if ($call is_fun (t)) "()" "",
+  $case {$prop tag "cint"}    $call concat (" = ", $call int_to_str (c.v)),
+  $case {$prop tag "cstr"}    $call concat (" = \"", $call concat (c.v, "\"")),
+  $case {$prop tag "cbool"}   $if c.v " = true" " = false",
+  $case c ""
+)
+$decl pretty_tys $func ($decl xs tys.node, $decl sep "", $decl d 0, $decl acc strs.node,
+                        $decl first P.boolean) $match xs (
+  $case {$prop tag "cons"}
+    $call pretty_tys (xs.tail, sep, d,
+        $call pretty_to (xs.head, d, $if first acc ($call strs.cons (sep, acc))), false),
+  $case xs acc
+)
+// A block's entries, `k` written so far: its fields, then its props but the tag.
+$decl pretty_more $func ($decl k 0, $decl acc strs.node)
+  $if ($call eq_int (k, 0)) acc ($call strs.cons (", ", acc))
+$decl pretty_props $func ($decl ps props.node, $decl d 0, $decl k 0, $decl acc strs.node)
+    $match ps (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (ps.head.name, "tag")) ($call pretty_props (ps.tail, d, k, acc))
+    ($if ($call eq_int (k, pretty_cap)) ($call strs.cons ("…", $call pretty_more (k, acc)))
+         ($call pretty_props (ps.tail, d, $call add (k, 1), $call strs.cons (
+             $call pretty_cv (ps.head.value, $call tval (ps.head.ty)),
+             $call strs.cons (ps.head.name, $call pretty_more (k, acc)))))),
+  $case ps acc
+)
+$decl pretty_fields $func ($decl fs fields.node, $decl ps props.node, $decl d 0, $decl k 0,
+                           $decl acc strs.node) $match fs (
+  $case {$prop tag "cons"}
+    $if ($call eq_int (k, pretty_cap)) ($call strs.cons ("…", $call pretty_more (k, acc)))
+        ($call pretty_fields (fs.tail, ps, d, $call add (k, 1),
+            $call pretty_to (fs.head.ty, d, $call strs.cons (": ", $call strs.cons (fs.head.name,
+                $call pretty_more (k, acc)))))),
+  $case fs ($call pretty_props (ps, d, k, acc))
+)
+// Whether a union is `Bool`, an option (its `some`'s payload) or a list cell's.
+$decl only_tag $func ($decl t proto_ty, $decl tg "") $match t (
+  $case {$prop tag "block"}
+    $if ($call fields.is_nil ($call fields.val (t.fields)))
+        ($call eq_str ($call prop_str ($call props.val (t.props), "tag"), tg)) false,
+  $case t false
+)
+$decl field_ty $func ($decl t proto_ty, $decl tg "", $decl f "") $match t (
+  $case {$prop tag "block"}
+    $if ($call eq_str ($call prop_str ($call props.val (t.props), "tag"), tg))
+        ($call find_field ($call fields.val (t.fields), f)) proto_field,
+  $case t proto_field
+)
+$decl pair_of $func ($decl ms tys.node, $decl i 0) $call tval ($call tys.nth (ms, i))
+$decl union_shape $func ($decl ms tys.node, $decl d 0, $decl acc strs.node) {
+  $decl two $call eq_int ($call tys.length (ms, 0), 2)
+  $decl a   $if two ($call pair_of (ms, 0)) t_bot
+  $decl b   $if two ($call pair_of (ms, 1)) t_bot
+  $decl isb $if two
+                ($call P.or ($call P.and ($call same (a, t_true), $call same (b, t_false)),
+                             $call P.and ($call same (a, t_false), $call same (b, t_true))))
+                false
+  $decl sa  $call field_ty (a, "some", "v")
+  $decl sb  $call field_ty (b, "some", "v")
+  $decl opt $if ($call P.and ($call only_tag (a, "none"), $call eq_str (sb.name, "v"))) sb
+              ($if ($call P.and ($call only_tag (b, "none"), $call eq_str (sa.name, "v"))) sa
+                   proto_field)
+  $decl ret $if isb ($call strs.cons ("Bool", acc))
+      ($if ($call eq_str (opt.name, "v"))
+           ($call pretty_to ($call tval (opt.ty), d, $call strs.cons ("option ", acc)))
+           ($call pretty_tys (ms, " | ", d, acc, true)))
+}.ret
+// The prelude's list: a `μ` whose body is `nil` and a `cons` with a `head`.
+$decl list_head $func ($decl t proto_ty) $match t (
+  $case {$prop tag "union"} {
+    $decl ms   $call tys.val (t.members)
+    $decl two  $call eq_int ($call tys.length (ms, 0), 2)
+    $decl a    $if two ($call pair_of (ms, 0)) t_bot
+    $decl b    $if two ($call pair_of (ms, 1)) t_bot
+    $decl ha   $call field_ty (a, "cons", "head")
+    $decl hb   $call field_ty (b, "cons", "head")
+    $decl ret2 $if ($call P.and ($call only_tag (a, "nil"), $call eq_str (hb.name, "head"))) hb
+                   ($if ($call P.and ($call only_tag (b, "nil"), $call eq_str (ha.name, "head")))
+                        ha proto_field)
+  }.ret2,
+  $case t proto_field
+)
+$decl pretty_to $func ($decl t proto_ty, $decl d 0, $decl acc strs.node) $match t (
+  $case {$prop tag "int"}    $call strs.cons ("Int", acc),
+  $case {$prop tag "float"}  $call strs.cons ("Float", acc),
+  $case {$prop tag "str"}    $call strs.cons ("Str", acc),
+  $case {$prop tag "true"}   $call strs.cons ("true", acc),
+  $case {$prop tag "false"}  $call strs.cons ("false", acc),
+  $case {$prop tag "unit"}   $call strs.cons ("()", acc),
+  $case {$prop tag "bottom"} $call strs.cons ("⊥", acc),
+  $case {$prop tag "u8"}     $call strs.cons ("u8", acc),
+  $case {$prop tag "var"}    $call strs.cons ("?", acc),
+  $case {$prop tag "bnd"}    $call strs.cons ("…", acc),
+  $case {$prop tag "tmpl"}   $call strs.cons ("template", acc),
+  $case {$prop tag "block"} {
+    $decl ps   $call props.val (t.props)
+    $decl fs   $call fields.val (t.fields)
+    $decl tg   $call prop_str (ps, "tag")
+    $decl ix   $call prop_str (ps, "intrinsic")
+    $decl bare $call P.and ($call fields.is_nil (fs), $call eq_int ($call props.length (ps, 0), 1))
+    $decl ret2 $if ($call not ($call eq_str (ix, ""))) ($call strs.cons (ix, acc))
+        ($if ($call P.and (bare, $call not ($call eq_str (tg, "")))) ($call strs.cons (tg, acc))
+        ($if ($call lt (pretty_depth, d)) ($call strs.cons ("{…}", acc))
+             ($call strs.cons ("}", $call pretty_fields (fs, ps, $call add (d, 1), 0,
+                 $call strs.cons ("{", $if ($call eq_str (tg, "")) acc
+                     ($call strs.cons (" ", $call strs.cons (tg, acc)))))))))
+  }.ret2,
+  $case {$prop tag "group"}
+    $call strs.cons (")", $call pretty_tys (t.items, ", ", d, $call strs.cons ("(", acc), true)),
+  $case {$prop tag "func"} {
+    $decl cs   $call ci_str_half ($call cints.val (t.esc), 4, "")
+    $decl a1   $if ($call eq_str (cs, "")) acc ($call strs.cons ("ctor ", acc))
+    $decl ret2 $call pretty_to (t.result, d, $call strs.cons (") -> ",
+                   $call pretty_tys (t.params, ", ", d, $call strs.cons ("(", a1), true)))
+  }.ret2,
+  $case {$prop tag "ref"}
+    $call pretty_to (t.inner, d, $call strs.cons ($call show_qual (t.qual, t.kind), acc)),
+  $case {$prop tag "array"}
+    $call strs.cons ("]", $call pretty_to (t.elem, d, $call strs.cons ("[", acc))),
+  $case {$prop tag "union"} $call union_shape ($call tys.val (t.members), d, acc),
+  $case {$prop tag "inter"} $call pretty_tys (t.members, " & ", d, acc, true),
+  $case {$prop tag "rec"} {
+    $decl h    $call list_head ($call tval (t.body))
+    $decl ret2 $if ($call eq_str (h.name, "head"))
+                   ($call pretty_to ($call tval (h.ty), d, $call strs.cons ("list ", acc)))
+                   ($call pretty_to (t.body, d, acc))
+  }.ret2,
+  $case {$prop tag "trait"}
+    $if ($call lt (pretty_depth, d)) ($call strs.cons ("trait {…}", acc))
+        ($call strs.cons ("}", $call pretty_fields (t.members, props.nil, $call add (d, 1), 0,
+            $call strs.cons ("trait {", acc)))),
+  $case {$prop tag "with"}
+    $call strs.cons ("}", $call pretty_props (t.props, d, 0,
+        $call strs.cons (" + {", $call pretty_to (t.base, d, acc)))),
+  $case {$prop tag "over"} $call pretty_tys (t.cands, " or ", d, acc, true),
+  $case t $call strs.cons ("?", acc)
+)
+$decl pretty $func ($decl t proto_ty) $call chunks_text ($call pretty_to (t, 0, strs.nil))

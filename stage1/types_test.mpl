@@ -666,4 +666,24 @@ $decl krm02 $call check ("a function not needing a mutable receiver stands for o
 $decl krm03 $call check ("...and one needing it does not stand for one that does not",
   $call P.not ($call T.sub (krm, krm0)))
 
+// `T.pretty`, the language server's rendering of a type: `show` keys caches and interfaces,
+// so it is this one a person reads.
+$decl kpfn  $call T.t_func ($call k1 (kint), kint)
+$decl ksome $call T.t_block ($call T.f1 ("v", kint), $call T.p1 ("tag", $call T.cv_str ("some")))
+$decl kopt  $call T.t_union ($call T.tys.cons ($call T.tag_block ("tag", "none"),
+                $call T.tys.cons (ksome, T.tys.nil)))
+$decl kleaf $call T.t_block ($call T.f1 ("v", kint), $call T.props.cons (
+                $call T.prop_entry ("tag", $call T.cv_str ("leaf")), $call T.p1 ("size",
+                    $call T.cv_int (4))))
+$decl kpr01 $call check ("pretty: a function", $call eq_str ($call T.pretty (kpfn), "(Int) -> Int"))
+$decl kpr02 $call check ("pretty: true or false is Bool",
+  $call eq_str ($call T.pretty ($call T.t_union ($call T.tys.cons (T.t_true,
+      $call T.tys.cons (T.t_false, T.tys.nil)))), "Bool"))
+$decl kpr03 $call check ("pretty: none or some is an option",
+  $call eq_str ($call T.pretty (kopt), "option Int"))
+$decl kpr04 $call check ("pretty: a tag, a field and a scalar prop",
+  $call eq_str ($call T.pretty (kleaf), "leaf {v: Int, size = 4}"))
+$decl kpr05 $call check ("pretty: a placeholder is ?",
+  $call eq_str ($call T.pretty ($call T.t_func ($call k1 (kint), $call T.t_var (7))), "(Int) -> ?"))
+
 $decl done_k $call nl ("all class-key tests passed")

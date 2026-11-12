@@ -602,10 +602,11 @@ $decl slice_cp $func ($decl s "", $decl k 0)
   $if ($call lt (k, 1)) ""
       ($if ($call eq ($call div ($call byte (s, k), 64), 2)) ($call slice_cp (s, $call sub (k, 1)))
            ($call slice (s, 0, k)))
-// By class, once (`T.sort_key`): a module's record is the type of every read of its name,
-// and rendering it at each one ran a large file's index out of memory.
+// For a reader (`T.pretty`), which is bounded — ten members a block, three levels — since a
+// module's record is the type of every read of its name, and rendering all of it (`T.show`)
+// at each one ran a large file's index out of memory.
 $decl use_ty $func ($decl t T.proto_ty) {
-  $decl s   $call T.sort_key (t)
+  $decl s   $call T.pretty (t)
   $decl ret $if ($call lt (use_cap, $call len (s)))
                 ($call concat ($call slice_cp (s, use_cap), " …")) s
 }.ret

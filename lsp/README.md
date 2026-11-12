@@ -104,7 +104,12 @@ check), and only in a child, because the server would keep what it parsed of the
 The definition comes from hidden environment entries a binder leaves while the index is
 on, `$s:<name>@<file>\t<line>\t<col>`, so it follows inference's own scoping — source
 order, shadowing, `$fwd`, props visible throughout their block — rather than a second
-resolver's. A name the root block binds has a type and no definition. A field of a value
+resolver's. Types are rendered for a reader (`T.pretty`), not as the compiler keys them (`T.show`):
+`(Int) -> Int`, `option Int`, `list Str`, `Bool`, `leaf {v: Int, size = 4}`, a function-
+valued prop as `name()`, an overload as its candidates joined by `or`, and `?` for a type
+still unsolved where it is read. At most ten members a block and three levels deep, so a
+module's record ends in `…` rather than in every member it has. A name the root block binds has
+a type and no definition. A field of a value
 (`x.f`) has a type and no definition, since a block's type does not say where its fields
 were written.
 
