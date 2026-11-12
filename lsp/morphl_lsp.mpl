@@ -706,10 +706,15 @@ $decl symbols_mode $func () {
 // file. Every place the buffer writes the name `<name>` — a name token, or one after a `.` —
 // is classed by what `C.infer_uses` says is there: a use of the definition at `<file>`,
 // `<line>`, `<col>` (`uses`), a field of a value, whose type does not say where the field was
-// written (`fields`), nothing at all (`unknown`: a `$template`'s body, typed only where it is
-// used, §10.7), or another definition's, which is left out. Each as `<line>\t<col>`, with the
+// written (`fields`), nothing at all (`unknown`: a name the checker did not resolve), or
+// another definition's, which is left out. A `$template`'s body is typed where it is used
+// (§10.7) and, for this, once more at its generics' bounds (`C.infer_uses`), so a template the
+// file never specialises is resolved too. Each as `<line>\t<col>`, with the
 // checker's error count and whether the definition is one of this file's top-level names:
-// `{errors, top, uses, fields, unknown}`.
+// `{errors, top, uses, fields, unknown}`. A name written alone (not after a `.`) with no
+// definition is the root block's, or unknown when the root binds no such name: every other
+// binder marks its definition, and one that did not — a template's own name in its body,
+// once — read as a field and was left out of a rename of a top-level name.
 $decl entry_exact $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us (
   $case {$prop tag "cons"}
     $if ($call Co.and ($call eq ($call int_at (us.head, 0), l),
@@ -720,7 +725,8 @@ $decl entry_exact $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us
 $decl lc_str $func ($decl l 0, $decl c 0)
   $call spliced ($call $primitives.int_to_str (l), "\t", $call $primitives.int_to_str (c))
 $decl occ_walk $func ($decl ts Lx.toks.node, $decl nm "", $decl us Pa.pstrs.node, $decl site "",
-                      $decl ua abuild, $decl fa abuild, $decl ka abuild) $match ts (
+                      $decl root Co.bool, $decl ua abuild, $decl fa abuild, $decl ka abuild)
+    $match ts (
   $case {$prop tag "cons"} {
     $decl t    ts.head
     $decl pj   $call eq_str (t.kind, "proj_name")
@@ -731,8 +737,10 @@ $decl occ_walk $func ($decl ts Lx.toks.node, $decl nm "", $decl us Pa.pstrs.node
     $decl w    $if isn
                    ($if ($call eq_str (e, "")) ($call ka.push (p))
                    ($if ($call eq_str ($call site_of (e), site)) ($call ua.push (p))
-                   ($if ($call eq_str ($call site_of (e), "")) ($call fa.push (p)) ()))) ()
-    $decl ret2 $call occ_walk ($call Lx.toks.val (ts.tail), nm, us, site, ua, fa, ka)
+                   ($if ($call eq_str ($call site_of (e), ""))
+                        ($if ($call Co.or (pj, root)) ($call fa.push (p)) ($call ka.push (p)))
+                        ()))) ()
+    $decl ret2 $call occ_walk ($call Lx.toks.val (ts.tail), nm, us, site, root, ua, fa, ka)
   }.ret2,
   $case ts ()
 )
@@ -760,7 +768,8 @@ $decl uses_mode $func () {
   $decl ua   $call J.array_of ()
   $decl fa   $call J.array_of ()
   $decl ka   $call J.array_of ()
-  $decl w    $call occ_walk ($call Lx.tokenize (src), nm, us, site, ua, fa, ka)
+  $decl root ($call C.I.lookup (C.I.root_env, nm)).ok
+  $decl w    $call occ_walk ($call Lx.tokenize (src), nm, us, site, root, ua, fa, ka)
   $decl top  $call Co.and ($call eq_str ($call arg_at (5), path),
                  $call top_at (p.ast, $call Co.or_else ($call str_to_int ($call arg_at (6)), 0),
                      $call Co.or_else ($call str_to_int ($call arg_at (7)), 0)))
@@ -1010,10 +1019,9 @@ $decl definition $func ($decl id J.null, $decl ps J.null) {
 //
 // - a new name that is not one (§2.1);
 // - a name with no definition: the root block's, or a field of a value;
-// - a file where the name is written somewhere the checker does not resolve (a `$template`'s
-//   body is typed only where it is used, §10.7), or, for a definition that is not a file's
-//   top-level name, a field of a value — either might be this definition, and a rename that
-//   missed one would break the program quietly;
+// - a file where the name is written somewhere the checker does not resolve, or, for a
+//   definition that is not a file's top-level name, a field of a value — either might be
+//   this definition, and a rename that missed one would break the program quietly;
 // - a rename that changes what any name in the definition's file means: the file renamed is
 //   checked again, and must bind exactly the renamed places to the definition, write the new
 //   name nowhere the checker does not resolve, and have no more errors than before. That is
@@ -1178,8 +1186,7 @@ $decl refusal $func ($decl path "", $decl v J.null, $decl nm "", $decl top Co.bo
     $decl ret2 $match xs (
       $case {$prop tag "cons"}
         $call why ("cannot rename '", nm, "': at ", $call why ($call first_at (path, xs),
-            " the checker does not resolve it (a $template's body is typed only where it is ",
-            "used, SPEC §10.7), so it may be this definition", "")),
+            " the checker resolves it to no definition, so it may be this one", "", "")),
       $case xs $if top ""
         ($match ys (
           $case {$prop tag "cons"}

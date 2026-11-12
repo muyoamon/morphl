@@ -192,10 +192,13 @@ $decl join_strs $func ($decl xs strs.node, $decl acc strs.node) $match xs (
 // `bounds` is each generic's bound in order, unit when it has none (§4.9).
 // `bfile` is where the base of an `$override` of a template was written (§4.12a): its
 // items sit `Pa.ov_shift` lines down in `body`, and a diagnostic there names that file.
+// `gnode` is the generics operand as written, and `gfile` the file it is written in, which
+// the index marks each generic's binder from (`bind_gens`).
 $decl tmpl_rec_c $func ($decl i 0, $decl gs strs.node, $decl bd Pa.proto_node, $decl en env.node,
-                        $decl fl "", $decl cg Pa.ctgs.node, $decl bs Pa.nodes.node, $decl bf "")
+                        $decl fl "", $decl cg Pa.ctgs.node, $decl bs Pa.nodes.node, $decl bf "",
+                        $decl gn Pa.proto_node, $decl gf "")
   { $decl id i  $decl generics gs  $decl body bd  $decl env en  $decl file fl  $decl ctg cg
-    $decl bounds bs  $decl bfile bf }
+    $decl bounds bs  $decl bfile bf  $decl gnode gn  $decl gfile gf }
 $decl tmpl_rec $func ($decl i 0, $decl gs strs.node, $decl bd Pa.proto_node, $decl en env.node,
                       $decl fl "")
   $call tmpl_rec_c (i, gs, bd, en, fl, Pa.ctgs.nil)
@@ -4018,10 +4021,12 @@ $decl is_var_ty $func ($decl t T.proto_ty) $match t (
 // template, found v1"). But a template's identity is where it is written
 // (`ct_id`, tag 7), not anything its body determines, so it is known before the
 // body is recorded: the name is bound to the template itself, and the knot is
-// tied by §4.9's memo, which hands back the in-progress entry's `R`.
+// tied by §4.9's memo, which hands back the in-progress entry's `R`. Marked as the
+// definition at `nn` for the index (`site_bind`), as every binder is: unmarked, the name in
+// the body was another's to rename, and renaming the template left it behind.
 $decl self_tmpl_env $func ($decl cx proto_ctx, $decl e env.node, $decl nm "",
-    $decl init Pa.proto_node)
-  $call bind (e, nm, $call T.t_tmpl ($call ct_id (cx, 7, init)))
+    $decl init Pa.proto_node, $decl nn Pa.proto_node)
+  $call site_bind (cx, $call bind (e, nm, $call T.t_tmpl ($call ct_id (cx, 7, init))), nm, nn)
 
 $decl find_tmpl $func ($decl xs tmpl_list.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
@@ -4226,6 +4231,29 @@ $decl ctg_fix $func ($decl cx proto_ctx, $decl e env.node, $decl own 0, $decl gs
       nx ($call ctg_fix (cx, e, own, gs, body, nx, $call sub (k, 1)))
 }.ret
 
+// A generic's site, `<file>\t<line>\t<col>`; each binder is recorded as its own definition
+// where the template is declared, and marked wherever its generics are bound (`bind_gens`).
+$decl gen_site $func ($decl gf "", $decl l 0, $decl c 0)
+  $call concat (gf, $call concat ("\t", $call concat ($call int_to_str (l),
+      $call concat ("\t", $call int_to_str (c)))))
+$fwd note_gens_list
+$decl note_gen $func ($decl cx proto_ctx, $decl h Pa.proto_node) $match h (
+  $case {$prop tag "name"}
+    $call note_lc (cx, h.line, h.col, h.text, T.t_unit,
+        $call gen_site ($call sval (cx.file), h.line, h.col)),
+  $case {$prop tag "form"} $call note_gen (cx, $call op (h, 0)),
+  $case h ()
+)
+$decl note_gens $func ($decl cx proto_ctx, $decl gn Pa.proto_node) $match gn (
+  $case {$prop tag "group"} $call note_gens_list (cx, $call Pa.nodes.val (gn.items)),
+  $case gn $call note_gen (cx, gn)
+)
+$decl note_gens_list $func ($decl cx proto_ctx, $decl xs Pa.nodes.node) $match xs (
+  $case {$prop tag "cons"} $do ($call note_gen (cx, xs.head))
+                               ($call note_gens_list (cx, $call Pa.nodes.val (xs.tail))),
+  $case xs ()
+)
+
 // §4.9: the declaration itself checks nothing. It records what specialization
 // will need and hands back an identity.
 $decl infer_template $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form) {
@@ -4238,8 +4266,10 @@ $decl infer_template $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_
   $decl cg    $call ctg_fix (cx, e, id, gs, $call op (n, 1), Pa.ctgs.nil,
                   $call strs.length (gs, 0))
   $decl rec   $call tmpl_rec_c (id, gs, $call op (n, 1), e, $call sval (cx.file), cg,
-                  $call Pa.generic_bounds ($call op (n, 0)))
+                  $call Pa.generic_bounds ($call op (n, 0)), "", $call op (n, 0),
+                  $call sval (cx.file))
   $decl added $set cx.tmpls ($call tmpl_list.cons (rec, cx.tmpls))
+  $decl noted $call note_gens (cx, $call op (n, 0))
   $decl ret   $call T.t_tmpl (id)
 }.ret
 
@@ -4372,7 +4402,7 @@ $decl override_tmpl $func ($decl cx proto_ctx, $decl e env.node, $decl id 0, $de
       $decl cg   $call ctg_fix (cx, en, nid, r.generics, body, Pa.ctgs.nil,
                      $call strs.length (r.generics, 0))
       $decl rec  $call tmpl_rec_c (nid, r.generics, body, en, $call sval (cx.file), cg, r.bounds,
-                     $call Pa.ov_chain (r.file, r.bfile))
+                     $call Pa.ov_chain (r.file, r.bfile), r.gnode, r.gfile)
       $decl add  $set cx.tmpls ($call tmpl_list.cons (rec, cx.tmpls))
       $decl ret2 $call T.t_tmpl (nid)
     }.ret2)))
@@ -4430,6 +4460,31 @@ $decl bind_generics $func ($decl e env.node, $decl gs strs.node, $decl ats T.tys
     ),
   $case gs e
 )
+// The index's mark for each generic of `gn`, written in `gf`, at its binder (`site_bind`'s):
+// unmarked, a generic read in the body named no definition.
+$fwd gen_marks_list
+$decl gen_mark $func ($decl cx proto_ctx, $decl e env.node, $decl gf "", $decl h Pa.proto_node)
+    $match h (
+  $case {$prop tag "name"}
+    $call bind (e, $call concat ($call site_pre (h.text), $call gen_site (gf, h.line, h.col)),
+        T.t_unit),
+  $case {$prop tag "form"} $call gen_mark (cx, e, gf, $call op (h, 0)),
+  $case h e
+)
+$decl gen_marks $func ($decl cx proto_ctx, $decl e env.node, $decl gf "", $decl gn Pa.proto_node)
+  $if ($call bval (cx.index)) ($match gn (
+      $case {$prop tag "group"} $call gen_marks_list (cx, e, gf, $call Pa.nodes.val (gn.items)),
+      $case gn $call gen_mark (cx, e, gf, gn)))
+      e
+$decl gen_marks_list $func ($decl cx proto_ctx, $decl e env.node, $decl gf "",
+                            $decl xs Pa.nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $call gen_marks_list (cx, $call gen_mark (cx, e, gf, xs.head), gf,
+        $call Pa.nodes.val (xs.tail)),
+  $case xs e
+)
+$decl bind_gens $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl ats T.tys.node)
+  $call gen_marks (cx, $call bind_generics (r.env, r.generics, ats), r.gfile, r.gnode)
 
 // §4.11: each reserves its layout slot here and is completed by exactly one
 // later `$decl`. Without them these are plain forward references — they work
@@ -4543,7 +4598,7 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
                            $decl args Pa.nodes.node, $decl ats T.tys.node,
                            $decl n Pa.proto_node) {
   $decl r  $call find_tmpl (cx.tmpls, id)
-  $decl bc $call check_bounds (cx, $call bind_generics (r.env, r.generics, ats), r.generics,
+  $decl bc $call check_bounds (cx, $call bind_gens (cx, r, ats), r.generics,
                r.bounds, ats, n)
   $decl ret $if ($call not (bc)) T.t_bot {
         $decl chk  $call ct_args_check (cx, e, r.generics, args, r.ctg)
@@ -4558,7 +4613,7 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
             ($if deep
             ($call err (cx, "$specialize: the instantiation depth limit (64) is exceeded — a chain of distinct argument types (§4.9)", n)) {
               $decl din  $set cx.sdepth ($call add ($call ival (cx.sdepth), 1))
-              $decl benv $call bind_generics (r.env, r.generics, ats)
+              $decl benv $call bind_gens (cx, r, ats)
               // The body's spans are the template's file, not this one.
               $decl outer   $call sval (cx.file)
               $decl entered $set cx.file r.file
@@ -4732,7 +4787,7 @@ $decl note_over $func ($decl cx proto_ctx, $decl n Pa.proto_node, $decl path "")
 $decl bounds_fit $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl ats T.tys.node,
                         $decl n Pa.proto_node) {
   $decl e0  $call Pa.diags.val (cx.errs)
-  $decl ok  $call check_bounds (cx, $call bind_generics (r.env, r.generics, ats), r.generics,
+  $decl ok  $call check_bounds (cx, $call bind_gens (cx, r, ats), r.generics,
                 r.bounds, ats, n)
   $decl bk  $set cx.errs e0
   $decl ret ok
@@ -5379,6 +5434,10 @@ $decl infer_decl_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl it Pa.
   // body is typed against that placeholder and its resolution recorded as one
   // equation of the group's system.
   $decl fe $call find_fwd (s.fwds, nm)
+  // For the index, the name is this definition inside its own initializer (`site_bind`):
+  // a recursive call, the block's receiver, a constructor's. Unmarked, each read as no
+  // definition's, and a rename left it behind.
+  $decl se $call site_bind (cx, s.env, nm, $call op (it, 0))
   // §4.10: a constructor's members name their receiver by the constructor's own name, so
   // the block its body makes claims it while the function is typed.
   $decl cr $if ($call is_form (init, "func"))
@@ -5386,13 +5445,13 @@ $decl infer_decl_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl it Pa.
                     $call ival (cx.rline), $call ival (cx.rcol))) proto_recv
   $decl cs $if ($call is_form (init, "func")) ($call recv_set (cx, $call recv_of (nm, init))) 0
   $decl ty $if ($call lt (-1, fe.id))
-      ($call infer_fwd_body (cx, s.env, init, fe.id))
+      ($call infer_fwd_body (cx, se, init, fe.id))
       ($if ($call is_form (init, "func"))
-          ($call infer_rec_func (cx, s.env, nm, init, env.nil))
+          ($call infer_rec_func (cx, se, nm, init, env.nil))
       ($if ($call is_form (init, "template"))
-          ($call infer (cx, $call self_tmpl_env (cx, s.env, nm, init), init)) {
+          ($call infer (cx, $call self_tmpl_env (cx, se, nm, init, $call op (it, 0)), init)) {
             $decl id  $call fresh (cx)
-            $decl e1  $call bind_glob ($call bind (s.env, nm, $call T.t_var (id)), nm,
+            $decl e1  $call bind_glob ($call bind (se, nm, $call T.t_var (id)), nm,
                           $call bval (cx.atfile))
             // §4.10: if the initializer is a block, its members' receiver is `nm`.
             $decl old $call recv_save ($call sval (cx.rname), $call sval (cx.rqual),
@@ -5767,10 +5826,13 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
                  ($call recv_save ($call sval (cx.rname), $call sval (cx.rqual),
                       $call ival (cx.rline), $call ival (cx.rcol))) proto_recv
   $decl rst  $if ($call is_form (init, "func")) ($call recv_set (cx, $call recv_of (nm, init))) 0
+  // Marked as this definition inside its own initializer, as `infer_decl_item`'s is.
+  $decl ppe  $call site_bind (cx, pe, nm, $call op (it, 0))
   $decl ret0 $if ($call is_form (init, "func"))
-      ($call infer_rec_func (cx, pe, nm, init, env.nil)) {
+      ($call infer_rec_func (cx, ppe, nm, init, env.nil)) {
         $decl raw $call infer (cx, $if ($call is_form (init, "template"))
-                                        ($call self_tmpl_env (cx, pe, nm, init)) pe, init)
+                                        ($call self_tmpl_env (cx, ppe, nm, init, $call op (it, 0)))
+                                        ppe, init)
         $decl ret2   $if ($call lt (-1, id)) ($call close_rec (cx, raw, id, it)) raw
       }.ret2
   $decl rbk  $if ($call is_form (init, "func")) ($call recv_set (cx, rsv)) 0
@@ -6335,6 +6397,68 @@ $decl infer $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node) 
   $case n T.t_bot
 )
 
+// ------------------------------------------------------------- the index's templates
+//
+// SPEC §10.7 types a `$template`'s body only where it is specialised, so the language
+// server's index (lsp/README.md) recorded nothing in a template the file does not
+// specialise — every one a library writes — and rename refused each name written there.
+// So after the file, each template it writes has its body typed once more: each generic a
+// placeholder, or its bound's type where it has one (typed with the generics as
+// placeholders, for an F-bound). Only the names it records are kept; its diagnostics are the
+// placeholders' and are dropped. After the file, so a body specialised there is recorded
+// first, at its argument types, which a hover reads. A template written inside one is typed
+// in turn, and each body once, by its span: a template inside a specialised body is a
+// record per specialisation.
+$decl dry_vars $func ($decl cx proto_ctx, $decl gs strs.node, $decl acc T.tys.node) $match gs (
+  $case {$prop tag "cons"}
+    $call dry_vars (cx, gs.tail, $call T.tys.cons ($call T.t_var ($call fresh (cx)), acc)),
+  $case gs ($call T.tys.reverse (acc, T.tys.nil))
+)
+$decl dry_bounds $func ($decl cx proto_ctx, $decl e env.node, $decl bs Pa.nodes.node,
+                        $decl vs T.tys.node, $decl acc T.tys.node) $match bs (
+  $case {$prop tag "cons"} $match vs (
+    $case {$prop tag "cons"} {
+      $decl b   bs.head
+      $decl t   $if ($call is_unit_node (b)) vs.head ($call deref_ty ($call infer (cx, e, b)))
+      $decl ret $call dry_bounds (cx, e, $call Pa.nodes.val (bs.tail), vs.tail,
+                    $call T.tys.cons (t, acc))
+    }.ret,
+    $case vs ($call T.tys.reverse (acc, T.tys.nil))),
+  $case bs ($call T.tys.reverse (acc, vs))
+)
+$decl dry_one $func ($decl cx proto_ctx, $decl r proto_tmpl) {
+  $decl e0   $call Pa.diags.val (cx.errs)
+  $decl vs   $call dry_vars (cx, r.generics, T.tys.nil)
+  $decl ats  $call dry_bounds (cx, $call bind_gens (cx, r, vs), r.bounds, vs,
+                 T.tys.nil)
+  $decl bo   $call sval (cx.bfile)
+  $decl b1   $set cx.bfile r.bfile
+  $decl ty   $call infer (cx, $call bind_gens (cx, r, ats), r.body)
+  $decl b2   $set cx.bfile bo
+  $decl back $set cx.errs e0
+  $decl ret  ()
+}.ret
+$decl dry_key $func ($decl r proto_tmpl) {
+  $decl sp  $call P.span_of (r.body)
+  $decl ret $call concat ($call int_to_str (sp.line), $call concat ("\t", $call int_to_str (sp.col)))
+}.ret
+$decl dry_scan $func ($decl cx proto_ctx, $decl xs tmpl_list.node, $decl seen Pa.pstrs.node)
+    $match xs (
+  $case {$prop tag "cons"} {
+    $decl r   xs.head
+    $decl k   $call dry_key (r)
+    $decl ret $if ($call and ($call eq_str (r.file, $call sval (cx.ientry)),
+                             $call not ($call Pa.mem_pstr (seen, k))))
+                  ($do ($call dry_one (cx, r))
+                       ($call dry_scan (cx, $call eval_tmpls (cx.tmpls), $call Pa.pstrs.cons (k,
+                           seen))))
+                  ($call dry_scan (cx, xs.tail, seen))
+  }.ret,
+  $case xs ()
+)
+$decl dry_tmpls $func ($decl cx proto_ctx)
+  $call dry_scan (cx, $call eval_tmpls (cx.tmpls), Pa.pstrs.nil)
+
 // ---------------------------------------------------------------------- entry
 
 $decl result $func ($decl t T.proto_ty, $decl ds Pa.diags.node, $decl ua strs.node)
@@ -6384,6 +6508,7 @@ $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $dec
   $decl here   $set cx.ientry path
   $decl only   $set cx.iline line
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
+  $decl dry    $call dry_tmpls (cx)
   $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.reverse ($call strs.val (cx.uses), strs.nil))
 }.ret
@@ -6402,6 +6527,7 @@ $decl infer_file_uses $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl
   $decl here   $set cx.ientry path
   $decl bare   $set cx.ityped false
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
+  $decl dry    $call dry_tmpls (cx)
   $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.reverse ($call strs.val (cx.uses), strs.nil))
 }.ret
@@ -6421,6 +6547,7 @@ $decl infer_file_complete $func ($decl items Pa.nodes.node, $decl e0 env.node, $
   $decl s1     $set cx.csent sent
   $decl s2     $set cx.cpre pre
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
+  $decl dry    $call dry_tmpls (cx)
   $decl ret    $call strs.reverse ($call strs.val (cx.comps), strs.nil)
 }.ret
 

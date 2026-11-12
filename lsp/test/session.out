@@ -42,16 +42,20 @@ Content-Length: 356
 
 {"jsonrpc":"2.0","id":12,"result":{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":24}},"placeholder":"f"}}Content-Length: 138
 
-{"jsonrpc":"2.0","id":13,"error":{"code":-32803,"message":"cannot rename 'add': it is bound by the root block, or is a field of a value"}}Content-Length: 263
+{"jsonrpc":"2.0","id":13,"error":{"code":-32803,"message":"cannot rename 'add': it is bound by the root block, or is a field of a value"}}Content-Length: 355
 
-{"jsonrpc":"2.0","id":14,"result":{"changes":{"file:///nonexistent/ws/r.mpl":[{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":7}},"newText":"k"},{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":24}},"newText":"k"}]}}}Content-Length: 134
+{"jsonrpc":"2.0","id":14,"result":{"changes":{"file:///nonexistent/ws/r.mpl":[{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":7}},"newText":"k"},{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":24}},"newText":"k"},{"range":{"start":{"line":2,"character":53},"end":{"line":2,"character":54}},"newText":"k"}]}}}Content-Length: 159
 
-{"jsonrpc":"2.0","id":15,"error":{"code":-32803,"message":"cannot rename 'f' to 'g': /nonexistent/ws/r.mpl has more errors after it"}}Content-Length: 161
+{"jsonrpc":"2.0","id":15,"error":{"code":-32803,"message":"cannot rename 'f' to 'g': in /nonexistent/ws/r.mpl, that changes which definition some name means"}}Content-Length: 161
 
-{"jsonrpc":"2.0","id":16,"error":{"code":-32803,"message":"cannot rename 'n' to 'add': in /nonexistent/ws/r.mpl, that changes which definition some name means"}}Content-Length: 237
+{"jsonrpc":"2.0","id":16,"error":{"code":-32803,"message":"cannot rename 'n' to 'add': in /nonexistent/ws/r.mpl, that changes which definition some name means"}}Content-Length: 263
 
-{"jsonrpc":"2.0","id":17,"error":{"code":-32803,"message":"cannot rename 't': at /nonexistent/ws/r.mpl:3:45 the checker does not resolve it (a $template's body is typed only where it is used, SPEC §10.7), so it may be this definition"}}Content-Length: 80
+{"jsonrpc":"2.0","id":17,"result":{"changes":{"file:///nonexistent/ws/r.mpl":[{"range":{"start":{"line":2,"character":6},"end":{"line":2,"character":7}},"newText":"u"},{"range":{"start":{"line":2,"character":44},"end":{"line":2,"character":45}},"newText":"u"}]}}}Content-Length: 80
 
-{"jsonrpc":"2.0","id":18,"error":{"code":-32602,"message":"'1x' is not a name"}}Content-Length: 38
+{"jsonrpc":"2.0","id":18,"error":{"code":-32602,"message":"'1x' is not a name"}}Content-Length: 265
+
+{"jsonrpc":"2.0","id":19,"result":{"changes":{"file:///nonexistent/ws/r.mpl":[{"range":{"start":{"line":2,"character":18},"end":{"line":2,"character":19}},"newText":"E"},{"range":{"start":{"line":2,"character":35},"end":{"line":2,"character":36}},"newText":"E"}]}}}Content-Length: 269
+
+{"jsonrpc":"2.0","id":20,"result":{"changes":{"file:///nonexistent/ws/r.mpl":[{"range":{"start":{"line":3,"character":6},"end":{"line":3,"character":7}},"newText":"down"},{"range":{"start":{"line":3,"character":57},"end":{"line":3,"character":58}},"newText":"down"}]}}}Content-Length: 38
 
 {"jsonrpc":"2.0","id":3,"result":null}

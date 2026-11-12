@@ -143,14 +143,23 @@ document's text where there is one, the disk's elsewhere. It answers a `Workspac
 error saying why not:
 
 - the name is the root block's, or a field of a value, so it has no definition to follow;
-- a file writes the name where the checker resolves nothing — a `$template`'s body is typed
-  only where it is used (SPEC §10.7) — or, for a definition that is not a top-level name, as a
-  field of a value: either might be this definition, and missing one would break the program
-  without a word;
+- a file writes the name where the checker resolves nothing — a name it reports unknown, a
+  projection off something other than a name — or, for a definition that is not a top-level
+  name, as a field of a value: either might be this definition, and missing one would break
+  the program without a word. A name written alone with no definition is the root block's
+  only when the root binds it; otherwise it is unresolved too, since every other binder marks
+  its definition;
 - the definition's file, renamed and checked again, binds anything but exactly the renamed
   places to it, writes the new name somewhere unresolved, or has more errors — which is what
   catches the new name capturing a use of another binding or being captured, and §4.1's one
   binding per block.
+
+A `$template`'s body is typed only where it is specialised (SPEC §10.7), so for the index
+each template the file writes is typed once more after the file (`dry_tmpls` in
+`stage1/infer.mpl`), each generic at its bound or a placeholder, its diagnostics dropped: a
+library's templates, which the library itself never specialises, resolve like any other code,
+and a generic is a definition to rename. A body specialised in the file is recorded first, so a
+hover there shows the argument types.
 
 What it does not follow: a module reached through a value other than its `$import`'s name
 (`$decl ir IR`, then `ir.f`), which the checker sees as a field of a value; and an importer
