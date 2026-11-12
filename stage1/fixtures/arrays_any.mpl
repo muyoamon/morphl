@@ -9,6 +9,8 @@
 // template specialised at an array type, and a write through a nested `at`. Both stages
 // run it, so it is in the differential set.
 
+$decl array $primitives.array
+
 $decl ieq  eq
 $decl ival $func ($decl x 0) x
 

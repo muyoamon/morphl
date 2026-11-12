@@ -35,11 +35,14 @@ const Field = value.Field;
 /// (TEXT.md's step 6), so nothing but the keyword reaches it; stage 1's `prim_members` in
 /// `infer.mpl` must list the same names. The byte type and `view` have no builtin, and
 /// stage 0 refuses them: a byte is storage written through `unbox`, which BOOTSTRAP 1.2
-/// keeps out of the subset with the rest of the FFI group.
+/// keeps out of the subset with the rest of the FFI group. `array` allocates and is never
+/// freed, so programs build owned sequences in `std/vec` (TEXT.md step 7); `size_of` and
+/// `array_view`, which `std/vec` builds them from, refuse with the FFI group.
 pub const primitives = [_][]const u8{
     "concat",    "concat_all", "to_str",    "int_to_str", "from_code", "read_file",
     "u8",        "to_u8",      "of_u8",     "view",       "str_ptr",   "str_from_ptr",
-    "array_ptr", "box_ptr",    "unbox",     "raw_alloc",  "raw_free",
+    "array_ptr", "box_ptr",    "unbox",     "raw_alloc",  "raw_free",  "array",
+    "size_of",   "array_view",
 };
 
 /// Build the root scope: the implicit block every program is wrapped in (§8).
@@ -617,6 +620,8 @@ const table = [_]value.Builtin{
     .{ .name = "array_ptr", .arity = 1, .func = ffiFn },
     .{ .name = "box_ptr", .arity = 1, .func = ffiFn },
     .{ .name = "unbox", .arity = 2, .func = ffiFn },
+    .{ .name = "size_of", .arity = 1, .func = ffiFn },
+    .{ .name = "array_view", .arity = 3, .func = ffiFn },
 };
 
 test "the root block is complete per BOOTSTRAP 2" {
@@ -636,7 +641,7 @@ test "the root block is complete per BOOTSTRAP 2" {
         "add_wrap",   "sub_wrap",   "mul_wrap", "add_sat", "sub_sat", "mul_sat",
         "band",       "bor",        "bxor",  "shl",  "shr",
         "eq_int",     "eq_str",     "len", "slice", "byte",
-        "str_to_int", "array", "at", "alen", "panic",
+        "str_to_int", "at",   "alen", "panic",
         // Shapes (§4.15) and platform.
         "err",        "none",       "print", "eprint", "write_file", "args",
         "run",        "errno",      "allocator",

@@ -777,7 +777,9 @@ $decl toint $call ov2 (s_oi, f_oi)
 $decl tostr $call ov2 (i_s, f_s)
 
 // §8's arrays are polymorphic, so `array`, `at`, `alen` and `array_ptr` are bound at
-// markers (`T.ffi_array` and the rest) and each call is typed in `infer_ffi`. `args` and
+// markers (`T.ffi_array` and the rest) and each call is typed in `infer_ffi`; `array`,
+// which allocates and is never freed, is `$primitives`' (TEXT.md step 7), with `size_of`
+// and `array_view`, which `std/vec` builds what it owns from. `args` and
 // `run` are `[Str]`: what the host hands over is strings. §7.6 makes `at` return a
 // base+index handle rather than an interior pointer, which is a reference — so reading
 // one is §5.4's transparency, and `$decl p $call at (a, 0)` binds a reference, not a copy.
@@ -814,12 +816,14 @@ $decl catall_t $call T.t_func ($call T.tys.cons (arr_str, T.tys.nil), T.t_str)
 // them and nothing else does — lowering, handed this environment, finds them the same way.
 $decl prim_env
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
-  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (env.nil,
+  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
+  $call bind ($call bind (env.nil,
     "concat", ss_s), "concat_all", catall_t), "to_str", tostr), "int_to_str", i_s),
     "from_code", $call T.t_func ($call T.tys.cons (T.t_int, T.tys.nil), opt_str)),
     "read_file", $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), opt_str)),
     "str_ptr", s_i), "str_from_ptr", strf_t), "array_ptr", T.ffi_aptr), "box_ptr", T.ffi_box),
-    "unbox", T.ffi_unbox), "raw_alloc", ralloc_t), "raw_free", rfree_t)
+    "unbox", T.ffi_unbox), "raw_alloc", ralloc_t), "raw_free", rfree_t), "array", T.ffi_array),
+    "size_of", T.ffi_size), "array_view", T.ffi_aview)
 $decl prim_key $func ($decl n "") $call concat ("$p:", n)
 $decl hide_prims $func ($decl xs env.node, $decl acc env.node) $match xs (
   $case {$prop tag "cons"}
@@ -833,7 +837,7 @@ $decl root_env
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
-  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
+  $call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call hide_prims (prim_env, env.nil),
     "add", num2), "sub", num2), "mul", num2), "div", num2), "mod", num2), "neg", num1),
     "lt", cmp2), "eq", eq4), "to_float", i_f), "to_int", toint),
@@ -846,7 +850,7 @@ $decl root_env
     "panic", s_bot), "print", s_u), "eprint", s_u),
     "write_file", $call T.t_func ($call T.tys.cons (T.t_str, $call T.tys.cons (T.t_str, T.tys.nil)),
                                   $call T.union2 (t_ok, t_err))),
-    "array", T.ffi_array), "at", T.ffi_at), "alen", T.ffi_alen), "args", args_t),
+    "at", T.ffi_at), "alen", T.ffi_alen), "args", args_t),
     "err", t_err), "none", t_none)
 
 // A name that is the root block's own binding where it is read: the first binding a walk meets
@@ -974,7 +978,8 @@ $decl prim_members $call strs.cons ("concat", $call strs.cons ("concat_all",
     $call strs.cons ("of_u8", $call strs.cons ("view", $call strs.cons ("str_ptr",
     $call strs.cons ("str_from_ptr", $call strs.cons ("array_ptr", $call strs.cons ("box_ptr",
     $call strs.cons ("unbox", $call strs.cons ("raw_alloc", $call strs.cons ("raw_free",
-    strs.nil)))))))))))))))))
+    $call strs.cons ("array", $call strs.cons ("size_of", $call strs.cons ("array_view",
+    strs.nil))))))))))))))))))))
 $decl prim_member $func ($decl xs strs.node, $decl n "") $match xs (
   $case {$prop tag "cons"} $if ($call eq_str (xs.head, n)) true ($call prim_member (xs.tail, n)),
   $case xs false
@@ -3412,8 +3417,11 @@ $decl infer_call_std $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_
 // marker, so a user's own `unbox` shadows it as it shadows any other name; `$primitives.unbox`
 // and the others are the intrinsic wherever they are written (§2.1).
 $decl ffi_member $func ($decl nm "")
-  $if ($call P.or ($call eq_str (nm, "box_ptr"),
-                  $call P.or ($call eq_str (nm, "unbox"), $call eq_str (nm, "array_ptr")))) nm ""
+  $if ($call P.or ($call P.or ($call eq_str (nm, "box_ptr"),
+                              $call P.or ($call eq_str (nm, "unbox"), $call eq_str (nm, "array_ptr"))),
+                  $call P.or ($call eq_str (nm, "array"),
+                              $call P.or ($call eq_str (nm, "size_of"),
+                                          $call eq_str (nm, "array_view"))))) nm ""
 // The intrinsic a marker type stands for, or "".
 $decl ffi_marker $func ($decl t T.proto_ty)
   $if ($call T.same (t, T.ffi_box)) "box_ptr"
@@ -3421,7 +3429,9 @@ $decl ffi_marker $func ($decl t T.proto_ty)
   ($if ($call T.same (t, T.ffi_array)) "array"
   ($if ($call T.same (t, T.ffi_at)) "at"
   ($if ($call T.same (t, T.ffi_alen)) "alen"
-  ($if ($call T.same (t, T.ffi_aptr)) "array_ptr" "")))))
+  ($if ($call T.same (t, T.ffi_aptr)) "array_ptr"
+  ($if ($call T.same (t, T.ffi_size)) "size_of"
+  ($if ($call T.same (t, T.ffi_aview)) "array_view" "")))))))
 $decl ffi_named $func ($decl e env.node, $decl c Pa.proto_node) {
   $decl f   $call lookup (e, $call callee_name (c))
   // By the marker alone, as lowering's `ffi_l` does: an alias of the intrinsic is the
@@ -3494,6 +3504,27 @@ $decl infer_arr $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form,
        }.ret2)
 }.ret
 
+// TEXT.md step 7: `size_of (example)` is an `Int`, the example evaluated and only its type
+// used; `array_view (addr, n, example)` is the `[T]` of `n` elements at an address, typed by
+// the example, and like `unbox`'s memory what it names is storage, so A0 holds for it.
+$decl infer_aview $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form, $decl w "",
+                         $decl args Pa.nodes.node, $decl na 0)
+  $if ($call eq_str (w, "size_of"))
+      ($if ($call eq_int (na, 1)) {
+         $decl v    $call infer (cx, e, $call Pa.nodes.nth (args, 0))
+         $decl ret2 T.t_int
+       }.ret2 ($call err (cx, "size_of takes one argument, an example", n)))
+      ($if ($call eq_int (na, 3)) {
+         $decl a    $call want_int (cx, $call deref_ty ($call infer (cx, e,
+                        $call Pa.nodes.nth (args, 0))), "array_view's address", n)
+         $decl k    $call want_int (cx, $call deref_ty ($call infer (cx, e,
+                        $call Pa.nodes.nth (args, 1))), "array_view's length", n)
+         $decl v    $call deref_ty ($call infer (cx, e, $call Pa.nodes.nth (args, 2)))
+         $decl np   $call no_place (cx, v, n)
+         $decl ret2 $if ($if a k false) ($call T.t_array (v)) T.t_bot
+       }.ret2 ($call err (cx,
+          "array_view takes three arguments, an address, a length and an example", n)))
+
 // `box_ptr (r)`: the address of storage, so the argument must be a reference and is
 // not read through. `unbox (addr, example)`: the reference at an address, typed by
 // the example — allocated and writable, because what it points at is the C side's
@@ -3501,7 +3532,9 @@ $decl infer_arr $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form,
 $decl infer_ffi $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form, $decl w "") {
   $decl args $call group_items ($call op (n, 1))
   $decl na   $call Pa.nodes.length (args, 0)
-  $decl ret  $if ($if ($call eq_str (w, "box_ptr")) false ($call not ($call eq_str (w, "unbox"))))
+  $decl ret  $if ($call P.or ($call eq_str (w, "size_of"), $call eq_str (w, "array_view")))
+      ($call infer_aview (cx, e, n, w, args, na))
+      ($if ($if ($call eq_str (w, "box_ptr")) false ($call not ($call eq_str (w, "unbox"))))
       ($call infer_arr (cx, e, n, w, args, na))
       ($if ($call eq_str (w, "box_ptr"))
       ($if ($call eq_int (na, 1)) {
@@ -3520,7 +3553,7 @@ $decl infer_ffi $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form,
          // §5.3a's A0 holds for C's memory too: what `unbox` names is storage.
          $decl np   $call no_place (cx, v, n)
          $decl ret2 $if ok ($call T.t_ref_k ("mut", v, T.k_alloc)) T.t_bot
-       }.ret2 ($call err (cx, "unbox takes two arguments, an address and an example", n))))
+       }.ret2 ($call err (cx, "unbox takes two arguments, an address and an example", n)))))
 }.ret
 
 $decl infer_call $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form) {

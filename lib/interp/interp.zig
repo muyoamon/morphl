@@ -2983,12 +2983,12 @@ test "a template argument is evaluated once and bound by name (4.9)" {
 
 test "arrays are bounds-checked and `at` hands out storage (8)" {
     try expectInt(
-        \\$decl a $call array (3, 0)
+        \\$decl a $call $primitives.array (3, 0)
         \\$decl ignored $set ($call at (a, 1)) 42
         \\$decl r $call at (a, 1)
     , "r", 42);
-    try expectInt("$decl a $call array (4, 0) $decl r $call alen a", "r", 4);
-    try expectFails("$decl a $call array (2, 0) $decl r $call at (a, 5)", "out of bounds");
+    try expectInt("$decl a $call $primitives.array (4, 0) $decl r $call alen a", "r", 4);
+    try expectFails("$decl a $call $primitives.array (2, 0) $decl r $call at (a, 5)", "out of bounds");
 }
 
 test "Int overflow panics rather than wrapping (3.1)" {

@@ -5,6 +5,7 @@ $decl of_u8  $primitives.of_u8
 $decl view   $primitives.view
 $decl to_str $primitives.to_str
 $decl concat $primitives.concat
+$decl array  $primitives.array
 
 // One byte written through `unbox`, which an example of the byte type makes `&^mut u8`.
 $decl put $func ($decl p 0, $decl i 0, $decl c 0)

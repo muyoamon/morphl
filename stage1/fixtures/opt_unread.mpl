@@ -5,6 +5,7 @@
 // through an alias, an overload's candidate, and results bound and never read.
 $decl from_code $primitives.from_code
 $decl read_file $primitives.read_file
+$decl array     $primitives.array
 
 $decl rf read_file
 $decl main $func () {

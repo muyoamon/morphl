@@ -3965,6 +3965,11 @@ $decl ffi_array $call tag_block ("intrinsic", "array")
 $decl ffi_at    $call tag_block ("intrinsic", "at")
 $decl ffi_alen  $call tag_block ("intrinsic", "alen")
 $decl ffi_aptr  $call tag_block ("intrinsic", "array_ptr")
+// TEXT.md step 7: `$primitives.size_of (example)`, the bytes a value of the example's type
+// occupies as an array element, and `array_view (addr, n, example)`, the `[T]` of `n`
+// elements at an address — what an owning sequence in the library is made from.
+$decl ffi_size  $call tag_block ("intrinsic", "size_of")
+$decl ffi_aview $call tag_block ("intrinsic", "array_view")
 
 // §8's `$primitives` members the root block does not bind (TEXT.md T2, T7): the byte —
 // `u8`, a value of it as `0` is of `Int` — with `to_u8 (n)` and `of_u8 (b)`, and

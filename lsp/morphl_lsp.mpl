@@ -30,6 +30,8 @@ $decl J  $import "std/json"
 $decl M  $import "std/map"
 $decl S  $import "std/str"
 
+$decl array $primitives.array
+
 $decl c_getpid $extern "int getpid(void)" $func () 0
 $decl c_unlink $extern "int unlink(const char *)" $func ($decl p 0) 0
 $decl c_exit   $extern "void exit(int)" $func ($decl code 0) ()

@@ -12,6 +12,7 @@
 
 $decl str_ptr      $primitives.str_ptr
 $decl str_from_ptr $primitives.str_from_ptr
+$decl array        $primitives.array
 
 $decl ival $func ($decl x 0) x
 

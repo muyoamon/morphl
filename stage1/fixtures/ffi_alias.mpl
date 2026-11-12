@@ -9,6 +9,7 @@ $decl U $import "ffi_alias_util"
 $decl box_ptr   $primitives.box_ptr
 $decl unbox     $primitives.unbox
 $decl array_ptr $primitives.array_ptr
+$decl array     $primitives.array
 $decl bp box_ptr
 
 $decl ival $func ($decl x 0) x

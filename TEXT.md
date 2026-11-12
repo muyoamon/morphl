@@ -1,6 +1,6 @@
 # Owned text: design note
 
-Status: **decided; steps 1–5 are in, with a constructor's receiver** — SPEC (§2.1, §2.2,
+Status: **decided; steps 1–6 and 7a are in, with a constructor's receiver** — SPEC (§2.1, §2.2,
 §3.1, §4.10, §5.3a, §7.6, §8, §11) and BOOTSTRAP (§1, §2) say what is decided, SPEC §11 says it is being implemented, both stages
 have `$primitives`, which the compiler builds its text through, `$alloc` of a
 constructing call allocates the block, the byte type, `view` and the FFI group are
@@ -303,9 +303,8 @@ without a new form, and widening types belongs to a different design.
 ## Open
 
 1. **Arrays.** `array (n, x)` and `args` allocate outside `$new`/`$alloc` too, so the same
-   principle applies: an array becomes a view and owning sequences live in `std/vec`. It is a
-   separate, larger step, since an array is `concat_all`'s argument and `run`'s. SPEC §11 says
-   so.
+   principle applies: an array becomes a view and owning sequences live in `std/vec`. Step 7
+   is doing it; `args` still makes a fresh array per call.
 2. **A lint for `$primitives` outside `std/` and the compiler**, which waits on suppressible
    warnings.
 
@@ -461,4 +460,23 @@ without a new form, and widening types belongs to a different design.
    marker types, as inference does, and inference a module's alias (`M.unbox`) too
    (`ffi_alias.mpl`). Test programs inside the suites' strings write `$primitives.name`. The Zig root-block test checks the root binds
    none of them.
-7. **Arrays**, by the same principle, separately.
+7. **Arrays**, by the same principle. A `[T]` is a view, and what is handed out of an owner
+   is a plain `[T]`, unsafe by declaration like `&^T`: one taken before a `push` that grows
+   the buffer dangles, as a pointer does after `realloc`. A checked view, as a text's is
+   (T6), would be a library type, and neither `concat_all` nor `run` could take it.
+   7a. **`array` is `$primitives`', with `size_of` and `array_view`.** Done. The root binds
+   `at`, `alen` and `args` and no `array`; `$primitives.array` is the intrinsic it was, and
+   everything that called it aliases it after its imports. `size_of (example)` is an `Int`,
+   the C size of the example's type, which is what an array of it steps by; `array_view
+   (addr, n, example)` is the `[T]` over the `n` elements at an address, nothing copied, a
+   negative `n` panicking as `array`'s does. Both take an example because §3 has no syntax
+   for a type, and are bound at markers (`T.ffi_size`, `T.ffi_aview`), so an alias of
+   either is the intrinsic. Stage 0 refuses both with the FFI group. Two regenerations:
+   the members first, then the root's `array` removed. `array_view.mpl` (213024, compiled
+   only) and the `test-reject` case `array_root.mpl`.
+   7b. **`std/vec` owns its buffer.** A vec is a constructor whose cells are its own and
+   whose buffer is drawn from an `M.any` (`from`, defaulting to `M.root`), sized by
+   `size_of` and viewed by `array_view`; its deferral frees the buffer, so a frame vec is
+   released with its scope and `$alloc` of the call is freed by `$free`. `std/map`, which
+   holds vecs, composes them as `std/io`'s `to_text` holds a text, and `std/str`'s
+   `concat_all` takes its pieces' array from raw memory it frees.

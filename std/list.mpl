@@ -21,6 +21,8 @@
 
 $decl C $import "std/core"
 
+$decl array $primitives.array
+
 $decl list $template T {
   $prop nil  { $prop tag "nil" }
 

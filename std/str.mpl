@@ -16,6 +16,7 @@ $decl L $import "std/list"
 $decl M $import "std/mem"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
+$decl array      $primitives.array
 
 $decl strs $specialize L.list ""
 $decl cl   strs.cell

@@ -12,6 +12,7 @@
 $decl concat     $primitives.concat
 $decl concat_all $primitives.concat_all
 $decl int_to_str $primitives.int_to_str
+$decl array      $primitives.array
 
 $decl fill $func ($decl a $call array (0, ""), $decl i 0, $decl s "")
   $if ($call lt (i, $call alen (a)))

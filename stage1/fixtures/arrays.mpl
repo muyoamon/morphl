@@ -13,6 +13,8 @@
 // 3 + 2 + 2 + 5 + 0 = 12.
 $decl P $import "../prelude"
 
+$decl array $primitives.array
+
 $decl main $func () {
   $decl a $call array (3, "ab")
   $decl n $call alen (a)

@@ -5,6 +5,7 @@
 
 $decl concat $func ($decl a "", $decl b "") $call $primitives.concat (b, a)
 $decl cat    $primitives.concat
+$decl array  $primitives.array
 
 $decl apply $func ($decl f $primitives.concat, $decl a "", $decl b "") $call f (a, b)
 

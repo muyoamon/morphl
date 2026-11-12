@@ -8,6 +8,7 @@ $decl L $import "std/list"
 $decl T $import "std/test"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
+$decl array      $primitives.array
 
 $decl ints $specialize L.list 0
 $decl strs $specialize L.list ""

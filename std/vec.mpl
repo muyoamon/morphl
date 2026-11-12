@@ -12,6 +12,8 @@ $decl C $import "std/core"
 $decl L $import "std/list"
 $decl Q $import "std/seq"
 
+$decl array $primitives.array
+
 $decl in_range $func ($decl i 0, $decl n 0) $if ($call lt (i, 0)) false ($call lt (i, n))
 
 $decl vec $template T {

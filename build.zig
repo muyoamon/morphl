@@ -174,6 +174,8 @@ pub fn build(b: *std.Build) void {
         // leaves the reference `$free` takes. Compiled only: stage 0 releases nothing.
         .{ .src = "stage1/fixtures/ctor_alloc.mpl", .want = "3254671710", .stage0 = false },
         .{ .src = "stage1/fixtures/bytes.mpl", .want = "12006629424", .stage0 = false },
+        // TEXT.md step 7: the `[T]` over raw memory, sized by `size_of`.
+        .{ .src = "stage1/fixtures/array_view.mpl", .want = "213024\n", .stage0 = false },
         .{ .src = "stage1/fixtures/ctor_recv.mpl", .want = "6652128997744", .stage0 = false },
         // SPEC §5.3a's A0: storage holds no place that may end before it — so a frame `$new`
         // may hold places made before it, `$set` a lent place into a cell made here, and a
@@ -675,6 +677,17 @@ pub fn build(b: *std.Build) void {
             },
             .count = "errors: 2\n",
             .stage0 = "$primitives is only the target of a projection",
+        },
+        // TEXT.md step 7: `array` is `$primitives`', and the two new members take an example.
+        .{
+            .src = "stage1/fixtures/array_root.mpl",
+            .stage1 = &.{
+                "array_root.mpl:3:15: unknown name 'array'",
+                "array_root.mpl:4:9: size_of takes one argument, an example",
+                "array_root.mpl:5:9: array_view takes three arguments, an address, a length and an example",
+            },
+            .count = "errors: 3\n",
+            .stage0 = "unknown name 'array'",
         },
         .{
             .src = "stage1/fixtures/fwd_uninit.mpl",

@@ -8,6 +8,7 @@
 
 // §8's operations that allocate a string, reached through `$primitives` (TEXT.md).
 $decl concat_all $primitives.concat_all
+$decl array      $primitives.array
 
 // An example of `Bool`, for parameters that accept either tag.
 //

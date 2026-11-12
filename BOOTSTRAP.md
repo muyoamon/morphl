@@ -112,10 +112,10 @@ Stage 1 types and compiles §8's overloads: `add sub mul div mod neg lt` over `(
 | Bitwise | `band bor bxor shl shr` — as §8; a shift count outside 0..63 panics |
 | Comparison | `eq` (`Int`, `Str`, `Bool`), and the monomorphic `eq_int eq_str` |
 | Strings | `len slice byte` — byte units, as §8 |
-| `$primitives` | `concat concat_all` (a `[Str]`), `int_to_str`, `from_code`, `read_file`, and the byte, view and FFI members — SPEC §8's, plus these three of §2's, which allocate too. Stage 0 implements the allocating ones and refuses the rest (§1.2) |
+| `$primitives` | `concat concat_all` (a `[Str]`), `int_to_str`, `from_code`, `read_file`, `array`, and the byte, view, array-view (`size_of array_view`) and FFI members — SPEC §8's, plus these three of §2's, which allocate too. Stage 0 implements the allocating ones and refuses the rest (§1.2) |
 | Conversion | `str_to_int` → `none` or `{$prop tag "some" $decl v 0}` so `$try x none` works; `to_int` (from `Str`) is the same at stage 0, and `to_float` refuses. `int_to_str` and `to_str` make a string, so they are `$primitives`' |
 | Characters | `$primitives.from_code (cp)` → `none \| some Str`. **An addition to §8, not an implementation of it** — see §7 |
-| Arrays | `array at alen` — as §8, over any element type (the example fixes it); `at` returns a reference into the elements. `args` and `run` keep `[Str]` |
+| Arrays | `at alen`, and `$primitives.array` — as §8, over any element type (the example fixes it); `at` returns a reference into the elements. `args` and `run` keep `[Str]` |
 | Control | `panic` |
 | Shapes | `err none` — prop-tagged blocks, per §4.15 |
 | Platform | `print eprint write_file args run errno`, and `$primitives.read_file`, which makes a string — opaque Zig builtins, reached through an interface the driver supplies (see below) |

@@ -3018,7 +3018,8 @@ $decl arr_prim $func ($decl n "")
   $if ($call eq_str (n, "at")) true
   ($if ($call eq_str (n, "alen")) true
   ($if ($call eq_str (n, "array")) true
-  ($if ($call eq_str (n, "args")) true false)))
+  ($if ($call eq_str (n, "array_view")) true
+  ($if ($call eq_str (n, "args")) true false))))
 
 // §8's FFI addresses, all `Int` (§3.1): a `Str`'s or an array's base pointer, the
 // address of storage, and the reference at an address, typed by the call — lowering
@@ -3041,6 +3042,15 @@ $decl emit_ffi_prim $func ($decl st proto_est, $decl ts T.tys.node, $decl nm "",
                $call concat (")(intptr_t)", a))))
           ($call concat ("(int64_t)(intptr_t)", $if ($call eq_str (nm, "box_ptr")) a
                ($call concat (a, ".p")))))
+}.ret
+
+// TEXT.md step 7: `size_of (example)` is the C size of the example's type — what an array of
+// it steps by, since `at` indexes the C array. The example is evaluated and never read.
+$decl emit_size_of $func ($decl st proto_est, $decl ts T.tys.node, $decl as strs.node,
+                          $decl dest "", $decl aty 0) {
+  $decl d   $call say (st, $call concat ("  (void)", $call concat ($call strs.nth (as, 0), ";\n")))
+  $decl ret $call assign (st, dest, $call concat ("(int64_t)sizeof(", $call concat (
+                $call c_type (st, ts, aty), ")")))
 }.ret
 
 $decl emit_arr_prim $func ($decl st proto_est, $decl ts T.tys.node, $decl nm "",
@@ -3072,6 +3082,21 @@ $decl emit_arr_prim $func ($decl st proto_est, $decl ts T.tys.node, $decl nm "",
   }.ret
   ($if ($call eq_str (nm, "alen"))
       ($call assign (st, dest, $call concat ($call strs.nth (as, 0), ".n")))
+  // `array_view (addr, n, example)`: the elements at the address, nothing copied; a negative
+  // length panics, as `array`'s does.
+  ($if ($call eq_str (nm, "array_view")) {
+    $decl at0 $call type_at (ts, ty)
+    $decl el  $match at0 ($case {$prop tag "array"} ($call T.tval (at0.elem)), $case at0 T.t_bot)
+    $decl f   $call IR.find_ty (ts, el)
+    $decl et  $if f.hit ($call c_type (st, ts, f.id)) "int64_t"
+    $decl n   $call strs.nth (as, 1)
+    $decl v   $call say (st, $call concat ("  (void)", $call concat ($call strs.nth (as, 2), ";\n")))
+    $decl g   $call say (st, $call concat ("  if (", $call concat (n,
+                  " < 0) mpl_panic(\"array_view: negative length\");\n")))
+    $decl d0  $call assign (st, $call concat (dest, ".p"), $call concat ("(", $call concat (et,
+                  $call concat (" *)(intptr_t)", $call strs.nth (as, 0)))))
+    $decl ret $call assign (st, $call concat (dest, ".n"), n)
+  }.ret
   ($if ($call eq_str (nm, "at")) {
     $decl a $call strs.nth (as, 0)
     $decl i $call strs.nth (as, 1)
@@ -3107,7 +3132,7 @@ $decl emit_arr_prim $func ($decl st proto_est, $decl ts T.tys.node, $decl nm "",
                   $call concat (".p[", $call concat (k,
                   $call concat ("] = ", $call concat (v, "; }\n")))))))))))))))))
     $decl ret   ()
-  }.ret))
+  }.ret)))
 
 // The call shape, since narrowing does not cross a call (§5.7).
 $decl proto_call $call IR.e_call (0, $call IR.e_unit (0), IR.exprs.nil, false)
@@ -3432,13 +3457,16 @@ $decl emit_call $func ($decl st proto_est, $decl fi 0, $decl e proto_call,
               ($call strs.cons ($call concat ($call strs.nth (as, 0), ".p"),
                    $call strs.cons ($call concat ($call strs.nth (as, 0), ".n"), strs.nil)))
               as, dest, e.ty))
+        ($if ($call eq_str (pnm, "size_of"))
+          ($call emit_size_of (st, ts, as, dest,
+              ($call IR.exprs.nth ($call IR.exprs.val (e.args), 0)).ty))
         ($if ($call ffi_prim (pnm))
           ($call emit_ffi_prim (st, ts, pnm, as, dest, e.ty))
         ($if ($call not ($call eq_str (rf, "")))
           ($call emit_res_prim (st, ts, rf, as, dest, e.ty))
         ($if ($call arr_prim (pnm))
           ($call emit_arr_prim (st, ts, pnm, as, dest, e.ty))
-          ($call eerr (st, $call concat ("cannot emit the intrinsic ", pnm))))))))))))))))
+          ($call eerr (st, $call concat ("cannot emit the intrinsic ", pnm)))))))))))))))))
     }.ret2
     $match cal (
       $case cal {

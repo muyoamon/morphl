@@ -6,6 +6,8 @@
 // 0 + 1 * 10 + 7 * 100 + 137 * 1000 - 1 * 100000 = 37710: `true`, `false`, `exit 7`,
 // SIGKILL (128 + 9), and the missing program.
 
+$decl array $primitives.array
+
 $decl argv1 $func ($decl a "") $call array (1, a)
 
 $decl argv3 $func ($decl a "", $decl b "", $decl c "") {

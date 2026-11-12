@@ -5208,8 +5208,9 @@ $decl lower_call $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
 // §8's `box_ptr` and `unbox`, and its arrays, bound at marker types (`T.ffi_box`)
 // because the root block cannot say "for any T". Inference typed the call; here the
 // intrinsic is given the monomorphic signature this call needs — `(&T) -> Int` with the
-// storage passed as itself, `(Int, T) -> &^T`, `(Int, T) -> [T]`, `([T], Int) -> &mut T`
-// or `([T]) -> Int` — so the backend sees an ordinary prim call. The intrinsic is known by
+// storage passed as itself, `(Int, T) -> &^T`, `(Int, T) -> [T]`, `([T], Int) -> &mut T`,
+// `([T]) -> Int`, `(T) -> Int` (`size_of`) or `(Int, Int, T) -> [T]` (`array_view`) — so the
+// backend sees an ordinary prim call. The intrinsic is known by
 // its marker type alone, as inference knows it: through an alias — `$decl unbox
 // $primitives.unbox`, a global — the callee is a read of the alias, which the new prim node
 // stands in for, so only a callee with no effect of its own (`ir_pure`) is answered.
@@ -5221,7 +5222,9 @@ $decl ffi_l $func ($decl f proto_lres) {
       ($if ($call T.same (t, T.ffi_array)) "array"
       ($if ($call T.same (t, T.ffi_at)) "at"
       ($if ($call T.same (t, T.ffi_alen)) "alen"
-      ($if ($call T.same (t, T.ffi_aptr)) "array_ptr" "")))))) ""
+      ($if ($call T.same (t, T.ffi_aptr)) "array_ptr"
+      ($if ($call T.same (t, T.ffi_size)) "size_of"
+      ($if ($call T.same (t, T.ffi_aview)) "array_view" "")))))))) ""
 }.ret
 
 // An array's element type, read the way inference's `arr_elem` reads it.
@@ -5241,9 +5244,11 @@ $decl lower_ffi $func ($decl st proto_lst, $decl e benv.node, $decl n proto_form
   $decl a1  $call ps_head ($call ps_tail (as.tys))
   $decl ty  $if box T.t_int
             ($if ($call eq_str (w, "array")) ($call T.t_array (a1))
+            ($if ($call eq_str (w, "array_view"))
+                 ($call T.t_array ($call ps_head ($call ps_tail ($call ps_tail (as.tys)))))
             ($if ($call eq_str (w, "at")) ($call T.t_ref ("mut", $call elem_of (a0)))
             ($if ($call eq_str (w, "unbox")) ($call T.t_ref_k ("mut", a1, T.k_alloc))
-                 T.t_int)))
+                 T.t_int))))
   $decl ft  $call T.t_func (as.tys, ty)
   $decl cf  $call IR.e_prim ($call intern (st, ft), w)
   $decl ret $call lres ($call IR.e_call ($call intern (st, ty), cf, as.irs, tail), ty)
