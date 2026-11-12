@@ -98,6 +98,12 @@ $decl glob_mark $func ($decl nm "") $call concat ("$g:", nm)
 $decl bind_glob $func ($decl e env.node, $decl n "", $decl g P.boolean)
   $if g ($call bind (e, $call glob_mark (n), T.t_unit)) e
 $decl is_glob $func ($decl e env.node, $decl n "") $call def_named (e, n, $call glob_mark (n))
+// A block's `$prop` is compile-time (§4.10), never a frame's slot: lowering lifts its value,
+// so a constructor's deferral may read one after the frame is gone (`dfr_names`). Marked the
+// same way, `$cp:<name>` after the name, so a frame binding shadowing it hides the mark.
+$decl prop_mark $func ($decl nm "") $call concat ("$cp:", nm)
+$decl is_prop $func ($decl e env.node, $decl n "") $call def_named (e, n, $call prop_mark (n))
+$decl bind_prop $func ($decl e env.node, $decl n "") $call bind (e, $call prop_mark (n), T.t_unit)
 // A `$func` prop's identity beside its name, for `short_ok` (`dfr_ent`): -1 when the first of
 // the two a walk meets is the name.
 $decl dfr_mark $func ($decl nm "") $call concat ("$d:", nm)
@@ -541,6 +547,10 @@ $decl ctx $func () {
   // Each file's top-level names' sites, as `<file>\t<name>\t<site>`, which a projection
   // onto a module reads (`note_field`).
   $decl msites   $mut $alloc strs.node
+  // The specialisations loading modules made (`load_module`), newest first: a file typed
+  // again for §5.3a's hints keeps these in §4.9's memo and drops the ones its own first
+  // typing made, which were typed before the hint and so are typed again.
+  $decl lmemo    $mut $alloc memo_list.node
 }
 
 $decl proto_ctx $call ctx ()
@@ -2412,8 +2422,9 @@ $decl ctor_new $func ($decl b Pa.proto_node)
        ($call ctor_new ($call op (b, 0))) ($call Pa.n_unit (0, 0)))
 
 // §4.15a: a constructed block's deferrals run after the constructor has returned, so a name
-// one reads must be the block's own, a file's top level or the root block's — never a
-// parameter, nor a binding of an enclosing function's frame.
+// one reads must be the block's own, a file's top level, a `$prop` (`is_prop`: a template's,
+// as `std/vec`'s `bytes`) or the root block's — never a parameter, nor a binding of an
+// enclosing function's frame.
 $decl dfr_names $func ($decl cx proto_ctx, $decl e env.node, $decl xs Pa.pstrs.node,
                        $decl own Pa.pstrs.node, $decl ps Pa.pstrs.node, $decl at Pa.proto_node)
     $match xs (
@@ -2421,7 +2432,8 @@ $decl dfr_names $func ($decl cx proto_ctx, $decl e env.node, $decl xs Pa.pstrs.n
     $decl nm  xs.head
     $decl ok  $if ($call Pa.mem_pstr (own, nm)) true
                   ($if ($call Pa.mem_pstr (ps, nm)) false
-                  ($if ($call is_glob (e, nm)) true ($call root_named (e, nm))))
+                  ($if ($call is_glob (e, nm)) true
+                  ($if ($call is_prop (e, nm)) true ($call root_named (e, nm)))))
     $decl r   $if ok ()
         ($do ($call err (cx, $call concat ("this constructor's deferral reads '", $call concat (nm,
             "', which ends when the constructor returns, before the deferral runs; keep what it needs as a field of the block (§4.15a)")), at)) ())
@@ -3416,14 +3428,21 @@ $decl check_one $func ($decl cx proto_ctx, $decl e env.node, $decl p T.proto_ty,
                 ($call strs.val (cx.slotref))
   $decl cw  $call coerce_why (x, raw, p)
   $decl ia  $call inject_check (cx, at, p, x)
+  // Both as the parameter takes the argument (`arg_as`): a reference passed where a value
+  // is wanted is read through (§5.4), and the copy holds nothing of where it was read from.
+  // Asked of the raw type, a `$call cons ($call at (a, i), acc)` lent its result the
+  // array's frame and refused passing it on. A trait object read out of storage is a copy
+  // too (§6 makes one over storage only of what is not one already, as `note_barg` asks).
+  $decl as  $if ($call and ($call T.is_trait (p), $call T.is_trait ($call deref_ty (raw))))
+                ($call deref_ty (raw)) ($call arg_as (p, raw))
   $decl ae  $if ($call T.ci_mem (es, $call sub (i, 1)))
-                ($call arg_escapes (cx, e, x, raw, p, i)) raw
+                ($call arg_escapes (cx, e, x, as, p, i)) raw
   // §5.3a's borrowing: an argument whose parameter the callee's result borrows lends what
   // it carries to the result — and for a callee still being typed, whose borrows are not
   // known yet, every function- or trait-typed argument does, which can only be stricter.
   $decl bw  $if ($if ($call T.ci_mem (es, $call add (63, i))) true
                      ($if ($call lt (-1, pd)) ($call T.markable (p)) false))
-                ($call note_barg (cx, e, x, raw, p)) ()
+                ($call note_barg (cx, e, x, as, p)) ()
   // DEFER.md: the callee frees this parameter (through the root), so a name passed here
   // is freed by this function too.
   $decl fr  $if ($call T.ci_mem (es, $call add (127, i))) ($call free_arg (cx, e, x, raw)) ()
@@ -4375,6 +4394,21 @@ $decl memo_find $func ($decl xs memo_list.node, $decl k "") $match xs (
   $case xs ($call found (false, T.t_bot))
 )
 
+// The first `k` of `xs`, in order, in front of `ys`: what a memo gained over a shorter one
+// is its first entries, since every change conses on or rolls back to an earlier list.
+$decl memo_take_go $func ($decl xs memo_list.node, $decl k 0, $decl acc memo_list.node)
+  $if ($call lt (0, k)) ($match xs (
+      $case {$prop tag "cons"}
+        $call memo_take_go ($call memo_list.val (xs.tail), $call sub (k, 1),
+            $call memo_list.cons (xs.head, acc)),
+      $case xs acc))
+      acc
+$decl memo_take $func ($decl xs memo_list.node, $decl k 0, $decl ys memo_list.node)
+  $call memo_list.reverse ($call memo_take_go (xs, k, memo_list.nil), ys)
+$decl memo_since $func ($decl xs memo_list.node, $decl x0 memo_list.node, $decl ys memo_list.node)
+  $call memo_take (xs, $call sub ($call memo_list.length (xs, 0), $call memo_list.length (x0, 0)),
+      ys)
+
 $decl memo_key $func ($decl i 0, $decl ats T.tys.node, $decl acc "") $match ats (
   $case {$prop tag "cons"}
     // `show_key`, not `show`: lowering builds this key from its own types (`infer_key`).
@@ -4488,6 +4522,22 @@ $decl check_bounds $func ($decl cx proto_ctx, $decl benv env.node, $decl gs strs
     $case bs true),
   $case gs true
 )
+
+// The first `k` of `xs`, in order, and `xs` in front of `ys`.
+$decl diags_take $func ($decl xs Pa.diags.node, $decl k 0, $decl acc Pa.diags.node)
+  $if ($call lt (0, k)) ($match xs (
+      $case {$prop tag "cons"}
+        $call diags_take ($call Pa.diags.val (xs.tail), $call sub (k, 1),
+            $call Pa.diags.cons (xs.head, acc)),
+      $case xs ($call Pa.diags.reverse (acc, Pa.diags.nil))))
+      ($call Pa.diags.reverse (acc, Pa.diags.nil))
+$decl diags_cat $func ($decl xs Pa.diags.node, $decl ys Pa.diags.node)
+  $call Pa.diags.reverse ($call Pa.diags.reverse (xs, Pa.diags.nil), ys)
+// What `xs` gained over `x0`, newest first: every change to a diagnostics list in a load
+// conses on, or rolls back to a list the load began with or made.
+$decl diags_since $func ($decl xs Pa.diags.node, $decl x0 Pa.diags.node)
+  $call diags_take (xs, $call sub ($call Pa.diags.length (xs, 0), $call Pa.diags.length (x0, 0)),
+      Pa.diags.nil)
 
 $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
                            $decl args Pa.nodes.node, $decl ats T.tys.node,
@@ -5061,33 +5111,21 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
   $decl ret $call T.tval (ty.ty)
 }.ret
 
-// The first `k` of `xs`, in order, and `xs` in front of `ys`.
-$decl diags_take $func ($decl xs Pa.diags.node, $decl k 0, $decl acc Pa.diags.node)
-  $if ($call lt (0, k)) ($match xs (
-      $case {$prop tag "cons"}
-        $call diags_take ($call Pa.diags.val (xs.tail), $call sub (k, 1),
-            $call Pa.diags.cons (xs.head, acc)),
-      $case xs ($call Pa.diags.reverse (acc, Pa.diags.nil))))
-      ($call Pa.diags.reverse (acc, Pa.diags.nil))
-$decl diags_cat $func ($decl xs Pa.diags.node, $decl ys Pa.diags.node)
-  $call Pa.diags.reverse ($call Pa.diags.reverse (xs, Pa.diags.nil), ys)
-// What `xs` gained over `x0`, newest first: every change to a diagnostics list in a load
-// conses on, or rolls back to a list the load began with or made.
-$decl diags_since $func ($decl xs Pa.diags.node, $decl x0 Pa.diags.node)
-  $call diags_take (xs, $call sub ($call Pa.diags.length (xs, 0), $call Pa.diags.length (x0, 0)),
-      Pa.diags.nil)
-
 // A module, loaded, and what that reported kept (`cx.kept`): the whole of it, the modules it
 // loaded included, in place of what they kept. A file typed again for §5.3a's hints does
 // not load again what its first typing did, so rolling its diagnostics back to where it
 // began lost every error in such a module: beside `std/mem`, whose hint retypes its
-// importer, a module binding a name twice compiled without a word, exit 0.
+// importer, a module binding a name twice compiled without a word, exit 0. And the
+// specialisations it made (`cx.lmemo`), which that typing keeps too.
 $decl load_module $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.proto_node) {
   $decl e0  $call Pa.diags.val (cx.errs)
   $decl k0  $call Pa.diags.val (cx.kept)
+  $decl m0  $call eval_memo (cx.memo)
+  $decl l0  $call eval_memo (cx.lmemo)
   $decl t   $call load_go (cx, key, nm, n)
   $decl kp  $set cx.kept ($call diags_cat ($call diags_since ($call Pa.diags.val (cx.errs), e0),
                 k0))
+  $decl lm  $set cx.lmemo ($call memo_since ($call eval_memo (cx.memo), m0, l0))
   $decl ret t
 }.ret
 
@@ -5170,7 +5208,7 @@ $decl prebind_props $func ($decl cx proto_ctx, $decl items Pa.nodes.node,
     $decl ct $if ($call is_form (it, "prop"))
         ($set cx.ctnames ($call strs.cons (nm, cx.ctnames))) ()
     $decl e2 $if ($call is_form (it, "prop"))
-        ($call bind_def (acc, nm, $call T.t_var ($call fresh (cx))))
+        ($call bind_prop ($call bind_def (acc, nm, $call T.t_var ($call fresh (cx))), nm))
         acc
     $decl ret $call prebind_props (cx, items.tail, e2)
   }.ret,
@@ -5754,10 +5792,10 @@ $decl prop_pass $func ($decl cx proto_ctx, $decl pe0 env.node, $decl items Pa.no
     $decl it items.head
     $decl nm $call name_of ($call op (it, 0))
     $decl e2 $if ($call is_form (it, "prop"))
-        ($call site_bind (cx, $call bind_dfr ($call bind_def (acc, nm,
+        ($call bind_prop ($call site_bind (cx, $call bind_dfr ($call bind_def (acc, nm,
             $call prop_ty (cx, $call bind_def (acc, nm, ($call lookup (pe0, nm)).ty), nm, it,
                 rn)), nm, $call is_form ($call op (it, 1), "func"),
-            $call ct_id (cx, 3, $call op (it, 1))), nm, $call op (it, 0)))
+            $call ct_id (cx, 3, $call op (it, 1))), nm, $call op (it, 0)), nm))
         acc
     $decl ret $call prop_pass (cx, pe0, items.tail, e2, rn)
   }.ret,
@@ -5773,9 +5811,9 @@ $decl infer_prop_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl pe env
   $decl cv $call const_of (cx, $call op (it, 1))
   $decl added $set s.prps ($call T.props.cons ($call T.prop_typed (nm, cv, f.ty),
       $call eval_prps (s.prps)))
-  $decl bound $set s.env ($call site_bind (cx, $call bind_dfr ($call bind_def (s.env, nm, f.ty),
-                 nm, $call is_form ($call op (it, 1), "func"), $call ct_id (cx, 3, $call op (it, 1))),
-                 nm, $call op (it, 0)))
+  $decl bound $set s.env ($call bind_prop ($call site_bind (cx, $call bind_dfr ($call bind_def (
+                 s.env, nm, f.ty), nm, $call is_form ($call op (it, 1), "func"),
+                 $call ct_id (cx, 3, $call op (it, 1))), nm, $call op (it, 0)), nm))
   $decl noted $do ($call note_def (cx, $call op (it, 0), nm, f.ty))
                    ($call note_member (cx, nm, $call op (it, 0)))
 }
@@ -5996,6 +6034,8 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl es0    $call Pa.diags.val (cx.errs)
   $decl us0    $call strs.val (cx.uses)
   $decl kp0    $call Pa.diags.val (cx.kept)
+  $decl mf0    $call eval_memo (cx.memo)
+  $decl lm0    $call eval_memo (cx.lmemo)
   $decl ds0    $call eval_defer (cx.defer)
   $decl pc0    $call pesc_list.val (cx.pesc)
   $decl uniq   $call check_unique (cx, items, Pa.nodes.nil, "bound in this block")
@@ -6103,6 +6143,11 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
     $decl b    $set cx.defer ds0
     $decl c    $set cx.pesc pc0
     $decl d    $set cx.uses us0
+    // §4.9's memo keeps what loading modules specialised and drops what this file's typing
+    // did: those were typed before the hint, so their errors and types may be stale, and
+    // rolling the errors back while keeping the entry hid a template's type error — beside
+    // `std/mem`, it compiled, exit 0.
+    $decl m    $set cx.memo ($call memo_since ($call eval_memo (cx.lmemo), lm0, mf0))
     $decl ret2 $call infer_block (cx, e0, items, x)
   }.ret2 t1
 }.ret

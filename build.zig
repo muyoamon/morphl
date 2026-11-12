@@ -160,6 +160,9 @@ pub fn build(b: *std.Build) void {
         // A value template as an inline constructor: its `$new`'s deferral belongs to the
         // `$decl` that binds the instance, as a `$new` written there would.
         .{ .src = "stage1/fixtures/tmpl_own.mpl", .want = "213654987321112 hits=1" },
+        // A constructor's deferral reads its template's `$prop` (§4.15a), specialised inside
+        // a function: refused before props were marked compile-time (`is_prop`).
+        .{ .src = "stage1/fixtures/defer_prop.mpl", .want = "162\n" },
         // SPEC §5.3a, STORAGE.md R3: a function whose body is a `$new` constructs into its
         // caller, so the call is that `$new` and the caller's `$decl` owns it. `tmpl_own`'s
         // cases as functions, and forwarding, an alias, `$mut`, an arm, a call that may hand
@@ -699,6 +702,16 @@ pub fn build(b: *std.Build) void {
                 "args_const.mpl:7:22: argument 1 is []const Str, expected []Str",
             },
             .count = "errors: 2\n",
+            .stage0 = null,
+        },
+        // A specialisation's errors survive its file's retype for §5.3a's hints: the second
+        // typing drops the memo entries the first made, so it types the body again.
+        .{
+            .src = "stage1/fixtures/spec_retype.mpl",
+            .stage1 = &.{
+                "spec_retype.mpl:8:51: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
+            },
+            .count = "errors: 1\n",
             .stage0 = null,
         },
         // A module's errors survive its importer's retype for §5.3a's hints (`cx.kept`).

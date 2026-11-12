@@ -105,6 +105,7 @@ declare -A rules=(
   [short_frame]="an omitted argument's default reads"
   [short_value]="this callee is a function value whose definition is not known"
   [tmpl_escape]="this function's result holds frame storage made in this call"
+  [spec_retype]="no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts"
   # Lifting makes the file's globals the function's locals, so a `$func` prop naming one
   # captures it (§4.10), and a trait object over one is frame-bound (§5.3a).
   # ...and a constructor's deferral may not read a binding of an enclosing frame (§4.15a).
@@ -117,6 +118,7 @@ declare -A rules=(
   [ctor_local@lift]="this constructor's deferral reads 'say'"
   [ctor_alias@lift]="this constructor's deferral reads 'say'"
   [compose@lift]="this constructor's deferral reads 'dropped'"
+  [defer_prop@lift]="a \$prop's \$func may not capture 'say'"
   [receiver@lift]="a \$prop's \$func may not capture 'ival'"
   [self_param@lift]="a \$prop's \$func may not capture 'ival'"
   [self_trait@lift]="a \$prop's \$func may not capture 'ival'"
