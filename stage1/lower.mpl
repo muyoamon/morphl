@@ -2879,6 +2879,55 @@ $decl ltrait_of $func ($decl st proto_lst, $decl v0 T.proto_ty, $decl q "", $dec
     )
 }.ret
 
+// §7.6's root `allocator`: each member is a §8 intrinsic — `free (addr, size)` the one that
+// ignores the size, since `raw_free` needs none — at the type the marker's props give it,
+// which inference reads too (`T.ffi_alloc`).
+$decl root_prim $func ($decl nm "")
+  $if ($call eq_str (nm, "free")) "raw_free_n"
+      ($if ($call eq_str (nm, "defer_at")) "raw_defer_at" "raw_alloc")
+$decl root_member_ty $func ($decl nm "")
+  $call T.tval (($call T.find_prop ($call T.props.val (T.ffi_alloc.props), nm)).ty)
+// A trait object of the root allocator (§6): its table names a lifted function per member,
+// and the root has none, so each is one call of its intrinsic on the parameters.
+$decl root_args $func ($decl st proto_lst, $decl ps IR.ints.node, $decl acc IR.exprs.node)
+    $match ps (
+  $case {$prop tag "cons"}
+    $call root_args (st, ps.tail, $call IR.exprs.cons ($call IR.e_local (ps.head,
+        $call fresh_slot (st, ps.head)), acc)),
+  $case ps ($call IR.exprs.reverse (acc, IR.exprs.nil))
+)
+$decl root_ids $func ($decl st proto_lst, $decl ts T.tys.node, $decl acc IR.ints.node) $match ts (
+  $case {$prop tag "cons"}
+    $call root_ids (st, $call T.tys.val (ts.tail), $call IR.ints.cons ($call intern (st, ts.head),
+        acc)),
+  $case ts ($call IR.ints.reverse (acc, IR.ints.nil))
+)
+$decl root_fn $func ($decl st proto_lst, $decl nm "") {
+  $decl ft  $call root_member_ty (nm)
+  $decl fu  $match ft ($case {$prop tag "func"} ft,
+                       $case ft ($call T.t_func (T.tys.nil, T.t_unit)))
+  $decl o   $call take_slots (st)
+  $decl idx $call reserve_lifted (st)
+  $decl ps  $call root_ids (st, $call T.tys.val (fu.params), IR.ints.nil)
+  $decl as  $call root_args (st, ps, IR.exprs.nil)
+  $decl rid $call intern (st, $call T.tval (fu.result))
+  $decl bd  $call IR.e_call (rid, $call IR.e_prim ($call intern (st, ft), $call root_prim (nm)),
+                as, true)
+  $decl f   $call IR.fn_p ("(root allocator)", ps, rid, $call take_slots (st), bd, false, false,
+                IR.ints.nil, $call P.sval (st.curfile), $call next_rank (st), true,
+                $call concat ($call P.sval (st.curmod), "_ralloc"))
+  $decl put $call put_lifted (st, idx, f)
+  $decl b   $call restore_slots (st, o)
+  $decl ret idx
+}.ret
+$decl root_fns $func ($decl st proto_lst, $decl ms T.fields.node, $decl acc IR.ints.node)
+    $match ms (
+  $case {$prop tag "cons"}
+    $call root_fns (st, $call T.fields.val (ms.tail),
+        $call IR.ints.cons ($call root_fn (st, ms.head.name), acc)),
+  $case ms ($call IR.ints.reverse (acc, IR.ints.nil))
+)
+
 // §6's coercion, and §4.13's `$traitsof`: a trait object referring to the value — a
 // reference as itself, a name through its own storage, anything else through fresh
 // frame storage as `$new` would make (§4.13). A value already a trait object is itself.
@@ -2895,8 +2944,14 @@ $decl tobj_of $func ($decl st proto_lst, $decl raw proto_lres, $decl x Pa.proto_
     $decl wu   $call T.unroll (want)
     $decl ms   $match wu ($case {$prop tag "trait"} ($call T.fields.val (wu.members)),
                           $case wu T.fields.nil)
-    $decl fs   $call tobj_fns (st, $call own_props (v), ms, n, IR.ints.nil)
-    $decl ret2 $call lres ($call IR.e_tobj ($call intern (st, want), rir, fs), want)
+    // The root allocator's members are intrinsics (`root_fns`), and it has no fields, so
+    // what the object refers to is an empty block of its type, as `$new` would make one.
+    $decl rta  $call T.same (v, T.ffi_alloc)
+    $decl rir2 $if rta ($call IR.e_new ($call intern (st, rft),
+                   $call IR.e_block ($call intern (st, v), IR.bslots.nil))) rir
+    $decl fs   $if rta ($call root_fns (st, ms, IR.ints.nil))
+                   ($call tobj_fns (st, $call own_props (v), ms, n, IR.ints.nil))
+    $decl ret2 $call lres ($call IR.e_tobj ($call intern (st, want), rir2, fs), want)
   }.ret2
 }.ret
 
@@ -3082,12 +3137,8 @@ $decl proj_at $func ($decl st proto_lst, $decl n proto_projn, $decl raw proto_lr
       // DEFER.md: and `defer_at`, the runtime's table that `raw_free` consults.
       $case {$prop tag "block"} $if ($call T.same (tt, T.ffi_alloc)) {
         $decl dat  $call eq_str (n.field, "defer_at")
-        $decl nm   $if ($call eq_str (n.field, "free")) "raw_free" ($if dat "raw_defer_at" "raw_alloc")
-        $decl ft   $if dat
-                       ($call T.t_func ($call T.tys.cons (T.t_int, $call T.tys.cons (
-                           $call T.t_func (T.tys.nil, T.t_unit), T.tys.nil)), T.t_unit))
-                       ($call T.t_func ($call T.tys.cons (T.t_int, T.tys.nil),
-                           $if ($call eq_str (n.field, "free")) T.t_unit T.t_int))
+        $decl nm   $call root_prim (n.field)
+        $decl ft   $call root_member_ty (n.field)
         $decl ret3 $call lres ($call IR.e_prim ($call intern (st, ft), nm), ft)
       }.ret3 {
         $decl f   $call find_fld ($call T.fields.val (tt.fields), n.field, 0)

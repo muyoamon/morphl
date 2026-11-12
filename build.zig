@@ -176,6 +176,8 @@ pub fn build(b: *std.Build) void {
         .{ .src = "stage1/fixtures/bytes.mpl", .want = "12006629424", .stage0 = false },
         // TEXT.md step 7: the `[T]` over raw memory, sized by `size_of`.
         .{ .src = "stage1/fixtures/array_view.mpl", .want = "213024\n", .stage0 = false },
+        // §7.6: the root allocator conforms to a trait of its members, `M.any`'s among them.
+        .{ .src = "stage1/fixtures/root_alloc.mpl", .want = "4251\n", .stage0 = false },
         .{ .src = "stage1/fixtures/ctor_recv.mpl", .want = "6652128997744", .stage0 = false },
         // SPEC §5.3a's A0: storage holds no place that may end before it — so a frame `$new`
         // may hold places made before it, `$set` a lent place into a cell made here, and a
@@ -1210,7 +1212,7 @@ pub fn build(b: *std.Build) void {
         .{ .src = "std/list_test.mpl", .want = "28\n" },
         .{ .src = "std/seq_test.mpl", .want = "36\n" },
         .{ .src = "std/str_test.mpl", .want = "49\n" },
-        .{ .src = "std/vec_test.mpl", .want = "31\n" },
+        .{ .src = "std/vec_test.mpl", .want = "32\n" },
         .{ .src = "std/map_test.mpl", .want = "17\n" },
         .{ .src = "std/fmt_test.mpl", .want = "35\n" },
         .{ .src = "std/io_test.mpl", .want = "31\n" },

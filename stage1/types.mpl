@@ -3955,7 +3955,21 @@ $decl ffi_box   $call tag_block ("intrinsic", "box_ptr")
 // §7.6's root `allocator`, which `$alloc` draws from unless a block rebinds the name. Its
 // members are §8's `raw_alloc` and `raw_free`; a marker like `ffi_box` lets both passes
 // recognise the root's own binding, which a rebinding never has.
-$decl ffi_alloc $call tag_block ("intrinsic", "allocator")
+// It carries its members as typed props, so it conforms to a trait of them as any block does
+// (§6) — `std/mem`'s `M.any`, `alloc (size)` and `free (addr, size)` — and the root's
+// `allocator` passes where an allocator value is wanted. The values are names, never read:
+// both passes answer a projection off the marker before its props.
+$decl ffi_alloc_props $func ()
+  $call props.cons ($call prop_typed ("intrinsic", $call cv_str ("allocator"), t_str),
+  $call props.cons ($call prop_typed ("alloc", $call cv_str ("raw_alloc"),
+      $call t_func ($call tys.cons (t_int, tys.nil), t_int)),
+  $call props.cons ($call prop_typed ("free", $call cv_str ("raw_free_n"),
+      $call t_func ($call tys.cons (t_int, $call tys.cons (t_int, tys.nil)), t_unit)),
+  $call props.cons ($call prop_typed ("defer_at", $call cv_str ("raw_defer_at"),
+      $call t_func ($call tys.cons (t_int, $call tys.cons (
+          $call t_func (tys.nil, t_unit), tys.nil)), t_unit)),
+  props.nil))))
+$decl ffi_alloc $call t_block (fields.nil, $call ffi_alloc_props ())
 $decl ffi_unbox $call tag_block ("intrinsic", "unbox")
 
 // §8's arrays are polymorphic too — "`$call array (n, example)` → `&mut [T]`" — and were

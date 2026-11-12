@@ -911,8 +911,10 @@ lexically and in source order (§4.10) at the point `$alloc` is written: the roo
 declares the default for a target, and `$decl allocator …` in a block overrides it for
 what is written after it there. An allocator is any value with a member
 `$prop alloc $func ($decl size 0) 0`, which is asked for `size` bytes and answers their
-address (§8's raw memory); by convention it also has `free`, taking an address back. The
-root's are `$primitives.raw_alloc` and `raw_free`; an arena's `free` does nothing, and it releases
+address (§8's raw memory); by convention it also has `free (addr, size)`, taking an address back. The
+root's are `$primitives.raw_alloc` and `raw_free`, its `free` ignoring the size, and the root's
+`allocator` is a value like any other: it conforms to a trait of those members, so it may be
+passed wherever an allocator is wanted; an arena's `free` does nothing, and it releases
 everything at once. `$alloc e` asks the allocator for the storage `e`'s value needs and
 stores the value there. An allocator releases when the author says so, which makes
 `$alloc` **unsafe by declaration** — the same status as `$extern` (§4.16). A reference

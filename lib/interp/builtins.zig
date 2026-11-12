@@ -68,7 +68,7 @@ pub fn rootScope(arena: Allocator, rt: *Runtime) Error!*Scope {
     // the FFI group, so `allocator.alloc (n)` fails with the subset's message.
     _ = try define(scope, try rt.pool.intern("allocator"), try value.propBlock(rt.arena, &.{
         .{ .name = try rt.pool.intern("alloc"), .value = .{ .builtin = &raw_alloc_b } },
-        .{ .name = try rt.pool.intern("free"), .value = .{ .builtin = &raw_free_b } },
+        .{ .name = try rt.pool.intern("free"), .value = .{ .builtin = &raw_free_n_b } },
     }));
 
     return scope;
@@ -568,6 +568,8 @@ fn ffiFn(rt: *Runtime, args: []const Value, span: Span) Error!Value {
 
 const raw_alloc_b: value.Builtin = .{ .name = "raw_alloc", .arity = 1, .func = ffiFn };
 const raw_free_b: value.Builtin = .{ .name = "raw_free", .arity = 1, .func = ffiFn };
+/// The root allocator's `free (addr, size)`, as `$free` calls every allocator's (§7.6).
+const raw_free_n_b: value.Builtin = .{ .name = "free", .arity = 2, .func = ffiFn };
 
 const table = [_]value.Builtin{
     .{ .name = "add", .arity = 2, .func = addFn },

@@ -165,7 +165,12 @@ $decl main $func () {
   $decl aa  $call svec.new (2)
   $decl a1  $call aa.push ("x")
   $decl a2  $call aa.push ("yz")
-  $decl c31 $call T.expect (r, "as_array is the elements as an array",
+  // The root allocator is an allocator value, so it may be named (§7.6).
+  $decl rv  $call ivec.new (2, allocator)
+  $decl r1  $call fill (rv, 0, 5)
+  $decl c31 $call T.expect (r, "a vec given the root allocator by name",
+                $call eq ($call rv.get (4), 4))
+  $decl c32 $call T.expect (r, "as_array is the elements as an array",
                 $call C.and ($call eq ($call alen ($call aa.as_array ()), 2),
                              $call eq ($call cat_all ($call aa.as_array ()), "xyz")))
   $decl ret $call T.finish (r)

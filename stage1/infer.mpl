@@ -799,6 +799,10 @@ $decl strf_t  $call T.t_func ($call T.tys.cons (T.t_int, $call T.tys.cons (T.t_i
 // address, 0 when none is to be had, and `raw_free (addr)` gives one back.
 $decl ralloc_t $call T.t_func ($call T.tys.cons (T.t_int, T.tys.nil), T.t_int)
 $decl rfree_t  $call T.t_func ($call T.tys.cons (T.t_int, T.tys.nil), T.t_unit)
+// The root `allocator`'s `free (addr, size)`, as `$free` calls every allocator's and an
+// `M.any` has it; the size is not needed and ignored (`raw_free_n`).
+$decl rfreen_t $call T.t_func ($call T.tys.cons (T.t_int, $call T.tys.cons (T.t_int, T.tys.nil)),
+                   T.t_unit)
 // DEFER.md: the root's `defer_at (addr, fin)`, the runtime's table `raw_free` runs.
 $decl rdefer_t $call T.t_func ($call T.tys.cons (T.t_int, $call T.tys.cons (
                    $call T.t_func (T.tys.nil, T.t_unit), T.tys.nil)), T.t_unit)
@@ -1005,7 +1009,7 @@ $decl infer_proj_rest $func ($decl cx proto_ctx, $decl e env.node, $decl n proto
   $decl oc  $call owner_check (cx, n)
   $decl ret $if ($call T.same (t, T.ffi_alloc))
       ($if ($call eq_str (n.field, "alloc")) ralloc_t
-      ($if ($call eq_str (n.field, "free")) rfree_t
+      ($if ($call eq_str (n.field, "free")) rfreen_t
       ($if ($call eq_str (n.field, "defer_at")) rdefer_t
            ($call err (cx, $call concat ("the root allocator has no member '",
                 $call concat (n.field, "'; it has alloc, free and defer_at (§7.6)")), n)))))

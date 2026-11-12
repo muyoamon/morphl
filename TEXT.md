@@ -165,8 +165,9 @@ an arena bound draws from it. A trait object refers to its allocator, which the 
 keep because its caller lent it (A0 is about age): a frame text from a frame arena ends
 first, and a heap text needs a heap arena. A parameter named `allocator` defaulted to
 `allocator` would read the slot it initialises, which is why it is `from`. The root's own
-`allocator` binding is a compiler marker, not a value, so it does not conform yet; `M.root`
-stands for it.
+`allocator` conforms too: its marker type carries `alloc`, `free (addr, size)` and `defer_at`
+as typed props, and a trait object of it is a table of three small lifted functions over
+§8's intrinsics, so `$call S.text (allocator)` works wherever it is written.
 
 **A text's state is its own storage** (§5.3a's composition): four cells, the buffer's
 address, its capacity, the bytes used and the generation, built where the text is — in the

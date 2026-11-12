@@ -1418,8 +1418,11 @@ $decl done16 $call nl ("all storage tests passed")
 // an `alloc` taking a size and answering an address; the root's members are §8's raw memory.
 $decl al01 $call check_str ("the root allocator's members are raw memory",
   $call field_ty ("$decl x allocator.alloc", "x"), "[Int]->Int")
-$decl al02 $call check_str ("...and free takes an address",
-  $call errs_of ("$decl c $alloc 1  $decl x $call allocator.free ($call $primitives.box_ptr (c))"), "")
+$decl al02 $call check_str ("...and free takes an address and a size, as $free calls it",
+  $call errs_of ("$decl c $alloc 1  $decl x $call allocator.free ($call $primitives.box_ptr (c), 8)"), "")
+// So the root's allocator is an allocator value, as `std/mem`'s `M.any` describes one.
+$decl al02b $call check_str ("the root allocator conforms to a trait of alloc and free",
+  $call errs_of ("$decl r { $prop alloc $func ($decl n 0) 0  $prop free $func ($decl a 0, $decl n 0) () }  $decl any $traitsof r  $decl f $func ($decl a any) $call a.alloc (8)  $decl x $call f (allocator)"), "")
 $decl al03 $call check_str ("an allocator of one's own serves $alloc",
   $call errs_of ("$decl a { $prop alloc $func ($decl n 0) $call $primitives.raw_alloc (n) }  $decl allocator a  $decl f $func () $alloc 5"), "")
 $decl al04 $call check_str ("...if its alloc answers an address",
