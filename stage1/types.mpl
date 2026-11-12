@@ -4140,13 +4140,17 @@ $decl pretty_to $func ($decl t proto_ty, $decl d 0, $decl acc strs.node) $match 
     $decl fs   $call fields.val (t.fields)
     $decl tg   $call prop_str (ps, "tag")
     $decl ix   $call prop_str (ps, "intrinsic")
+    // A generic as the language server's index types a template's body (`infer.mpl`'s
+    // `dry_tmpls`), by its name.
+    $decl gn   $call prop_str (ps, "generic")
     $decl bare $call P.and ($call fields.is_nil (fs), $call eq_int ($call props.length (ps, 0), 1))
     $decl ret2 $if ($call not ($call eq_str (ix, ""))) ($call strs.cons (ix, acc))
+        ($if ($call P.and (bare, $call not ($call eq_str (gn, "")))) ($call strs.cons (gn, acc))
         ($if ($call P.and (bare, $call not ($call eq_str (tg, "")))) ($call strs.cons (tg, acc))
         ($if ($call lt (pretty_depth, d)) ($call strs.cons ("{…}", acc))
              ($call strs.cons ("}", $call pretty_fields (fs, ps, $call add (d, 1), 0,
                  $call strs.cons ("{", $if ($call eq_str (tg, "")) acc
-                     ($call strs.cons (" ", $call strs.cons (tg, acc)))))))))
+                     ($call strs.cons (" ", $call strs.cons (tg, acc))))))))))
   }.ret2,
   $case {$prop tag "group"}
     $call strs.cons (")", $call pretty_tys (t.items, ", ", d, $call strs.cons ("(", acc), true)),

@@ -59,7 +59,13 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "id": 19, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 2, "character": 18}, "newName": "E"}}Content-Length: 190
 
-{"jsonrpc": "2.0", "id": 20, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 3, "character": 6}, "newName": "down"}}Content-Length: 49
+{"jsonrpc": "2.0", "id": 20, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 3, "character": 6}, "newName": "down"}}Content-Length: 171
+
+{"jsonrpc": "2.0", "id": 21, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 2, "character": 56}}}Content-Length: 176
+
+{"jsonrpc": "2.0", "id": 22, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 2, "character": 35}}}Content-Length: 176
+
+{"jsonrpc": "2.0", "id": 23, "method": "textDocument/completion", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 2, "character": 54}}}Content-Length: 49
 
 {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 36
 

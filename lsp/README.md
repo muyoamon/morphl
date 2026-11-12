@@ -156,10 +156,11 @@ error saying why not:
 
 A `$template`'s body is typed only where it is specialised (SPEC §10.7), so for the index
 each template the file writes is typed once more after the file (`dry_tmpls` in
-`stage1/infer.mpl`), each generic at its bound or a placeholder, its diagnostics dropped: a
-library's templates, which the library itself never specialises, resolve like any other code,
-and a generic is a definition to rename. A body specialised in the file is recorded first, so a
-hover there shows the argument types.
+`stage1/infer.mpl`), each generic at its bound or a marker hovers show by its name (`T`), its
+diagnostics dropped: a library's templates, which the library itself never specialises, resolve
+like any other code — hover, definition, completion, a bound's members after `.`, references
+and rename — and a generic is a definition to rename. A body specialised in the file is
+recorded first, so a hover there shows the argument types.
 
 What it does not follow: a module reached through a value other than its `$import`'s name
 (`$decl ir IR`, then `ir.f`), which the checker sees as a field of a value; and an importer

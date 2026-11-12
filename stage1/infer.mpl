@@ -4239,7 +4239,7 @@ $decl gen_site $func ($decl gf "", $decl l 0, $decl c 0)
 $fwd note_gens_list
 $decl note_gen $func ($decl cx proto_ctx, $decl h Pa.proto_node) $match h (
   $case {$prop tag "name"}
-    $call note_lc (cx, h.line, h.col, h.text, T.t_unit,
+    $call note_lc (cx, h.line, h.col, h.text, $call T.tag_block ("generic", h.text),
         $call gen_site ($call sval (cx.file), h.line, h.col)),
   $case {$prop tag "form"} $call note_gen (cx, $call op (h, 0)),
   $case h ()
@@ -6403,15 +6403,16 @@ $decl infer $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node) 
 // server's index (lsp/README.md) recorded nothing in a template the file does not
 // specialise — every one a library writes — and rename refused each name written there.
 // So after the file, each template it writes has its body typed once more: each generic a
-// placeholder, or its bound's type where it has one (typed with the generics as
-// placeholders, for an F-bound). Only the names it records are kept; its diagnostics are the
-// placeholders' and are dropped. After the file, so a body specialised there is recorded
-// first, at its argument types, which a hover reads. A template written inside one is typed
-// in turn, and each body once, by its span: a template inside a specialised body is a
-// record per specialisation.
+// marker block naming it, `{generic = "T"}`, which `T.pretty` renders as `T` — a placeholder
+// told inference nothing more, and rendered `?` — or its bound's type where it has one
+// (typed with the generics as markers, for an F-bound). Only the names it records are kept;
+// its diagnostics are the markers' and are dropped. After the file, so a body specialised
+// there is recorded first, at its argument types, which a hover reads. A template written
+// inside one is typed in turn, and each body once, by its span: a template inside a
+// specialised body is a record per specialisation.
 $decl dry_vars $func ($decl cx proto_ctx, $decl gs strs.node, $decl acc T.tys.node) $match gs (
   $case {$prop tag "cons"}
-    $call dry_vars (cx, gs.tail, $call T.tys.cons ($call T.t_var ($call fresh (cx)), acc)),
+    $call dry_vars (cx, gs.tail, $call T.tys.cons ($call T.tag_block ("generic", gs.head), acc)),
   $case gs ($call T.tys.reverse (acc, T.tys.nil))
 )
 $decl dry_bounds $func ($decl cx proto_ctx, $decl e env.node, $decl bs Pa.nodes.node,

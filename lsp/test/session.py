@@ -110,6 +110,15 @@ msgs = [
      "params": {"textDocument": {"uri": ruri}, "position": at(2, "T $"), "newName": "E"}},
     {"id": 20, "method": "textDocument/rename",
      "params": {"textDocument": {"uri": ruri}, "position": at(3, "h $"), "newName": "down"}},
+    # In the template's body, which nothing specialises: `x`'s type is the generic by name,
+    # the generic's definition is its binder, and completing `f` offers the file's `f`.
+    {"id": 21, "method": "textDocument/hover",
+     "params": {"textDocument": {"uri": ruri}, "position": at(2, "x))")}},
+    {"id": 22, "method": "textDocument/definition",
+     "params": {"textDocument": {"uri": ruri}, "position": at(2, "T) $")}},
+    {"id": 23, "method": "textDocument/completion",
+     "params": {"textDocument": {"uri": ruri},
+                "position": {"line": 2, "character": rtext.split("\n")[2].index("f (x)") + 1}}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]

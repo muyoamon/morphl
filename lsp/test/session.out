@@ -56,6 +56,12 @@ Content-Length: 356
 
 {"jsonrpc":"2.0","id":19,"result":{"changes":{"file:///nonexistent/ws/r.mpl":[{"range":{"start":{"line":2,"character":18},"end":{"line":2,"character":19}},"newText":"E"},{"range":{"start":{"line":2,"character":35},"end":{"line":2,"character":36}},"newText":"E"}]}}}Content-Length: 269
 
-{"jsonrpc":"2.0","id":20,"result":{"changes":{"file:///nonexistent/ws/r.mpl":[{"range":{"start":{"line":3,"character":6},"end":{"line":3,"character":7}},"newText":"down"},{"range":{"start":{"line":3,"character":57},"end":{"line":3,"character":58}},"newText":"down"}]}}}Content-Length: 38
+{"jsonrpc":"2.0","id":20,"result":{"changes":{"file:///nonexistent/ws/r.mpl":[{"range":{"start":{"line":3,"character":6},"end":{"line":3,"character":7}},"newText":"down"},{"range":{"start":{"line":3,"character":57},"end":{"line":3,"character":58}},"newText":"down"}]}}}Content-Length: 174
+
+{"jsonrpc":"2.0","id":21,"result":{"contents":{"kind":"markdown","value":"```morphl\nx: T\n```"},"range":{"start":{"line":2,"character":56},"end":{"line":2,"character":57}}}}Content-Length: 149
+
+{"jsonrpc":"2.0","id":22,"result":{"uri":"file:///nonexistent/ws/r.mpl","range":{"start":{"line":2,"character":18},"end":{"line":2,"character":19}}}}Content-Length: 83
+
+{"jsonrpc":"2.0","id":23,"result":[{"label":"f","kind":3,"detail":"(Int) -> Int"}]}Content-Length: 38
 
 {"jsonrpc":"2.0","id":3,"result":null}
