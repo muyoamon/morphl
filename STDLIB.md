@@ -557,6 +557,10 @@ any value with the right capabilities (TRAITS.md's traits, as bounds).
       `std/seq.mpl`, not at the caller's line. Since P7 an `Int`, `Float`, `Str` or `Bool`
       element is not refused: `eq_like`/`ord_like` admit the primitives, and `C.equal`/
       `C.less` pick their §8 `eq`/`lt` per instance (`seq_test`'s c30–c36).
+    - **An array is a sequence through `array_seq T`**: `$decl sa $specialize Q.array_seq ""`,
+      `$call sa.items (a)`, which conforms to `seq_of` and `indexed_of` and copies nothing. It
+      takes a `const [T]` (SPEC §8), so a `[T]` and `args` both go in (`seq_test`'s c37–c40);
+      `std/list`'s `from_array` and `std/vec`'s internal `copy` read through one too.
     - **`to_list (xs, into)` takes a list to collect after**, because the result's element
       type has to come from somewhere: `$call Q.to_list (xs, $call ints.empty ())`.
     - **`search_by (xs, x, less)` and `search (xs, x)`** are binary search over `indexed_of`,

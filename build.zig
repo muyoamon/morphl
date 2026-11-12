@@ -1229,7 +1229,7 @@ pub fn build(b: *std.Build) void {
     for ([_]struct { src: []const u8, want: []const u8 }{
         .{ .src = "std/core_test.mpl", .want = "17\n" },
         .{ .src = "std/list_test.mpl", .want = "28\n" },
-        .{ .src = "std/seq_test.mpl", .want = "36\n" },
+        .{ .src = "std/seq_test.mpl", .want = "40\n" },
         .{ .src = "std/str_test.mpl", .want = "49\n" },
         .{ .src = "std/vec_test.mpl", .want = "32\n" },
         .{ .src = "std/map_test.mpl", .want = "17\n" },

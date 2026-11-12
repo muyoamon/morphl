@@ -31,6 +31,37 @@ $decl seq_of     $template S { $prop is_empty $func () C.bool  $prop rest $func 
 $decl sized      { $prop length $func () 0 }
 $decl indexed_of $template E { $prop length $func () 0  $prop get $func ($decl i 0) E }
 
+// --------------------------------------------------------------- arrays
+
+$decl array_view $primitives.array_view
+
+// An array as a sequence, read-only: `$decl sa $specialize Q.array_seq ""`, then
+// `$call sa.items ($call args ())`. It takes a `const [T]`, so a `[T]` and `args`'s
+// `const [Str]` both go in, and nothing is copied: what it reads is the array as it is
+// then. It is `indexed_of` too, so `search` and `get` are O(log n) and O(1) on it.
+$decl array_seq $template T {
+  // An element read out of the array (§5.4: `at` answers a reference).
+  $prop val  $func ($decl x T) x
+  // The array from index `i`. A member reads only its receiver (§4.10), so the array and
+  // the index are fields.
+  $prop from $func ($decl a $const ($call array_view (0, 0, T)), $decl i 0) {
+    $decl w   {
+      $decl src a
+      $decl pos i
+      $prop is_empty $func () $call C.not ($call lt (w.pos, $call alen (w.src)))
+      $prop head     $func () $call val ($call at (w.src, w.pos))
+      $prop rest     $func () $call from (w.src, $call add (w.pos, 1))
+      $prop length   $func () $call sub ($call alen (w.src), w.pos)
+      $prop get      $func ($decl k 0)
+        $if ($call C.and ($call lt (-1, k), $call lt (k, $call sub ($call alen (w.src), w.pos))))
+            ($call val ($call at (w.src, $call add (w.pos, k))))
+            ($call panic ("array_seq: get out of range"))
+    }
+    $decl ret w
+  }.ret
+  $prop items $func ($decl a $const ($call array_view (0, 0, T))) $call from (a, 0)
+}
+
 // --------------------------------------------------------------- any sequence
 
 $decl count $template ($decl S $traitsof ($specialize seq_of S))

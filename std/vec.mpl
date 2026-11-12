@@ -50,9 +50,9 @@ $decl vec $template T {
       $decl ret2 $if ($call eq (b, 0)) ($call panic ("vec: out of memory")) b
     }.ret2 0
 
-  // `src`'s first `n` elements into `dst`.
-  $prop copy $func ($decl src $call array_view (0, 0, T), $decl dst $call array_view (0, 0, T),
-                    $decl i 0, $decl n 0)
+  // `src`'s first `n` elements into `dst`; `src` is only read, so it may be a `const [T]`.
+  $prop copy $func ($decl src $const ($call array_view (0, 0, T)),
+                    $decl dst $call array_view (0, 0, T), $decl i 0, $decl n 0)
     $if ($call lt (i, n))
         ($do ($set ($call at (dst, i)) ($call at (src, i)))
              ($call copy (src, dst, $call add (i, 1), n)))

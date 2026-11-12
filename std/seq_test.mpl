@@ -14,6 +14,8 @@ $decl ints $specialize L.list 0
 $decl ivec $specialize V.vec 0
 $decl strs $specialize L.list ""
 $decl bools $specialize L.list C.bool
+$decl iarr  $specialize Q.array_seq 0
+$decl sarr  $specialize Q.array_seq ""
 
 $decl upto $func ($decl n 0, $decl acc ($call ints.empty ()))
   $if ($call lt (0, n)) ($call upto ($call sub (n, 1), $call acc.push ($call sub (n, 1)))) acc
@@ -158,5 +160,23 @@ $decl main $func () {
   $decl c36 $call T.expect (r, "contains a Bool",
                 $call C.and ($call Q.contains (bs, false),
                              $call C.not ($call Q.contains (bs, true))))
+  // An array as a sequence: a `[Int]` filled here, read as `indexed_of` and by the
+  // algorithms; and `args`, a `const [Str]`, which a test run passes none of.
+  $decl ar  $call $primitives.array (4, 0)
+  $decl a0  $set ($call at (ar, 0)) 2
+  $decl a1  $set ($call at (ar, 1)) 4
+  $decl a2  $set ($call at (ar, 2)) 6
+  $decl a3  $set ($call at (ar, 3)) 8
+  $decl ai  $call iarr.items (ar)
+  $decl c37 $call T.expect (r, "an array's elements in order",
+                $call eq ($call show ($call Q.to_list (ai, $call ints.empty ())), "2468"))
+  $decl c38 $call T.expect (r, "an array is indexed_of",
+                $call C.and ($call eq ($call ai.get (2), 6),
+                             $call eq ($call at_or ($call Q.search (ai, 8)), 3)))
+  $decl c39 $call T.expect (r, "a const array, and rest",
+                $call C.and ($call eq ($call Q.count ($call ai.rest ()), 3),
+                             $call eq ($call ($call iarr.items ($const ar)).length (), 4)))
+  $decl c40 $call T.expect (r, "args as a sequence",
+                $call Q.all ($call sarr.items ($call args ()), $func ($decl s "") false))
   $decl ret $call T.finish (r)
 }.ret
