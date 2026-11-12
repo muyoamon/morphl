@@ -39,7 +39,23 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/caf%C3%A9%F0%9F%98%80/x.mpl", "version": 1, "text": "$decl m $import \"nope\"\n"}}}Content-Length: 190
 
-{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/bad%C3x%ED%A0%80%41/y.mpl", "version": 1, "text": "$decl m $import \"nope\"\n"}}}Content-Length: 49
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/bad%C3x%ED%A0%80%41/y.mpl", "version": 1, "text": "$decl m $import \"nope\"\n"}}}Content-Length: 272
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl", "version": 1, "text": "$decl f $func ($decl n 0) $call add (n, 1)\n$decl g $func () $call f (2)\n$decl t $template T $func ($decl x T) $call t (x)\n"}}}Content-Length: 179
+
+{"jsonrpc": "2.0", "id": 12, "method": "textDocument/prepareRename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 1, "character": 23}}}Content-Length: 179
+
+{"jsonrpc": "2.0", "id": 13, "method": "textDocument/prepareRename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 0, "character": 32}}}Content-Length: 188
+
+{"jsonrpc": "2.0", "id": 14, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 1, "character": 23}, "newName": "k"}}Content-Length: 188
+
+{"jsonrpc": "2.0", "id": 15, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 1, "character": 23}, "newName": "g"}}Content-Length: 190
+
+{"jsonrpc": "2.0", "id": 16, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 0, "character": 21}, "newName": "add"}}Content-Length: 187
+
+{"jsonrpc": "2.0", "id": 17, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 2, "character": 6}, "newName": "u"}}Content-Length: 189
+
+{"jsonrpc": "2.0", "id": 18, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 1, "character": 23}, "newName": "1x"}}Content-Length: 49
 
 {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 36
 

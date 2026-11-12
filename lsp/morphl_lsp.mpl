@@ -27,6 +27,8 @@ $decl Co $import "std/core"
 $decl F  $import "std/fmt"
 $decl I  $import "std/io"
 $decl J  $import "std/json"
+$decl Lx $import "lexer"
+$decl Pr $import "prelude"
 $decl M  $import "std/map"
 $decl S  $import "std/str"
 
@@ -130,6 +132,8 @@ $decl docs   $call docs_t.new (S.less)
 $decl st {
   $decl down  $mut $alloc $union (false, true)
   $decl roots $mut $alloc Pa.pstrs.node
+  // The workspace's root folder, which rename searches for the files a name is used in.
+  $decl base  $mut $alloc ""
 }
 
 // Where a check's text and answer go, one pair per server: in `$XDG_RUNTIME_DIR`, which
@@ -645,8 +649,8 @@ $decl refs_mode $func () {
   $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
   $decl l    $call Co.or_else ($call str_to_int ($call arg_at (4)), 1)
   $decl c    $call Co.or_else ($call str_to_int ($call arg_at (5)), 1)
-  $decl us   $call to_pstrs ($call C.infer_uses ($call C.cached ($call C.parse (src, path,
-                 $call roots_from (6, Pa.pstrs.nil)), $call cache_dir ())), Pa.pstrs.nil)
+  $decl us   $call to_pstrs (($call C.infer_uses ($call C.cached ($call C.parse (src, path,
+                 $call roots_from (6, Pa.pstrs.nil)), $call cache_dir ()))).uses, Pa.pstrs.nil)
   $decl site $call site_of ($call entry_at (us, l, c))
   $decl a    $call J.array_of ()
   $decl w0   $call a.push ($call J.str (site))
@@ -696,6 +700,78 @@ $decl symbols_mode $func () {
                 ($call syms_json ($call Pa.nodes.val (p.exprs), a)) ()
   $decl wr  $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
   $decl ret ()
+}.ret
+
+// `--uses <buffer> <path> <out> <name> <file> <line> <col> <roots…>`: rename's question of one
+// file. Every place the buffer writes the name `<name>` — a name token, or one after a `.` —
+// is classed by what `C.infer_uses` says is there: a use of the definition at `<file>`,
+// `<line>`, `<col>` (`uses`), a field of a value, whose type does not say where the field was
+// written (`fields`), nothing at all (`unknown`: a `$template`'s body, typed only where it is
+// used, §10.7), or another definition's, which is left out. Each as `<line>\t<col>`, with the
+// checker's error count and whether the definition is one of this file's top-level names:
+// `{errors, top, uses, fields, unknown}`.
+$decl entry_exact $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us (
+  $case {$prop tag "cons"}
+    $if ($call Co.and ($call eq ($call int_at (us.head, 0), l),
+                       $call eq ($call int_at (us.head, 1), c)))
+        us.head ($call entry_exact (us.tail, l, c)),
+  $case us ""
+)
+$decl lc_str $func ($decl l 0, $decl c 0)
+  $call spliced ($call $primitives.int_to_str (l), "\t", $call $primitives.int_to_str (c))
+$decl occ_walk $func ($decl ts Lx.toks.node, $decl nm "", $decl us Pa.pstrs.node, $decl site "",
+                      $decl ua abuild, $decl fa abuild, $decl ka abuild) $match ts (
+  $case {$prop tag "cons"} {
+    $decl t    ts.head
+    $decl pj   $call eq_str (t.kind, "proj_name")
+    $decl isn  $call Co.and ($call eq_str (t.text, nm), $call Co.or (pj, $call eq_str (t.kind, "name")))
+    $decl c    $if pj ($call add (t.col, 1)) t.col
+    $decl e    $if isn ($call entry_exact (us, t.line, c)) ""
+    $decl p    $call J.str ($call lc_str (t.line, c))
+    $decl w    $if isn
+                   ($if ($call eq_str (e, "")) ($call ka.push (p))
+                   ($if ($call eq_str ($call site_of (e), site)) ($call ua.push (p))
+                   ($if ($call eq_str ($call site_of (e), "")) ($call fa.push (p)) ()))) ()
+    $decl ret2 $call occ_walk ($call Lx.toks.val (ts.tail), nm, us, site, ua, fa, ka)
+  }.ret2,
+  $case ts ()
+)
+// Whether a top-level `$decl` or `$prop` binds its name at line `l`, column `c`.
+$decl top_at $func ($decl xs Pa.nodes.node, $decl l 0, $decl c 0) $match xs (
+  $case {$prop tag "cons"} {
+    $decl it   xs.head
+    $decl hit  $if ($call Co.or ($call Pa.is_kw (it, "decl"), $call Pa.is_kw (it, "prop"))) {
+                   $decl nn   $call Pa.operand (it, 0)
+                   $decl ret3 $call Co.and ($call eq (nn.line, l), $call eq (nn.col, c))
+                 }.ret3 false
+    $decl ret2 $if hit true ($call top_at ($call Pa.nodes.val (xs.tail), l, c))
+  }.ret2,
+  $case xs false
+)
+$decl uses_mode $func () {
+  $decl path $call arg_at (2)
+  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl nm   $call arg_at (4)
+  $decl site $call spliced ($call arg_at (5), "\t", $call spliced ($call arg_at (6), "\t",
+                 $call arg_at (7)))
+  $decl p    $call C.parse (src, path, $call roots_from (8, Pa.pstrs.nil))
+  $decl r    $call C.infer_uses ($call C.cached (p, $call cache_dir ()))
+  $decl us   $call to_pstrs (r.uses, Pa.pstrs.nil)
+  $decl ua   $call J.array_of ()
+  $decl fa   $call J.array_of ()
+  $decl ka   $call J.array_of ()
+  $decl w    $call occ_walk ($call Lx.tokenize (src), nm, us, site, ua, fa, ka)
+  $decl top  $call Co.and ($call eq_str ($call arg_at (5), path),
+                 $call top_at (p.ast, $call Co.or_else ($call str_to_int ($call arg_at (6)), 0),
+                     $call Co.or_else ($call str_to_int ($call arg_at (7)), 0)))
+  $decl o    $call J.object ()
+  $decl o1   $call o.put ("errors", $call J.num ($call Pa.diags.length (r.diagnostics, 0)))
+  $decl o2   $call o.put ("top", $call J.boolean (top))
+  $decl o3   $call o.put ("uses", $call ua.build ())
+  $decl o4   $call o.put ("fields", $call fa.build ())
+  $decl o5   $call o.put ("unknown", $call ka.build ())
+  $decl wr   $call write_file ($call arg_at (3), $call J.text ($call o.build ()))
+  $decl ret  ()
 }.ret
 
 // The range of `n` bytes from line `l`, byte column `c` (both from 1) of `text`.
@@ -922,6 +998,359 @@ $decl definition $func ($decl id J.null, $decl ps J.null) {
   }.ret2)
 }.ret
 
+// ------------------------------------------------------------------ rename
+//
+// LSP's rename: every use of the definition the name at the position has, in every file of
+// the workspace that can name it, rewritten — or a refusal, saying why, when that cannot be
+// done safely. The definition's file and the document are asked, and, for a file's top-level
+// name, each `.mpl` file under the workspace's root that holds the name and imports a module
+// named as the definition's file is (`std/vec.mpl` from `"std/vec"`, `"vec"` or
+// `"compiler"`'s kind). Each through an `--uses` child, on the editor's text where the file is
+// open and the disk's where it is not. It refuses:
+//
+// - a new name that is not one (§2.1);
+// - a name with no definition: the root block's, or a field of a value;
+// - a file where the name is written somewhere the checker does not resolve (a `$template`'s
+//   body is typed only where it is used, §10.7), or, for a definition that is not a file's
+//   top-level name, a field of a value — either might be this definition, and a rename that
+//   missed one would break the program quietly;
+// - a rename that changes what any name in the definition's file means: the file renamed is
+//   checked again, and must bind exactly the renamed places to the definition, write the new
+//   name nowhere the checker does not resolve, and have no more errors than before. That is
+//   what catches the new name shadowing a binding or being shadowed by one, and §4.1's one
+//   binding per block.
+//
+// A projection `x.f` whose `x` is a module reached other than through its `$import`'s name
+// is a field of a value to the checker, and is not followed for a top-level name.
+
+$decl keys $specialize Pr.list 0
+$decl obuild $call J.object ()
+$decl key_mul 1000000
+
+$decl valid_name $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($if ($call eq (i, 0)) ($call Lx.is_ident_start ($call byte (s, i)))
+                ($call Lx.is_ident_cont ($call byte (s, i))))
+           ($call valid_name (s, $call add (i, 1))) false)
+      ($call Co.and ($call lt (0, $call len (s)),
+          $call Co.not ($call Co.or ($call eq_str (s, "true"), $call eq_str (s, "false")))))
+
+// The name around byte `b` of `text`: where it starts and ends, `s` = `e` for none.
+$decl word_back $func ($decl t "", $decl ls 0, $decl i 0)
+  $if ($call Co.and ($call lt (ls, i), $call Lx.is_ident_cont ($call byte (t, $call sub (i, 1)))))
+      ($call word_back (t, ls, $call sub (i, 1))) i
+$decl word_fwd $func ($decl t "", $decl i 0)
+  $if ($call Co.and ($call lt (i, $call len (t)), $call Lx.is_ident_cont ($call byte (t, i))))
+      ($call word_fwd (t, $call add (i, 1))) i
+$decl word_at $func ($decl text "", $decl l 0, $decl ch 0) {
+  $decl ls  $call line_start (text, $call add (l, 1), 0)
+  $decl b   $call add (ls, $call sub ($call byte_col (text, l, ch), 1))
+  $decl s0  $call word_back (text, ls, b)
+  $decl ret { $decl ls0 ls  $decl s s0  $decl e $call word_fwd (text, s0) }
+}.ret
+
+// The name under a request's position and its definition's site, `<file>\t<line>\t<col>`
+// ("" for none), from an `--refs` child.
+$decl rename_target $func ($decl ps J.null) {
+  $decl u    $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl pos  $call J.get (ps, "position")
+  $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
+  $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
+  $decl tx   $call docs.get_or (u, "")
+  $decl ok   $call Co.and ($call docs.has (u), $call Co.not ($call lt (l, 0)))
+  $decl w    $call word_at (tx, $if ok l 0, ch)
+  $decl nm   $call slice (tx, w.s, w.e)
+  $decl got  $if ($call Co.and (ok, $call lt (w.s, w.e)))
+                 ($call child_json ("--refs", u, tx,
+                     $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
+                         $call Pa.pstrs.cons ($call $primitives.int_to_str (
+                             $call add ($call sub (w.s, w.ls0), 1)), Pa.pstrs.nil))))
+                 J.null
+  $decl its  $call J.items (got)
+  $decl st0  $match its ($case {$prop tag "cons"} $call J.str_or (its.head, ""), $case its "")
+  $decl ret  { $decl uri u  $decl text tx  $decl name nm  $decl site st0
+               $decl range $call span_range (tx, $call add (l, 1),
+                   $call add ($call sub (w.s, w.ls0), 1), $call sub (w.e, w.s)) }
+}.ret
+
+// The open document whose file is `path`, or "".
+$decl doc_for $func ($decl path "", $decl i 0)
+  $if ($call lt (i, $call docs.length ()))
+      ($if ($call eq_str ($call uri_path ($call docs.key_at (i)), path)) ($call docs.key_at (i))
+           ($call doc_for (path, $call add (i, 1))))
+      ""
+
+// The lines of `s`, the empty ones left out.
+$decl lines_go $func ($decl s "", $decl i 0, $decl start 0, $decl acc Pa.pstrs.node)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), c_nl))
+           ($call lines_go (s, $call add (i, 1), $call add (i, 1),
+               $if ($call eq (i, start)) acc
+                   ($call Pa.pstrs.cons ($call slice (s, start, i), acc))))
+           ($call lines_go (s, $call add (i, 1), start, acc)))
+      ($call Pa.pstrs.reverse ($if ($call eq (i, start)) acc
+          ($call Pa.pstrs.cons ($call slice (s, start, i), acc)), Pa.pstrs.nil))
+
+// The `.mpl` files under the workspace's root, hidden directories left out: `find`, run
+// through `sh` to write its answer to a file, since §8's `run` answers only the status.
+$decl tmp_lst $call tmp_name (".lst")
+$decl ws_files $func ()
+  $if ($call eq_str ($call Co.sval (st.base), "")) Pa.pstrs.nil {
+    $decl u0   $call unlink (tmp_lst)
+    $decl av   $call array (6, "")
+    $decl w    $call put_all (av, 0, $call Pa.pstrs.cons ("sh", $call Pa.pstrs.cons ("-c",
+                   $call Pa.pstrs.cons ("find \"$1\" -name '*.mpl' -not -path '*/.*' > \"$2\" 2>/dev/null",
+                   $call Pa.pstrs.cons ("sh", $call Pa.pstrs.cons ($call Co.sval (st.base),
+                   $call Pa.pstrs.cons (tmp_lst, Pa.pstrs.nil)))))))
+    $decl rc   $call run (av)
+    $decl ret2 $call lines_go ($call Co.or_else ($call I.read (tmp_lst), ""), 0, 0, Pa.pstrs.nil)
+  }.ret2
+
+// What `import` names the file `path` by, as it ends a string: its base name less `.mpl`
+// and the closing quote, `vec"` for `std/vec.mpl`.
+$decl base_from $func ($decl p "", $decl i 0)
+  $if ($call lt (0, i))
+      ($if ($call eq ($call byte (p, $call sub (i, 1)), 47)) i
+           ($call base_from (p, $call sub (i, 1))))
+      0
+$decl import_key $func ($decl path "") {
+  $decl e   $if ($call S.ends_with (path, ".mpl")) ($call sub ($call len (path), 4)) ($call len (path))
+  $decl ret $call spliced ($call slice (path, $call base_from (path, e), e), "\"", "")
+}.ret
+
+// A file's answer, as rename uses it.
+$decl key_of $func ($decl v J.null)
+  $call add ($call mul ($call int_at ($call J.str_or (v, ""), 0), key_mul),
+             $call int_at ($call J.str_or (v, ""), 1))
+$decl ins_key $func ($decl k 0, $decl xs keys.node, $decl acc keys.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lt (xs.head, k))
+        ($call ins_key (k, $call keys.val (xs.tail), $call keys.cons (xs.head, acc)))
+        ($call keys.reverse (acc, $if ($call eq (xs.head, k)) xs ($call keys.cons (k, xs)))),
+  $case xs ($call keys.reverse (acc, $call keys.cons (k, keys.nil)))
+)
+// A file's places, sorted by position and each once.
+$decl keys_of $func ($decl vs J.values.node, $decl acc keys.node) $match vs (
+  $case {$prop tag "cons"}
+    $call keys_of (vs.tail, $call ins_key ($call key_of (vs.head), acc, keys.nil)),
+  $case vs acc
+)
+$decl same_keys $func ($decl a keys.node, $decl b keys.node) $match a (
+  $case {$prop tag "cons"} $match b (
+    $case {$prop tag "cons"}
+      $if ($call eq (a.head, b.head))
+          ($call same_keys ($call keys.val (a.tail), $call keys.val (b.tail)))
+          false,
+    $case b false),
+  $case a $match b ($case {$prop tag "cons"} false, $case b true)
+)
+
+$decl file_ans $func ($decl path "", $decl text "", $decl nm "", $decl site "")
+  $call child_json ("--uses", path, text,
+      $call Pa.pstrs.cons (nm, $call Pa.pstrs.cons ($call field_at (site, 0, 0),
+          $call Pa.pstrs.cons ($call field_at (site, 1, 0),
+          $call Pa.pstrs.cons ($call field_at (site, 2, 0), Pa.pstrs.nil)))))
+
+// `<path>:<line>:<col>` of the first of a file's places.
+$decl first_at $func ($decl path "", $decl vs J.values.node) $match vs (
+  $case {$prop tag "cons"} {
+    $decl r    $call J.str_or (vs.head, "")
+    $decl ret2 $call spliced (path, ":", $call spliced ($call field_at (r, 0, 0), ":",
+                   $call field_at (r, 1, 0)))
+  }.ret2,
+  $case vs path
+)
+$decl why $func ($decl a "", $decl b "", $decl c "", $decl d "") {
+  $decl t   $call S.text ()
+  $decl w1  $call t.write (a)
+  $decl w2  $call t.write (b)
+  $decl w3  $call t.write (c)
+  $decl w4  $call t.write (d)
+  $decl ret $call S.copy_out ($call t.view ())
+}.ret
+
+// Why a file's answer refuses the rename of `nm`, or "": `top` is whether the definition is
+// a file's top-level name.
+$decl refusal $func ($decl path "", $decl v J.null, $decl nm "", $decl top Co.bool)
+  $if ($call J.is_null (v)) ($call why ("cannot rename '", nm, "': the checker failed on ", path)) {
+    $decl xs   $call J.items ($call J.get (v, "unknown"))
+    $decl ys   $call J.items ($call J.get (v, "fields"))
+    $decl ret2 $match xs (
+      $case {$prop tag "cons"}
+        $call why ("cannot rename '", nm, "': at ", $call why ($call first_at (path, xs),
+            " the checker does not resolve it (a $template's body is typed only where it is ",
+            "used, SPEC §10.7), so it may be this definition", "")),
+      $case xs $if top ""
+        ($match ys (
+          $case {$prop tag "cons"}
+            $call why ("cannot rename '", nm, "': at ", $call why ($call first_at (path, ys),
+                " it is a field of a value, and a value's type does not say where its fields ",
+                "were written", "")),
+          $case ys "")))
+  }.ret2
+
+// The edits of one file into `ch`, as `{range, newText}`, under its URI.
+$decl edits_go $func ($decl vs J.values.node, $decl text "", $decl old "", $decl nw "",
+                      $decl a abuild) $match vs (
+  $case {$prop tag "cons"} {
+    $decl r    $call J.str_or (vs.head, "")
+    $decl o    $call J.object ()
+    $decl o1   $call o.put ("range", $call span_range (text, $call int_at (r, 0), $call int_at (r, 1),
+                   $call len (old)))
+    $decl o2   $call o.put ("newText", $call J.str (nw))
+    $decl w    $call a.push ($call o.build ())
+    $decl ret2 $call edits_go (vs.tail, text, old, nw, a)
+  }.ret2,
+  $case vs ()
+)
+
+// `text` with `old` at each of the places `ks` replaced by `nw`, and where the places and the
+// definition's are then: `{txt, places, def}`.
+$decl renamed_go $func ($decl text "", $decl ks keys.node, $decl old "", $decl nw "",
+                        $decl line 0, $decl lstart 0, $decl prev 0, $decl nth 0, $decl dk 0,
+                        $decl t S.proto_text, $decl acc keys.node, $decl dacc 0) $match ks (
+  $case {$prop tag "cons"} {
+    $decl l    $call div (ks.head, key_mul)
+    $decl c    $call mod (ks.head, key_mul)
+    $decl ls   $if ($call eq (l, line)) lstart
+                   ($call line_start (text, $call add ($call sub (l, line), 1), lstart))
+    $decl k    $if ($call eq (l, line)) nth 0
+    $decl off  $call add (ls, $call sub (c, 1))
+    $decl d    $call sub ($call len (nw), $call len (old))
+    $decl nk   $call add (ks.head, $call mul (k, d))
+    $decl w1   $call t.write ($call slice (text, prev, off))
+    $decl w2   $call t.write (nw)
+    $decl ret2 $call renamed_go (text, $call keys.val (ks.tail), old, nw, l, ls,
+                   $call add (off, $call len (old)), $call add (k, 1), dk, t,
+                   $call keys.cons (nk, acc), $if ($call eq (ks.head, dk)) nk dacc)
+  }.ret2,
+  $case ks {
+    $decl w      $call t.write ($call slice (text, prev, $call len (text)))
+    $decl txt    $call S.copy_out ($call t.view ())
+    $decl places $call keys.reverse (acc, keys.nil)
+    $decl def    dacc
+  }
+)
+
+// Why renaming the definition at `site` in its own file, `path`, from `old` to `nw` changes
+// what a name there means, or "". `v` is the file's answer before.
+$decl clash $func ($decl path "", $decl text "", $decl v J.null, $decl site "", $decl old "",
+                   $decl nw "") {
+  $decl dk   $call add ($call mul ($call int_at (site, 1), key_mul), $call int_at (site, 2))
+  $decl r    $call renamed_go (text, $call keys_of ($call J.items ($call J.get (v, "uses")), keys.nil),
+                 old, nw, 1, 0, 0, 0, dk, $call S.text (), keys.nil, dk)
+  $decl ns   $call why (path, "\t", $call $primitives.int_to_str ($call div (r.def, key_mul)),
+                 $call why ("\t", $call $primitives.int_to_str ($call mod (r.def, key_mul)), "", ""))
+  $decl v2   $call file_ans (path, r.txt, nw, ns)
+  $decl xs   $call J.items ($call J.get (v2, "unknown"))
+  $decl ok   $call Co.and ($call Co.not ($call J.is_null (v2)),
+                 $call same_keys ($call keys_of ($call J.items ($call J.get (v2, "uses")), keys.nil),
+                                  r.places))
+  $decl ret  $if ($call Co.not (ok))
+                 ($call why ("cannot rename '", old, "' to '", $call why (nw, "': in ", path,
+                     ", that changes which definition some name means")))
+             ($match xs (
+               $case {$prop tag "cons"}
+                 $call why ("cannot rename '", old, "' to '", $call why (nw, "': ",
+                     $call first_at (path, xs), " writes it where the checker does not resolve it")),
+               $case xs
+                 $if ($call lt ($call J.int_or ($call J.get (v, "errors"), 0),
+                               $call J.int_or ($call J.get (v2, "errors"), 0)))
+                     ($call why ("cannot rename '", old, "' to '", $call why (nw, "': ", path,
+                         " has more errors after it")))
+                     ""))
+}.ret
+
+// Each file in `ps`, asked and its edits put in `ch` — until one refuses, whose reason is
+// the answer ("" when none did). `done` holds the files already asked.
+$decl rename_files $func ($decl ps Pa.pstrs.node, $decl old "", $decl nw "", $decl site "",
+                          $decl top Co.bool, $decl ch obuild, $decl done Pa.pstrs.node)
+  $match ps (
+  $case {$prop tag "cons"}
+    $if ($call Pa.mem_pstr (done, ps.head))
+        ($call rename_files (ps.tail, old, nw, site, top, ch, done)) {
+      $decl uri  $call doc_for (ps.head, 0)
+      $decl text $if ($call eq_str (uri, "")) ($call Co.or_else ($call I.read (ps.head), ""))
+                     ($call docs.get_or (uri, ""))
+      $decl v    $call file_ans (ps.head, text, old, site)
+      $decl no   $call refusal (ps.head, v, old, top)
+      $decl ret2 $if ($call eq_str (no, "")) {
+          $decl a    $call J.array_of ()
+          $decl us   $call J.items ($call J.get (v, "uses"))
+          $decl w    $call edits_go (us, text, old, nw, a)
+          $decl wc   $match us (
+            $case {$prop tag "cons"}
+              $call ch.put ($if ($call eq_str (uri, "")) ($call uri_of (ps.head)) uri,
+                            $call a.build ()),
+            $case us ())
+          $decl ret3 $call rename_files (ps.tail, old, nw, site, top, ch,
+                         $call Pa.pstrs.cons (ps.head, done))
+        }.ret3 no
+    }.ret2,
+  $case ps ""
+)
+
+// The workspace's files that may name a top-level `old` of `path`.
+$decl may_name $func ($decl fs Pa.pstrs.node, $decl old "", $decl key "", $decl acc Pa.pstrs.node)
+  $match fs (
+  $case {$prop tag "cons"} {
+    $decl uri  $call doc_for (fs.head, 0)
+    $decl text $if ($call eq_str (uri, "")) ($call Co.or_else ($call I.read (fs.head), ""))
+                   ($call docs.get_or (uri, ""))
+    $decl hit  $call Co.and ($call S.contains (text, old), $call S.contains (text, key))
+    $decl ret2 $call may_name (fs.tail, old, key, $if hit ($call Pa.pstrs.cons (fs.head, acc)) acc)
+  }.ret2,
+  $case fs ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
+)
+
+$decl prepare_rename $func ($decl id J.null, $decl ps J.null) {
+  $decl r   $call rename_target (ps)
+  $decl ret $if ($call eq_str (r.site, ""))
+      ($call respond_err (id, -32803, $if ($call eq_str (r.name, "")) "there is no name here"
+          ($call why ("cannot rename '", r.name, "': it is bound by the root block, or is a ",
+              "field of a value"))))
+      {
+        $decl o    $call J.object ()
+        $decl o1   $call o.put ("range", r.range)
+        $decl o2   $call o.put ("placeholder", $call J.str (r.name))
+        $decl ret2 $call respond (id, $call o.build ())
+      }.ret2
+}.ret
+
+$decl rename $func ($decl id J.null, $decl ps J.null) {
+  $decl nw   $call J.str_or ($call J.get (ps, "newName"), "")
+  $decl r    $call rename_target (ps)
+  $decl ret  $if ($call Co.not ($call valid_name (nw, 0)))
+      ($call respond_err (id, -32602, $call why ("'", nw, "' is not a name", "")))
+    ($if ($call eq_str (r.site, ""))
+      ($call respond_err (id, -32803, $if ($call eq_str (r.name, "")) "there is no name here"
+          ($call why ("cannot rename '", r.name, "': it is bound by the root block, or is a ",
+              "field of a value"))))
+    {
+      $decl path $call field_at (r.site, 0, 0)
+      $decl furi $call doc_for (path, 0)
+      $decl ftxt $if ($call eq_str (furi, "")) ($call Co.or_else ($call I.read (path), ""))
+                     ($call docs.get_or (furi, ""))
+      $decl v    $call file_ans (path, ftxt, r.name, r.site)
+      $decl top  $call J.bool_or ($call J.get (v, "top"), false)
+      $decl no0  $call refusal (path, v, r.name, top)
+      $decl same $call eq_str (nw, r.name)
+      $decl no1  $if ($call Co.or ($call Co.not ($call eq_str (no0, "")), same)) no0
+                     ($call clash (path, ftxt, v, r.site, r.name, nw))
+      $decl ch   $call J.object ()
+      $decl more $if top ($call may_name ($call ws_files (), r.name, $call import_key (path),
+                     Pa.pstrs.nil)) Pa.pstrs.nil
+      $decl no   $if ($call Co.or ($call Co.not ($call eq_str (no1, "")), same)) no1
+                     ($call rename_files ($call Pa.pstrs.cons (path,
+                         $call Pa.pstrs.cons ($call uri_path (r.uri), more)),
+                         r.name, nw, r.site, top, ch, Pa.pstrs.nil))
+      $decl o    $call J.object ()
+      $decl o1   $call o.put ("changes", $call ch.build ())
+      $decl ret2 $if ($call eq_str (no, "")) ($call respond (id, $call o.build ()))
+                     ($call respond_err (id, -32803, no))
+    }.ret2)
+}.ret
+
 // --------------------------------------------------------------- the methods
 
 $decl capabilities $func () {
@@ -941,6 +1370,9 @@ $decl capabilities $func () {
   $decl c4   $call caps.put ("completionProvider", $call cp.build ())
   $decl c5   $call caps.put ("referencesProvider", $call J.boolean (true))
   $decl c6   $call caps.put ("documentSymbolProvider", $call J.boolean (true))
+  $decl rp   $call J.object ()
+  $decl rp1  $call rp.put ("prepareProvider", $call J.boolean (true))
+  $decl c7   $call caps.put ("renameProvider", $call rp.build ())
   $decl info $call J.object ()
   $decl i1   $call info.put ("name", $call J.str ("morphl-lsp"))
   $decl i2   $call info.put ("version", $call J.str ("0.1"))
@@ -975,6 +1407,7 @@ $decl initialize $func ($decl id J.null, $decl ps J.null) {
   $decl opts $call J.items ($call J.get ($call J.get (ps, "initializationOptions"), "roots"))
   $decl rs   $call rel_roots (base, opts, $call add_root ("", base, Pa.pstrs.nil))
   $decl w    $set st.roots rs
+  $decl wb   $set st.base base
   $decl ret  $call respond (id, $call capabilities ())
 }.ret
 
@@ -1010,6 +1443,7 @@ $decl leave $func () {
   $decl u1  $call unlink (tmp_buf)
   $decl u2  $call unlink (tmp_out)
   $decl u3  $call unlink (tmp_idx)
+  $decl u4  $call unlink (tmp_lst)
   $decl f   $call I.stdout.flush ()
   $decl ret $call c_exit ($if ($call Co.bval (st.down)) 0 1)
 }.ret
@@ -1038,8 +1472,10 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/completion")) ($call completion (id, ps))
     ($if ($call eq_str (m, "textDocument/references")) ($call references (id, ps))
     ($if ($call eq_str (m, "textDocument/documentSymbol")) ($call symbols (id, ps))
+    ($if ($call eq_str (m, "textDocument/prepareRename")) ($call prepare_rename (id, ps))
+    ($if ($call eq_str (m, "textDocument/rename")) ($call rename (id, ps))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call respond_err (id, -32601, $call unknown (m))) ()))))))))))))
+    ($if req ($call respond_err (id, -32601, $call unknown (m))) ()))))))))))))))
 }.ret
 
 $decl handle_text $func ($decl body "") {
@@ -1063,5 +1499,6 @@ $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--complete")) ($call complete_mode ())
   ($if ($call eq_str ($call arg_at (0), "--refs")) ($call refs_mode ())
   ($if ($call eq_str ($call arg_at (0), "--symbols")) ($call symbols_mode ())
-       ($call serve ($call read_message ())))))))
+  ($if ($call eq_str ($call arg_at (0), "--uses")) ($call uses_mode ())
+       ($call serve ($call read_message ()))))))))
   ""

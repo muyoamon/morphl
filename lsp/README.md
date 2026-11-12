@@ -7,7 +7,8 @@ errors are published against it. It answers **hover** — a name's type — and
 the module binds `f`. It **completes** a name: what is in scope at the cursor, or after a
 `.` what the target has, starting with the word typed so far. It finds a name's
 **references** in the document, and lists the document's **symbols** — its top-level names,
-a block's members under it.
+a block's members under it. It **renames** a name everywhere it is used, across files, or
+says why it will not.
 
 ## Building
 
@@ -131,3 +132,27 @@ them. **Symbols** (`--symbols`) only parse: a `$decl` or `$prop` at the top leve
 kind from what it is bound to — a function, a module, a template, a block, a prop, a value —
 and a block's members as its children. Both ranges are the name's, since the AST keeps where
 a form starts and not where it ends.
+
+**Rename** asks an `--uses <buffer> <path> <out> <name> <file> <line> <col> [roots…]` child of
+each file: every place the file writes the name, classed by what `C.infer_uses` says is
+there — a use of the definition at `<file>:<line>:<col>`, a field of a value, another
+definition's, or nothing at all. The files asked are the definition's, the document, and, for
+a file's top-level name, each `.mpl` under the workspace's root (`find`, hidden directories
+left out) that holds the name and an import ending in the definition's base name — the open
+document's text where there is one, the disk's elsewhere. It answers a `WorkspaceEdit`, or an
+error saying why not:
+
+- the name is the root block's, or a field of a value, so it has no definition to follow;
+- a file writes the name where the checker resolves nothing — a `$template`'s body is typed
+  only where it is used (SPEC §10.7) — or, for a definition that is not a top-level name, as a
+  field of a value: either might be this definition, and missing one would break the program
+  without a word;
+- the definition's file, renamed and checked again, binds anything but exactly the renamed
+  places to it, writes the new name somewhere unresolved, or has more errors — which is what
+  catches the new name capturing a use of another binding or being captured, and §4.1's one
+  binding per block.
+
+What it does not follow: a module reached through a value other than its `$import`'s name
+(`$decl ir IR`, then `ir.f`), which the checker sees as a field of a value; and an importer
+that is not under the workspace's root. A rename of `std/seq`'s `array_seq` from its use in
+`seq_test.mpl` takes 4.7s, most of it the two files' checks.

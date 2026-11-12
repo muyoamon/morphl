@@ -17,6 +17,16 @@ uri = "file:///nonexistent/ws/a%20b.mpl"
 # error on its last line.
 big = "// filler\n" * 7000 + "$decl z $call add (1, \"q\")\n"
 
+ruri = "file:///nonexistent/ws/r.mpl"
+rtext = ("$decl f $func ($decl n 0) $call add (n, 1)\n"
+         "$decl g $func () $call f (2)\n"
+         "$decl t $template T $func ($decl x T) $call t (x)\n")
+
+
+def at(line, word):
+    return {"line": line, "character": rtext.split("\n")[line].index(word)}
+
+
 msgs = [
     {"id": 1, "method": "initialize",
      "params": {"rootUri": "file:///nonexistent/ws", "capabilities": {},
@@ -73,6 +83,27 @@ msgs = [
     {"method": "textDocument/didOpen",
      "params": {"textDocument": {"uri": "file:///nonexistent/bad%C3x%ED%A0%80%41/y.mpl",
                                  "version": 1, "text": "$decl m $import \"nope\"\n"}}},
+    # Rename, in a document of its own: the workspace has no file on disk, so only the
+    # document is asked. `f` and its use; a name the root block binds; `f` to a name the file
+    # binds already (more errors after it), `n` to `add`, which the call would then read
+    # (another definition's name); a template whose body names it (not resolved where it is
+    # written); and a new name that is not one.
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": ruri, "version": 1, "text": rtext}}},
+    {"id": 12, "method": "textDocument/prepareRename",
+     "params": {"textDocument": {"uri": ruri}, "position": at(1, "f (2)")}},
+    {"id": 13, "method": "textDocument/prepareRename",
+     "params": {"textDocument": {"uri": ruri}, "position": at(0, "add")}},
+    {"id": 14, "method": "textDocument/rename",
+     "params": {"textDocument": {"uri": ruri}, "position": at(1, "f (2)"), "newName": "k"}},
+    {"id": 15, "method": "textDocument/rename",
+     "params": {"textDocument": {"uri": ruri}, "position": at(1, "f (2)"), "newName": "g"}},
+    {"id": 16, "method": "textDocument/rename",
+     "params": {"textDocument": {"uri": ruri}, "position": at(0, "n 0"), "newName": "add"}},
+    {"id": 17, "method": "textDocument/rename",
+     "params": {"textDocument": {"uri": ruri}, "position": at(2, "t $"), "newName": "u"}},
+    {"id": 18, "method": "textDocument/rename",
+     "params": {"textDocument": {"uri": ruri}, "position": at(1, "f (2)"), "newName": "1x"}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]

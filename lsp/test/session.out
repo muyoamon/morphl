@@ -1,6 +1,6 @@
-Content-Length: 314
+Content-Length: 356
 
-{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{}},"hoverProvider":true,"definitionProvider":true,"completionProvider":{"triggerCharacters":["."]},"referencesProvider":true,"documentSymbolProvider":true},"serverInfo":{"name":"morphl-lsp","version":"0.1"}}}Content-Length: 663
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{}},"hoverProvider":true,"definitionProvider":true,"completionProvider":{"triggerCharacters":["."]},"referencesProvider":true,"documentSymbolProvider":true,"renameProvider":{"prepareProvider":true}},"serverInfo":{"name":"morphl-lsp","version":"0.1"}}}Content-Length: 663
 
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/a%20b.mpl","diagnostics":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":13}},"severity":1,"source":"morphl","message":"no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments (§4.8)"},{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":25}},"severity":1,"source":"morphl","message":"unknown name 'zz'"},{"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"nope\" (/nonexistent/ws/nope.mpl)"}]}}Content-Length: 175
 
@@ -36,6 +36,22 @@ Content-Length: 314
 
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/caf%C3%A9%F0%9F%98%80/x.mpl","diagnostics":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"nope\" (/nonexistent/café😀/nope.mpl)"}]}}Content-Length: 345
 
-{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/bad%C3x%ED%A0%80%41/y.mpl","diagnostics":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"nope\" (/nonexistent/bad%C3x%ED%A0%80A/nope.mpl)"}]}}Content-Length: 38
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/bad%C3x%ED%A0%80%41/y.mpl","diagnostics":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"nope\" (/nonexistent/bad%C3x%ED%A0%80A/nope.mpl)"}]}}Content-Length: 125
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/r.mpl","diagnostics":[]}}Content-Length: 130
+
+{"jsonrpc":"2.0","id":12,"result":{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":24}},"placeholder":"f"}}Content-Length: 138
+
+{"jsonrpc":"2.0","id":13,"error":{"code":-32803,"message":"cannot rename 'add': it is bound by the root block, or is a field of a value"}}Content-Length: 263
+
+{"jsonrpc":"2.0","id":14,"result":{"changes":{"file:///nonexistent/ws/r.mpl":[{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":7}},"newText":"k"},{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":24}},"newText":"k"}]}}}Content-Length: 134
+
+{"jsonrpc":"2.0","id":15,"error":{"code":-32803,"message":"cannot rename 'f' to 'g': /nonexistent/ws/r.mpl has more errors after it"}}Content-Length: 161
+
+{"jsonrpc":"2.0","id":16,"error":{"code":-32803,"message":"cannot rename 'n' to 'add': in /nonexistent/ws/r.mpl, that changes which definition some name means"}}Content-Length: 237
+
+{"jsonrpc":"2.0","id":17,"error":{"code":-32803,"message":"cannot rename 't': at /nonexistent/ws/r.mpl:3:45 the checker does not resolve it (a $template's body is typed only where it is used, SPEC §10.7), so it may be this definition"}}Content-Length: 80
+
+{"jsonrpc":"2.0","id":18,"error":{"code":-32602,"message":"'1x' is not a name"}}Content-Length: 38
 
 {"jsonrpc":"2.0","id":3,"result":null}

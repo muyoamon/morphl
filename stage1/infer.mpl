@@ -6344,8 +6344,8 @@ $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $dec
 }.ret
 
 // Every name read or bound in the file `path`, as `infer_file_index` records them but with
-// no type rendered: what find-references asks, of every line, where rendering each type
-// cost more than the check.
+// no type rendered, and the diagnostics: what find-references and rename ask, of every line,
+// where rendering each type cost more than the check.
 $decl infer_file_uses $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl dir "") {
   $decl cx     $call ctx ()
@@ -6357,7 +6357,8 @@ $decl infer_file_uses $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl
   $decl here   $set cx.ientry path
   $decl bare   $set cx.ityped false
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
-  $decl ret    $call strs.reverse ($call strs.val (cx.uses), strs.nil)
+  $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
+                   $call strs.reverse ($call strs.val (cx.uses), strs.nil))
 }.ret
 
 // `infer_file` with the cursor standing as `sent` (lsp/README.md): the names that could take
