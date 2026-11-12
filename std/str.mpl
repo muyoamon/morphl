@@ -16,7 +16,6 @@ $decl L $import "std/list"
 $decl M $import "std/mem"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
-$decl array      $primitives.array
 
 $decl strs $specialize L.list ""
 $decl cl   strs.cell
@@ -26,14 +25,26 @@ $decl cl   strs.cell
 // §8's, which this module's own `concat_all` is built on.
 $decl cat_all $primitives.concat_all
 
-// The pieces go into an array of their count, which `cat_all` copies into one allocation.
-$decl fill_back $func ($decl a $call array (0, ""), $decl xs strs.node, $decl i 0) $match xs (
+// The pieces go into an array of their count, which `cat_all` copies into one allocation:
+// raw memory viewed as a `[Str]` (TEXT.md step 7), freed once the copy is made.
+$decl array_view $primitives.array_view
+$decl pieces $func ($decl n 0)
+  $call array_view ($call $primitives.raw_alloc ($call mul (n, $call $primitives.size_of (""))),
+                    n, "")
+$decl joined $func ($decl a $call array_view (0, 0, "")) {
+  $decl s   $call cat_all (a)
+  $decl f   $call $primitives.raw_free ($call $primitives.array_ptr (a))
+  $decl ret s
+}.ret
+$decl fill_back $func ($decl a $call array_view (0, 0, ""), $decl xs strs.node, $decl i 0)
+    $match xs (
   $case {$prop tag "cons"}
     $do ($set ($call at (a, i)) xs.head)
         ($call fill_back (a, $call cl.val (xs.tail), $call sub (i, 1))),
   $case xs a
 )
-$decl fill_fwd $func ($decl a $call array (0, ""), $decl xs strs.node, $decl i 0) $match xs (
+$decl fill_fwd $func ($decl a $call array_view (0, 0, ""), $decl xs strs.node, $decl i 0)
+    $match xs (
   $case {$prop tag "cons"}
     $do ($set ($call at (a, i)) xs.head)
         ($call fill_fwd (a, $call cl.val (xs.tail), $call add (i, 1))),
@@ -45,7 +56,7 @@ $decl join_back $func ($decl cs strs.node) $match cs (
   $case {$prop tag "cons"}
     $if ($call cl.is_nil ($call cl.val (cs.tail))) cs.head {
       $decl n    $call cl.length (cs, 0)
-      $decl ret2 $call cat_all ($call fill_back ($call array (n, ""), cs, $call sub (n, 1)))
+      $decl ret2 $call joined ($call fill_back ($call pieces (n), cs, $call sub (n, 1)))
     }.ret2,
   $case cs ""
 )
@@ -54,7 +65,7 @@ $decl join_fwd $func ($decl xs strs.node) $match xs (
   $case {$prop tag "cons"}
     $if ($call cl.is_nil ($call cl.val (xs.tail))) xs.head {
       $decl n    $call cl.length (xs, 0)
-      $decl ret2 $call cat_all ($call fill_fwd ($call array (n, ""), xs, 0))
+      $decl ret2 $call joined ($call fill_fwd ($call pieces (n), xs, 0))
     }.ret2,
   $case xs ""
 )

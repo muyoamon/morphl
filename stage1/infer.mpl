@@ -5409,12 +5409,20 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
   $decl pl0  $call strs.val (cx.placed)
   $decl sr0  $call strs.val (cx.slotref)
   $decl qq   $set cx.quiet ($if rcv true q0)
+  // §4.10: a constructor's members name their receiver by its own name, a prop's as a
+  // `$decl`'s (`infer_decl_item`), so the block its body makes claims it while it is typed.
+  // Unclaimed, `new.n` in `$prop new $func () $new { … }` read the prop itself: ⊥, silently.
+  $decl rsv  $if ($call is_form (init, "func"))
+                 ($call recv_save ($call sval (cx.rname), $call sval (cx.rqual),
+                      $call ival (cx.rline), $call ival (cx.rcol))) proto_recv
+  $decl rst  $if ($call is_form (init, "func")) ($call recv_set (cx, $call recv_of (nm, init))) 0
   $decl ret0 $if ($call is_form (init, "func"))
       ($call infer_rec_func (cx, pe, nm, init, env.nil)) {
         $decl raw $call infer (cx, $if ($call is_form (init, "template"))
                                         ($call self_tmpl_env (cx, pe, nm, init)) pe, init)
         $decl ret2   $if ($call lt (-1, id)) ($call close_rec (cx, raw, id, it)) raw
       }.ret2
+  $decl rbk  $if ($call is_form (init, "func")) ($call recv_set (cx, rsv)) 0
   $decl back $set cx.quiet q0
   $decl bpl  $set cx.placed ($if rcv pl0 ($call strs.val (cx.placed)))
   $decl bsr  $set cx.slotref ($if rcv sr0 ($call strs.val (cx.slotref)))

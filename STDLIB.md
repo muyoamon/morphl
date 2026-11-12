@@ -583,8 +583,9 @@ storage (`$decl a $new 0`), and is an error if `a` is a value field". Checked: `
 a `$mut` receiver is refused by both stages ("`$set` needs storage on the left, found Int"),
 and a field holding a `$mut` cell is written through it, directly and through a trait object.
 So a list stays a value — `push` answers a new list — and a container that changes in place
-(`std/vec`'s growable buffer, a builder) holds its state in `$mut $alloc` cells, as
-`std/mem`'s arena does.
+holds its state in `$mut` cells: `std/mem`'s arena in `$alloc` ones, and `std/vec`'s vec and
+`std/map`'s map, which are constructors (TEXT.md step 7), in cells of their own built where
+they are, as `std/str`'s text is.
 
 ### Decisions
 
@@ -603,18 +604,24 @@ So a list stays a value — `push` answers a new list — and a container that c
 3. **`std/str`** with the builder, and **`std/vec`** over P3 — both done.
    `std/vec`: `$specialize V.vec <example>`, then `new (cap)`, `push`
    (doubling, so amortised O(1)), `get`, `set`, `pop` (an option), `clear`, `length`,
-   `capacity`, `is_empty`, `to_list`, and `items`, a `seq_of` view from the front. The array
-   and the count are `$mut $alloc` cells, so every copy of a vec is the same vec — the only
-   container here that changes in place. Two things the language decided: `at` answers a
+   `capacity`, `is_empty`, `to_list`, and `items`, a `seq_of` view from the front. Since
+   TEXT.md's step 7b `new (cap, from)` is a constructor: the vec is storage — frame by
+   default, released with its scope, or `$alloc` of the call, released by `$free` — whose
+   buffer is raw memory from `from`, an `M.any` (the root's unless it is given one), sized by
+   `$primitives.size_of` and read as a `[T]` by `array_view`; `as_array` hands that `[T]`
+   out, valid until the vec grows or is released. What reads a vec takes it as `proto_st`,
+   the cells' prefix (`std/str`'s device), since sibling props are typed against
+   placeholders. Two things the language decided: `at` answers a
    reference, which a function's result keeps (§5.4), so `get` reads through `val`, an
    identity at `T`; and a member may not capture (§4.10), so `items`'s view holds the vec as
    a field rather than closing over it. **`sorted_vec`** (`$specialize V.sorted_vec <example>`,
-   then `new (less, cap)`) wraps a vec and keeps `less`'s order by construction: `insert`
+   then `new (less, cap, from)`) holds a vec as a part of its own and keeps `less`'s order by construction: `insert`
    goes after equal elements, so they keep their arrival order; `remove` takes the first
    equal one out; there is no `set` and no `push`. Its `search` therefore needs no
    precondition — the same scrambled 0 .. 999 inserted, all 1000 are found — and it is an
    `indexed_of` too, so `std/seq`'s `search` works on it. `insert`/`remove` are O(n), and
-   `search`, `get`, `min` and `max` O(log n) or better. `std/vec_test.mpl` is 26 now. The measurement came (STRINGS.md): the
+   `search`, `get`, `min` and `max` O(log n) or better. `std/vec_test.mpl` is 31 now, the last five a counting allocator seeing a frame vec, a
+   heap vec and a sorted_vec's vec give their buffers back. The measurement came (STRINGS.md): the
    pairwise join is 106 MB of a self-emit, and the answer is §8's `concat_all`, not a byte
    buffer — nothing writes a byte to memory, and `str_from_ptr` is FFI, which stage 0 lacks.
 4. **P2, bounds**, then **`std/fmt`**, **`std/map`**, and `sort`. **`std/fmt` is done**

@@ -1533,5 +1533,11 @@ $decl ct03 $call check_str ("...but not a function reading what it constructs",
 $decl ct04 $call check_str ("a constructor may not be returned from a function that is not one",
   $call errs_of ($call concat (ct_pre, "$decl u $func () { $decl s $call mk (1)  $decl ret s }.ret")),
   "this function's result holds frame storage made in this call (&block), which ends when it returns; return a place the caller passed in, or $alloc storage (§5.3a)")
+// A constructor that is a `$prop` — `std/vec`'s `new` — names its receiver as a `$decl`'s
+// does; unclaimed, `mk.v` read the prop itself and the member came out ⊥, with no error.
+$decl ct05 $call check_str ("a $prop constructor's members name its receiver",
+  $call field_ty ("$decl t { $prop mk $func ($decl k 0) $new { $decl v k  $prop get $func () mk.v } }  $decl w $call ($call t.mk (3)).get ()", "w"), "Int")
+$decl ct06 $call check_str ("...in a template too",
+  $call field_ty ("$decl tm $template T { $prop mk $func () $new { $decl v $mut $new T  $prop get $func () mk.v } }  $decl ti $specialize tm 5  $decl w $call ($call ti.mk ()).get ()", "w"), "&mut Int")
 
 $decl done19 $call nl ("all borrowing tests passed")

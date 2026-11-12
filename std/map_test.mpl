@@ -27,6 +27,22 @@ $decl right $func ($decl m ($call imap.new (less)), $decl i 0)
       ($if ($call eq ($call m.get_or ($call mod ($call mul (i, 389), 1000), -1), i))
            ($call right (m, $call add (i, 1))) false)
       true
+// An allocator that counts the bytes it has handed out and not had back (an `M.any`), so a
+// test can see a map's two vecs released with it.
+$decl live  $mut $new 0
+$decl tally {
+  $prop alloc $func ($decl size 0)
+    $do ($set live ($call add ($call C.ival (live), size))) ($call $primitives.raw_alloc (size))
+  $prop free  $func ($decl addr 0, $decl size 0)
+    $do ($set live ($call sub ($call C.ival (live), size)))
+        ($do ($call $primitives.raw_free (addr)) ())
+}
+// A frame map of a thousand entries: two vecs of room for 1024 `Int`s while it lives.
+$decl frame_live $func () {
+  $decl m   $call imap.new (less, tally)
+  $decl f   $call fill (m, 0)
+  $decl ret $call C.ival (live)
+}.ret
 $decl at_or $func ($decl o $union (none, { $prop tag "some"  $decl v 0 })) $call C.or_else (o, -1)
 
 $decl main $func () {
@@ -67,9 +83,12 @@ $decl main $func () {
                 $call eq ($call n.key_at (k), k)))
   $decl u   n
   $decl w   $call u.put (5000, 1)
-  $decl c15 $call T.expect (r, "a copy is the same map", $call n.has (5000))
+  $decl c15 $call T.expect (r, "a name bound to it is the map", $call n.has (5000))
   $decl cl  $call n.clear ()
   $decl c16 $call T.expect (r, "clear",
                 $call C.and ($call n.is_empty (), $call C.is_none ($call n.get (5))))
+  $decl c17 $call T.expect (r, "a frame map's vecs, released with it",
+                $call C.and ($call eq ($call frame_live (), 16384),
+                             $call eq ($call C.ival (live), 0)))
   $decl ret $call T.finish (r)
 }.ret

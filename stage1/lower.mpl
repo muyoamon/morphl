@@ -5843,6 +5843,9 @@ $decl lower $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node,
 // the code building the block is lowered — and a deferred read (`prop_pending`) cannot
 // know the member names its receiver, so it would be called with no environment. The
 // default builds a value of the type (§3.4), so lowering it registers the source first.
+// Through a reference too: a constructor's result is the storage it built (§5.3a), so a
+// parameter defaulted to a call of one — `$decl v ($call ivec.new (0))` — is a reference
+// to the block whose members name it.
 $decl unseen_props $func ($decl st proto_lst, $decl ps T.props.node) $match ps (
   $case {$prop tag "cons"} {
     $decl c   ps.head.value
@@ -5860,6 +5863,7 @@ $decl src_unseen $func ($decl st proto_lst, $decl t0 T.proto_ty) {
   $decl t   $call T.unroll (t0)
   $decl ret $match t (
       $case {$prop tag "block"} ($call unseen_props (st, $call T.props.val (t.props))),
+      $case {$prop tag "ref"} ($call src_unseen (st, $call T.tval (t.inner))),
       $case t false
     )
 }.ret

@@ -49,6 +49,39 @@ $decl ys   $func ($decl s ($call kvec.new (by_x, 0)), $decl i 0, $decl acc 0)
 $decl sum $func ($decl xs ($call ($call ivec.new (0)).items ()))
   $call Q.fold (xs, 0, $func ($decl a 0, $decl x 0) $call add (a, x))
 
+// An allocator that counts the bytes it has handed out and not had back (an `M.any`: `alloc
+// (size)` and `free (addr, size)`), so a test can see a vec's buffer released.
+$decl live  $mut $new 0
+$decl tally {
+  $prop alloc $func ($decl size 0)
+    $do ($set live ($call add ($call C.ival (live), size))) ($call $primitives.raw_alloc (size))
+  $prop free  $func ($decl addr 0, $decl size 0)
+    $do ($set live ($call sub ($call C.ival (live), size)))
+        ($do ($call $primitives.raw_free (addr)) ())
+}
+// A frame vec of 1000 drawing from `tally`: what is outstanding while it lives — room for
+// 1024, the smaller buffers given back as it grew. It is released when the call returns.
+$decl frame_live $func () {
+  $decl v   $call ivec.new (0, tally)
+  $decl f   $call fill (v, 0, 1000)
+  $decl ret $call C.ival (live)
+}.ret
+// A heap vec: room for 12 once it has grown twice from 3, then nothing once it is freed.
+$decl heap_live $func () {
+  $decl h   $alloc $call ivec.new (3, tally)
+  $decl f   $call fill (h, 0, 10)
+  $decl n   $call C.ival (live)
+  $decl d   $free h
+  $decl ret $call add ($call mul (n, 1000), $call C.ival (live))
+}.ret
+// A sorted_vec holds its vec as a part of its own, released with it.
+$decl sorted_live $func () {
+  $decl s   $call isv.new (less, 0, tally)
+  $decl f   $call scramble (s, 0)
+  $decl ret $call C.ival (live)
+}.ret
+$decl cat_all $primitives.concat_all
+
 $decl main $func () {
   $decl r   $call T.results ()
   $decl v   $call ivec.new (0)
@@ -71,10 +104,10 @@ $decl main $func () {
   $decl c9  $call T.expect (r, "...shortens", $call eq ($call w.length (), 1))
   $decl x   $call w.pop ()
   $decl c10 $call T.expect (r, "pop of an empty vec is none", $call C.is_none ($call w.pop ()))
-  // Every copy of a vec is the same vec: the state is in its cells.
+  // A vec is storage (§5.3a): a name bound to one is the vec (§5.4), not a copy.
   $decl u   w
   $decl p3  $call u.push (9)
-  $decl c11 $call T.expect (r, "a copy shares the elements", $call eq ($call w.get (0), 9))
+  $decl c11 $call T.expect (r, "a name bound to it is the vec", $call eq ($call w.get (0), 9))
   $decl it  $call w.items ()
   $decl p4  $call w.push (10)
   $decl c12 $call T.expect (r, "items reads the vec as it is", $call eq ($call Q.count (it, 0), 2))
@@ -121,5 +154,19 @@ $decl main $func () {
   $decl i3  $call kv.insert ({ $decl x 2  $decl y 3 })
   $decl i4  $call kv.insert ({ $decl x 1  $decl y 4 })
   $decl c26 $call T.expect (r, "equal elements keep their order", $call eq ($call ys (kv, 0, 0), 2413))
+  $decl c27 $call T.expect (r, "a frame vec draws from its allocator",
+                $call eq ($call frame_live (), 8192))
+  $decl c28 $call T.expect (r, "...and gives it all back when its scope ends",
+                $call eq ($call C.ival (live), 0))
+  $decl c29 $call T.expect (r, "a heap vec, freed", $call eq ($call heap_live (), 96000))
+  $decl c30 $call T.expect (r, "a sorted_vec's vec, released with it",
+                $call C.and ($call eq ($call sorted_live (), 8192),
+                             $call eq ($call C.ival (live), 0)))
+  $decl aa  $call svec.new (2)
+  $decl a1  $call aa.push ("x")
+  $decl a2  $call aa.push ("yz")
+  $decl c31 $call T.expect (r, "as_array is the elements as an array",
+                $call C.and ($call eq ($call alen ($call aa.as_array ()), 2),
+                             $call eq ($call cat_all ($call aa.as_array ()), "xyz")))
   $decl ret $call T.finish (r)
 }.ret

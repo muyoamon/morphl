@@ -1,6 +1,6 @@
 # Owned text: design note
 
-Status: **decided; steps 1–6 and 7a are in, with a constructor's receiver** — SPEC (§2.1, §2.2,
+Status: **decided; steps 1–7 are in, with a constructor's receiver** — SPEC (§2.1, §2.2,
 §3.1, §4.10, §5.3a, §7.6, §8, §11) and BOOTSTRAP (§1, §2) say what is decided, SPEC §11 says it is being implemented, both stages
 have `$primitives`, which the compiler builds its text through, `$alloc` of a
 constructing call allocates the block, the byte type, `view` and the FFI group are
@@ -304,7 +304,7 @@ without a new form, and widening types belongs to a different design.
 
 1. **Arrays.** `array (n, x)` and `args` allocate outside `$new`/`$alloc` too, so the same
    principle applies: an array becomes a view and owning sequences live in `std/vec`. Step 7
-   is doing it; `args` still makes a fresh array per call.
+   did it; `args` still makes a fresh array per call.
 2. **A lint for `$primitives` outside `std/` and the compiler**, which waits on suppressible
    warnings.
 
@@ -474,9 +474,22 @@ without a new form, and widening types belongs to a different design.
    either is the intrinsic. Stage 0 refuses both with the FFI group. Two regenerations:
    the members first, then the root's `array` removed. `array_view.mpl` (213024, compiled
    only) and the `test-reject` case `array_root.mpl`.
-   7b. **`std/vec` owns its buffer.** A vec is a constructor whose cells are its own and
-   whose buffer is drawn from an `M.any` (`from`, defaulting to `M.root`), sized by
-   `size_of` and viewed by `array_view`; its deferral frees the buffer, so a frame vec is
-   released with its scope and `$alloc` of the call is freed by `$free`. `std/map`, which
-   holds vecs, composes them as `std/io`'s `to_text` holds a text, and `std/str`'s
-   `concat_all` takes its pieces' array from raw memory it frees.
+   7b. **`std/vec` owns its buffer.** Done. `ivec.new (cap, from)` is a constructor whose
+   cells — the buffer's address, its room, the count — are its own and whose buffer is
+   drawn from `from`, an `M.any` defaulting to the root's, sized by `size_of` and read as a
+   `[T]` by `array_view`; its deferral frees the buffer, so a frame vec is released with its
+   scope and `$alloc` of the call by `$free`. A vec is storage, so a name bound to one is
+   the vec. What reads one takes it as `proto_st`, the cells' prefix, as `std/str` does,
+   since sibling props are typed against each other's placeholders. `as_array` hands out
+   the `[T]`. `sorted_vec` and `std/map` are constructors holding their vecs as parts of
+   their own (§5.3a's composition), and `std/str`'s `concat_all` puts its pieces in raw
+   memory it frees once they are copied. Two compiler fixes came with it. Inference claimed
+   a constructor's receiver only for a `$decl` (`infer_decl_item`), so in a `$prop`
+   constructor — `$prop new $func () $new { … }`, which lowering always handled — `new.n`
+   read the prop itself and the member came out ⊥ with no error; `prop_ty` claims it now
+   (`infer_test`'s `ct05`/`ct06`). And lowering's `src_unseen` looks through a reference,
+   since a parameter defaulted to a constructor's call is one: the source of the members it
+   reaches was never lowered first, and the read was refused ("names its receiver and was
+   reached before its block was lowered"). `std/vec_test.mpl` (31) and `std/map_test.mpl`
+   (17) count, through an allocator of their own, the bytes a vec holds while it lives and
+   that none are left after.
