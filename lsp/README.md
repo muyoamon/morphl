@@ -2,9 +2,9 @@
 
 A language server for morphl, over stdio (LSP 3.17). It reports **diagnostics**: as a
 document is opened, changed or saved, it is parsed and type-checked, and the checker's
-errors are published against it. Hover, go-to-definition and completion are not there
-yet — they need the checker to record what each name refers to and each expression's
-type by position, which it does not do today.
+errors are published against it. It answers **hover** — a name's type — and
+**go-to-definition** — where a name was bound, or, for `M.f` with `M` an `$import`, where
+the module binds `f`. Completion is not there yet.
 
 ## Building
 
@@ -81,3 +81,17 @@ exit gives all of it back. The server itself keeps the documents' latest text.
 
 The checker's columns are bytes; LSP's are UTF-16 code units, so the server converts each
 against the document's text, and widens a diagnostic's start to the token there.
+
+**Hover and go-to-definition** run a child too, `morphl-lsp --index <buffer> <path> <out>
+<line> [roots…]`, which types the buffer with the checker's index on (`C.infer_index`) and
+writes what it found on that one line: each name read or bound there, its column and
+length, its type, and its definition's file, line and column. Only the line asked about,
+because rendering every name's type in a large file costs more than checking it (all of
+`stage1/lower.mpl` is an 11 MB index and 5.4s; one line of it 3.4s, against 3.0s for the
+check), and only in a child, because the server would keep what it parsed of the answer.
+The definition comes from hidden environment entries a binder leaves while the index is
+on, `$s:<name>@<file>\t<line>\t<col>`, so it follows inference's own scoping — source
+order, shadowing, `$fwd`, props visible throughout their block — rather than a second
+resolver's. A name the root block binds has a type and no definition. A field of a value
+(`x.f`) has a type and no definition, since a block's type does not say where its fields
+were written.

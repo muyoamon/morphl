@@ -520,9 +520,21 @@ $decl ctx $func () {
   // decides at the function's close, where provenance is known.
   $decl setchk   $mut $alloc strs.node
   $decl settrait $mut $alloc strs.node
+  // The language server's index (lsp/README.md): with `index` on, a binder leaves its site
+  // beside its name (`site_bind`) and each name read in the file `ientry` is recorded in
+  // `uses` with its type and that site. Off, nothing is bound or recorded.
+  $decl index    $mut $alloc $union (false, true)
+  $decl ientry   $mut $alloc ""
+  $decl uses     $mut $alloc strs.node
+  // The one line of `ientry` whose names are recorded, from 1; 0 records every line.
+  $decl iline    $mut $alloc 0
+  // Each file's top-level names' sites, as `<file>\t<name>\t<site>`, which a projection
+  // onto a module reads (`note_field`).
+  $decl msites   $mut $alloc strs.node
 }
 
 $decl proto_ctx $call ctx ()
+
 
 $decl eval_diags $func ($decl x Pa.diags.node) x
 $decl eval_tmpls $func ($decl x tmpl_list.node) x
@@ -547,6 +559,101 @@ $decl err $func ($decl cx proto_ctx, $decl m "", $decl x P.proto_span) {
           $call Pa.ov_file ($call sval (cx.bfile), $call sval (cx.file), x.line)), cx.errs)))
   $decl ret   T.t_bot
 }.ret
+
+// ------------------------------------------------------------------ the index
+//
+// A site is `<file>\t<line>\t<col>`. The mark is `$s:<name>@<site>`, a name no source can
+// write (§2.1), bound right after the name it is for. A read takes the first mark for its
+// name a walk meets: narrowing rebinds a name without a mark (§4.7), and the definition is
+// still the one the mark names. A use is `<line>\t<col>\t<len>\t<type>\t<site>`, newest
+// first; the type is cut at `use_cap` bytes, since a hover need not show a whole program.
+$decl site_pre $func ($decl nm "") $call concat ("$s:", $call concat (nm, "@"))
+$decl site_at  $func ($decl cx proto_ctx, $decl n Pa.proto_node) {
+  $decl sp  $call P.span_of (n)
+  $decl ret $call concat ($call sval (cx.file), $call concat ("\t", $call concat (
+                $call int_to_str (sp.line), $call concat ("\t", $call int_to_str (sp.col)))))
+}.ret
+$decl site_bind $func ($decl cx proto_ctx, $decl e env.node, $decl nm "", $decl n Pa.proto_node)
+  $if ($call bval (cx.index))
+      ($call bind (e, $call concat ($call site_pre (nm), $call site_at (cx, n)), T.t_unit)) e
+$decl starts_at $func ($decl s "", $decl p "")
+  $if ($call lt ($call len (s), $call len (p))) false
+      ($call eq_str ($call slice (s, 0, $call len (p)), p))
+$decl site_find $func ($decl e env.node, $decl pre "") $match e (
+  $case {$prop tag "cons"}
+    $if ($call starts_at (e.head.name, pre))
+        ($call slice (e.head.name, $call len (pre), $call len (e.head.name)))
+        ($call site_find (e.tail, pre)),
+  $case e ""
+)
+$decl use_cap 400
+// The longest prefix of `s` of at most `k` bytes that ends on a code point.
+$decl slice_cp $func ($decl s "", $decl k 0)
+  $if ($call lt (k, 1)) ""
+      ($if ($call eq ($call div ($call byte (s, k), 64), 2)) ($call slice_cp (s, $call sub (k, 1)))
+           ($call slice (s, 0, k)))
+// By class, once (`T.sort_key`): a module's record is the type of every read of its name,
+// and rendering it at each one ran a large file's index out of memory.
+$decl use_ty $func ($decl t T.proto_ty) {
+  $decl s   $call T.sort_key (t)
+  $decl ret $if ($call lt (use_cap, $call len (s)))
+                ($call concat ($call slice_cp (s, use_cap), " …")) s
+}.ret
+// Whether a name at line `l` is recorded: the index is on, this typing is not a quiet one,
+// and the name is in the entry file, on the line asked about. Asked before a site is looked
+// up, since finding one walks the environment.
+$decl wants $func ($decl cx proto_ctx, $decl l 0)
+  $if ($call bval (cx.index))
+      ($if ($call bval (cx.quiet)) false
+           ($if ($call eq_str ($call sval (cx.file), $call sval (cx.ientry)))
+                ($call P.or ($call eq_int ($call ival (cx.iline), 0),
+                             $call eq_int ($call ival (cx.iline), l))) false))
+      false
+$decl wants_at $func ($decl cx proto_ctx, $decl n Pa.proto_node)
+  $call wants (cx, ($call P.span_of (n)).line)
+// A name `nm` written in the entry file at line `l`, column `c`, recorded with type `t` and
+// the site `site`.
+$decl note_lc $func ($decl cx proto_ctx, $decl l 0, $decl c 0, $decl nm "", $decl t T.proto_ty,
+                     $decl site "")
+  $if ($call wants (cx, l)) {
+    $decl u    $call concat ($call int_to_str (l), $call concat ("\t", $call concat (
+                   $call int_to_str (c), $call concat ("\t", $call concat (
+                   $call int_to_str ($call len (nm)), $call concat ("\t", $call concat (
+                   $call use_ty (t), $call concat ("\t", site))))))))
+    $decl ret2 $do ($set cx.uses ($call strs.cons (u, $call strs.val (cx.uses)))) ()
+  }.ret2 ()
+$decl note_at $func ($decl cx proto_ctx, $decl n Pa.proto_node, $decl nm "", $decl t T.proto_ty,
+                     $decl site "") {
+  $decl sp  $call P.span_of (n)
+  $decl ret $call note_lc (cx, sp.line, sp.col, nm, t, site)
+}.ret
+// A read of `nm` at `n`, and a binder of it at `n`, which is its own definition.
+$decl note_use $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node, $decl nm "",
+                      $decl t T.proto_ty)
+  $if ($call wants_at (cx, n))
+      ($call note_at (cx, n, nm, t, $call site_find (e, $call site_pre (nm)))) ()
+$decl note_def $func ($decl cx proto_ctx, $decl n Pa.proto_node, $decl nm "", $decl t T.proto_ty)
+  $if ($call wants_at (cx, n)) ($call note_at (cx, n, nm, t, $call site_at (cx, n))) ()
+
+// A name bound to an `$import` is marked `$m:<name>@<path>`, the module's resolved path, and
+// a file's top-level names are kept by file (`msites`), so `M.f` finds where `f` is bound.
+$decl mod_pre $func ($decl nm "") $call concat ("$m:", $call concat (nm, "@"))
+$decl mod_bind $func ($decl cx proto_ctx, $decl e env.node, $decl nm "", $decl path "")
+  $if ($call bval (cx.index)) ($call bind (e, $call concat ($call mod_pre (nm), path), T.t_unit)) e
+$decl msite_key $func ($decl path "", $decl nm "")
+  $call concat (path, $call concat ("\t", $call concat (nm, "\t")))
+$decl note_member $func ($decl cx proto_ctx, $decl nm "", $decl n Pa.proto_node)
+  $if ($if ($call bval (cx.index)) ($call bval (cx.atfile)) false)
+      ($do ($set cx.msites ($call strs.cons ($call concat ($call msite_key ($call sval (cx.file),
+           nm), $call site_at (cx, n)), $call strs.val (cx.msites)))) ())
+      ()
+$decl find_pre $func ($decl xs strs.node, $decl pre "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call starts_at (xs.head, pre))
+        ($call slice (xs.head, $call len (pre), $call len (xs.head)))
+        ($call find_pre ($call strs.val (xs.tail), pre)),
+  $case xs ""
+)
 
 // §5.5: park a check whose types still mention an unresolved placeholder. It is
 // re-run once the knot is tied, and reported then if it fails.
@@ -1000,6 +1107,24 @@ $decl infer_primitive $func ($decl cx proto_ctx, $decl n proto_projn) {
           "' is not one of $primitives' members (§8)")), n))
 }.ret
 
+// `M.f` and `x.f` with a name to the left: the field recorded at its own column, the name's
+// plus its length and the dot, with `f`'s site when `M` names a module (`mod_bind`).
+$decl note_field $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_projn,
+                       $decl t T.proto_ty) {
+  $decl tg  n.target
+  $decl ret $match tg (
+      $case {$prop tag "name"} $if ($call wants (cx, tg.line)) {
+        $decl path $call site_find (e, $call mod_pre (tg.text))
+        $decl site $if ($call eq_str (path, "")) ""
+                       ($call find_pre ($call strs.val (cx.msites),
+                           $call msite_key (path, n.field)))
+        $decl ret2 $call note_lc (cx, tg.line,
+                       $call add (tg.col, $call add ($call len (tg.text), 1)), n.field, t, site)
+      }.ret2 (),
+      $case tg ()
+    )
+}.ret
+
 $fwd infer_proj_rest
 $decl infer_proj_name $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_projn)
   $if ($call is_primitives (n.target)) ($call infer_primitive (cx, n))
@@ -1014,6 +1139,7 @@ $decl infer_proj_rest $func ($decl cx proto_ctx, $decl e env.node, $decl n proto
            ($call err (cx, $call concat ("the root allocator has no member '",
                 $call concat (n.field, "'; it has alloc, free and defer_at (§7.6)")), n)))))
       ($call proj_one (cx, t, n.field, n))
+  $decl ix  $if ($call bval (cx.index)) ($call note_field (cx, e, n, ret)) ()
 }.ret
 
 // §5.1's common prefix by position: each member's item, joined — a group joined with a
@@ -2919,8 +3045,11 @@ $decl infer_params_go $func ($decl cx proto_ctx, $decl e env.node, $decl ps Pa.n
     // DEFER.md: allocated storage passed in is the allocator's in scope where the function is
     // written — the root's, when its type says it frees it (`freed_take`).
     $decl pv $if ($call alloc_ref (ty)) ($call alloc_at (e)) -2
+    $decl nn  $if ok ($call op (d, 0)) d
+    $decl ix  $if ($if ok ($call bval (cx.index)) false) ($call note_def (cx, nn, nm, ty)) ()
     $decl ret $call infer_params_go (cx, e, ps.tail,
-                  $call T.tys.cons (ty, acc), $call bind_prov ($call bind (inner, nm, ty), nm, pv,
+                  $call T.tys.cons (ty, acc), $call bind_prov ($call site_bind (cx,
+                      $call bind (inner, nm, ty), nm, nn), nm, pv,
                       $call add ($call ival (cx.fdepth), 1)))
   }.ret,
   $case ps ($call pres ($call T.tys.reverse (acc, T.tys.nil), inner))
@@ -5115,6 +5244,15 @@ $decl infer_decl_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl it Pa.
   $decl bound $set s.env ($call bind_cf ($call bind_prov ($call bind_glob ($call bind_root (
                  e2, nm, rt), nm, glob), nm, pv,
                  $call ival (cx.fdepth)), nm, $call is_form (init, "func"), cfi))
+  $decl sited $if ($call bval (cx.index)) {
+    $decl d0   $call note_def (cx, $call op (it, 0), nm, ty)
+    $decl d1   $call note_member (cx, nm, $call op (it, 0))
+    $decl mp   $if ($call is_form (init, "import"))
+                   ($call Pa.resolve_import ($call sval (cx.base), $call strs.val (cx.roots),
+                        $call str_of ($call op (init, 0)))) ""
+    $decl e3   $call site_bind (cx, $call eval_env (s.env), nm, $call op (it, 0))
+    $decl ret2 $set s.env ($if ($call eq_str (mp, "")) e3 ($call mod_bind (cx, e3, nm, mp)))
+  }.ret2 ()
   // A `$fwd` already reserved this slot at its own position (§4.11), so
   // complete that one rather than appending a second.
   $decl added $set s.flds ($call put_field (s.flds, nm, ty))
@@ -5445,10 +5583,10 @@ $decl prop_pass $func ($decl cx proto_ctx, $decl pe0 env.node, $decl items Pa.no
     $decl it items.head
     $decl nm $call name_of ($call op (it, 0))
     $decl e2 $if ($call is_form (it, "prop"))
-        ($call bind_dfr ($call bind_def (acc, nm,
+        ($call site_bind (cx, $call bind_dfr ($call bind_def (acc, nm,
             $call prop_ty (cx, $call bind_def (acc, nm, ($call lookup (pe0, nm)).ty), nm, it,
                 rn)), nm, $call is_form ($call op (it, 1), "func"),
-            $call ct_id (cx, 3, $call op (it, 1))))
+            $call ct_id (cx, 3, $call op (it, 1))), nm, $call op (it, 0)))
         acc
     $decl ret $call prop_pass (cx, pe0, items.tail, e2, rn)
   }.ret,
@@ -5464,8 +5602,11 @@ $decl infer_prop_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl pe env
   $decl cv $call const_of (cx, $call op (it, 1))
   $decl added $set s.prps ($call T.props.cons ($call T.prop_typed (nm, cv, f.ty),
       $call eval_prps (s.prps)))
-  $decl bound $set s.env ($call bind_dfr ($call bind_def (s.env, nm, f.ty), nm,
-                 $call is_form ($call op (it, 1), "func"), $call ct_id (cx, 3, $call op (it, 1))))
+  $decl bound $set s.env ($call site_bind (cx, $call bind_dfr ($call bind_def (s.env, nm, f.ty),
+                 nm, $call is_form ($call op (it, 1), "func"), $call ct_id (cx, 3, $call op (it, 1))),
+                 nm, $call op (it, 0)))
+  $decl noted $do ($call note_def (cx, $call op (it, 0), nm, f.ty))
+                   ($call note_member (cx, nm, $call op (it, 0)))
 }
 
 // §4.11: reserves an ordered slot *at this position*. The type was decided by
@@ -5511,8 +5652,8 @@ $decl prebind_one $func ($decl cx proto_ctx, $decl s proto_bst,
       ($call T.t_var (id))
   // §3.4: what the completing `$decl` will say, for a short call before it (`bind_def`).
   $decl isd $if ($call is_form (init, "func")) true ($call names_def (pe, init))
-  $decl bound $set s.env ($call bind_glob ($call bind_if (s.env, nm, ty, isd), nm,
-                 $call bval (cx.atfile)))
+  $decl bound $set s.env ($call site_bind (cx, $call bind_glob ($call bind_if (s.env, nm, ty,
+                 isd), nm, $call bval (cx.atfile)), nm, $call op (it, 0)))
   $decl noted $set s.fwds ($call fwd_list.cons ($call fwd_ent (nm, id), $call eval_fwds (s.fwds)))
   $decl going $set cx.inprog ($if ($call is_form (init, "func"))
                   ($call hint_list.cons ($call hint_ent (nm, id), cx.inprog))
@@ -5679,6 +5820,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   // §5.3a's fixed point (see the end): what a second typing of a file starts from.
   $decl h0     $call hint_list.length (cx.hints, 0)
   $decl es0    $call Pa.diags.val (cx.errs)
+  $decl us0    $call strs.val (cx.uses)
   $decl ds0    $call eval_defer (cx.defer)
   $decl pc0    $call pesc_list.val (cx.pesc)
   $decl uniq   $call check_unique (cx, items, Pa.nodes.nil, "bound in this block")
@@ -5783,6 +5925,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
     $decl a    $set cx.errs es0
     $decl b    $set cx.defer ds0
     $decl c    $set cx.pesc pc0
+    $decl d    $set cx.uses us0
     $decl ret2 $call infer_block (cx, e0, items, x)
   }.ret2 t1
 }.ret
@@ -5955,6 +6098,7 @@ $decl infer $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node) 
     $decl ret $if f.ok f.ty
         ($call err (cx, $call concat ("unknown name '", $call concat ($call Pa.ov_plain (n.text),
             "'")), n))
+    $decl ix  $if ($call bval (cx.index)) ($call note_use (cx, e, n, n.text, ret)) ()
   }.ret,
   $case {$prop tag "group"} $call T.t_group ($call infer_tys (cx, e, n.items, T.tys.nil)),
   $case {$prop tag "block"} $call infer_block (cx, e, n.items, n),
@@ -5988,6 +6132,26 @@ $decl infer_file $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
   $decl ret    $call result (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.val (cx.ualloc))
+}.ret
+
+// `infer_file` with the language server's index on (lsp/README.md): the result has `uses`
+// too, oldest first — every name read or bound on line `line` of the file `path` itself (on
+// every line when it is 0), with its type and its definition's site. A request asks about one
+// line, and rendering every name's type in a large file costs more than checking it.
+$decl iresult $func ($decl t T.proto_ty, $decl ds Pa.diags.node, $decl us strs.node)
+  { $decl ty t  $decl errs ds  $decl uses us }
+$decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
+    $decl path "", $decl roots strs.node, $decl line 0) {
+  $decl cx     $call ctx ()
+  $decl rooted $set cx.base base
+  $decl libs   $set cx.roots roots
+  $decl named  $set cx.file path
+  $decl on     $set cx.index true
+  $decl here   $set cx.ientry path
+  $decl only   $set cx.iline line
+  $decl t      $call infer_block (cx, e0, items, P.proto_span)
+  $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
+                   $call strs.reverse ($call strs.val (cx.uses), strs.nil))
 }.ret
 
 // `base` is the directory `$import` resolves from; it defaults to the working

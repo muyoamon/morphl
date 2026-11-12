@@ -76,6 +76,28 @@ $decl check_mode $func () {
   $decl ret  ()
 }.ret
 
+// `--index <buffer> <path> <out> <line> <roots…>`: what hover and go-to-definition read, the
+// names read or bound on line `<line>` (from 1) of the buffer with their types and their
+// definitions (`C.infer_index`), written to `<out>` as a JSON array of the checker's
+// tab-separated entries. One line, so a request costs about what a check does and the server
+// keeps nothing of it: the compiled runtime frees nothing a program does not `$free`.
+$decl uses_json $func ($decl us C.I.strs.node, $decl a abuild) $match us (
+  $case {$prop tag "cons"}
+    $do ($call a.push ($call J.str (us.head))) ($call uses_json ($call C.I.strs.val (us.tail), a)),
+  $case us ()
+)
+$decl index_mode $func () {
+  $decl path $call arg_at (2)
+  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl line $call Co.or_else ($call str_to_int ($call arg_at (4)), 0)
+  $decl t    $call C.infer_index ($call C.parse (src, path, $call roots_from (5, Pa.pstrs.nil)),
+                 line)
+  $decl a    $call J.array_of ()
+  $decl w    $call uses_json (t.uses, a)
+  $decl wr   $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
+  $decl ret  ()
+}.ret
+
 // ------------------------------------------------------------------ the state
 
 $decl docs_t $specialize M.map ("", "")
@@ -105,6 +127,7 @@ $decl tmp_name $func ($decl ext "") {
 }.ret
 $decl tmp_buf $call tmp_name (".mpl")
 $decl tmp_out $call tmp_name (".json")
+$decl tmp_idx $call tmp_name (".idx.json")
 
 $decl unlink $func ($decl p "") $call c_unlink ($call I.c_path (p))
 
@@ -395,12 +418,14 @@ $decl put_all $func ($decl av $call array (0, ""), $decl i 0, $decl xs Pa.pstrs.
     $do ($call put_at (av, i, xs.head)) ($call put_all (av, $call add (i, 1), xs.tail)),
   $case xs ()
 )
-// `/proc/self/exe --check <buffer> <path> <out> <roots…>`.
-$decl check_argv $func ($decl path "") {
+// `/proc/self/exe <mode> <buffer> <path> <out> <args…> <roots…>`, the mode `--check` or
+// `--index`, which takes the line as its one argument.
+$decl child_argv $func ($decl mode "", $decl path "", $decl out "", $decl more Pa.pstrs.node) {
   $decl rs  $call Pa.pstrs.val (st.roots)
-  $decl fx  $call Pa.pstrs.cons ("/proc/self/exe", $call Pa.pstrs.cons ("--check",
+  $decl fx  $call Pa.pstrs.cons ("/proc/self/exe", $call Pa.pstrs.cons (mode,
                 $call Pa.pstrs.cons (tmp_buf, $call Pa.pstrs.cons (path,
-                $call Pa.pstrs.cons (tmp_out, rs)))))
+                $call Pa.pstrs.cons (out, $call Pa.pstrs.reverse (
+                    $call Pa.pstrs.reverse (more, Pa.pstrs.nil), rs))))))
   $decl av  $call array ($call Pa.pstrs.length (fx, 0), "")
   $decl w   $call put_all (av, 0, fx)
   $decl ret av
@@ -418,7 +443,7 @@ $decl failed_msg $func ($decl code 0) {
 $decl check_text $func ($decl path "", $decl text "") {
   $decl u0   $call unlink (tmp_out)
   $decl wb   $call write_file (tmp_buf, text)
-  $decl rc   $call run ($call check_argv (path))
+  $decl rc   $call run ($call child_argv ("--check", path, tmp_out, Pa.pstrs.nil))
   $decl code $match rc ($case {$prop tag "some"} rc.v, $case rc -1)
   $decl out  $call I.read (tmp_out)
   $decl got  $match out (
@@ -446,6 +471,160 @@ $decl check_doc $func ($decl uri "") {
     $case t ())
 }.ret
 
+// ------------------------------------------------------------------ the index
+
+// What an `--index` child says of line `l` (from 1) of the document: nothing when it fails,
+// which answers the request with null.
+$decl pstrs_of $func ($decl xs J.values.node, $decl acc Pa.pstrs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call pstrs_of (xs.tail, $call Pa.pstrs.cons ($call J.str_or (xs.head, ""), acc)),
+  $case xs ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
+)
+$decl index_of $func ($decl uri "", $decl text "", $decl l 0) {
+  $decl u0  $call unlink (tmp_idx)
+  $decl wb  $call write_file (tmp_buf, text)
+  $decl rc  $call run ($call child_argv ("--index", $call uri_path (uri), tmp_idx,
+                $call Pa.pstrs.cons ($call $primitives.int_to_str (l), Pa.pstrs.nil)))
+  $decl out $call I.read (tmp_idx)
+  $decl got $match out (
+    $case {$prop tag "some"} $call J.parse (out.v),
+    $case out $call J.err_at ("", 0))
+  $decl ret $match got (
+    $case {$prop tag "ok"} $call pstrs_of ($call J.items (got.v), Pa.pstrs.nil),
+    $case got Pa.pstrs.nil)
+}.ret
+
+// Field `k` of an entry, its fields separated by tabs.
+$decl c_tab 9
+$decl tab_from $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), c_tab)) i ($call tab_from (s, $call add (i, 1)))) i
+$decl field_at $func ($decl s "", $decl k 0, $decl i 0) {
+  $decl e   $call tab_from (s, i)
+  $decl ret $if ($call eq (k, 0)) ($call slice (s, i, e))
+                ($if ($call lt (e, $call len (s))) ($call field_at (s, $call sub (k, 1),
+                     $call add (e, 1))) "")
+}.ret
+$decl int_at $func ($decl s "", $decl k 0)
+  $call Co.or_else ($call str_to_int ($call field_at (s, k, 0)), 0)
+
+// The byte column (from 1) of UTF-16 unit `ch` of line `l` (from 0): LSP counts a
+// position in units, the checker in bytes.
+$decl byte_go $func ($decl s "", $decl i 0, $decl e 0, $decl u 0)
+  $if ($call Co.and ($call lt (i, e), $call lt (0, u)))
+      ($call byte_go (s, $call add (i, $call S.width ($call byte (s, i))), e,
+                      $call sub (u, $call units_of ($call byte (s, i)))))
+      i
+$decl byte_col $func ($decl text "", $decl l 0, $decl ch 0) {
+  $decl ls  $call line_start (text, $call add (l, 1), 0)
+  $decl ret $call add ($call sub ($call byte_go (text, ls, $call line_end (text, ls), ch), ls), 1)
+}.ret
+
+// The first entry whose name covers line `l`, byte column `c` (both from 1), or "".
+$decl entry_at $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us (
+  $case {$prop tag "cons"} {
+    $decl e    us.head
+    $decl ec   $call int_at (e, 1)
+    $decl hit  $call Co.and ($call eq ($call int_at (e, 0), l),
+                   $call Co.and ($call Co.not ($call lt (c, ec)),
+                                 $call lt (c, $call add (ec, $call int_at (e, 2)))))
+    $decl ret2 $if hit e ($call entry_at (us.tail, l, c))
+  }.ret2,
+  $case us ""
+)
+
+// The range of `n` bytes from line `l`, byte column `c` (both from 1) of `text`.
+$decl span_range $func ($decl text "", $decl l 0, $decl c 0, $decl n 0) {
+  $decl ls  $call line_start (text, l, 0)
+  $decl a   $call add (ls, $call sub (c, 1))
+  $decl ret $call range ($call position ($call sub (l, 1), $call units (text, ls, a, 0)),
+                         $call position ($call sub (l, 1), $call units (text, ls,
+                             $call add (a, n), 0)))
+}.ret
+
+// The entry under a request's position in its document, or "" — with the document's text.
+$decl request_at $func ($decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl pos  $call J.get (ps, "position")
+  $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
+  $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
+  $decl open $call docs.has (uri)
+  $decl text $call docs.get_or (uri, "")
+  $decl e    $if ($call Co.and (open, $call Co.not ($call lt (l, 0))))
+                 ($call entry_at ($call index_of (uri, text, $call add (l, 1)),
+                     $call add (l, 1), $call byte_col (text, l, ch)))
+                 ""
+  $decl ret  { $decl entry e  $decl doc uri  $decl body text }
+}.ret
+
+// LSP's hover: the name and its type, over the name.
+$decl hover $func ($decl id J.null, $decl ps J.null) {
+  $decl r   $call request_at (ps)
+  $decl e   r.entry
+  $decl ret $call respond (id, $if ($call eq_str (e, "")) J.null {
+    $decl l    $call int_at (e, 0)
+    $decl c    $call int_at (e, 1)
+    $decl n    $call int_at (e, 2)
+    $decl ls   $call line_start (r.body, l, 0)
+    $decl nm   $call slice (r.body, $call add (ls, $call sub (c, 1)),
+                   $call add ($call add (ls, $call sub (c, 1)), n))
+    $decl t    $call S.text ()
+    $decl w1   $call t.write ("```morphl\n")
+    $decl w2   $call t.write (nm)
+    $decl w3   $call t.write (": ")
+    $decl w4   $call t.write ($call field_at (e, 3, 0))
+    $decl w5   $call t.write ("\n```")
+    $decl mc   $call J.object ()
+    $decl m1   $call mc.put ("kind", $call J.str ("markdown"))
+    $decl m2   $call mc.put ("value", $call J.str ($call S.copy_out ($call t.view ())))
+    $decl o    $call J.object ()
+    $decl o1   $call o.put ("contents", $call mc.build ())
+    $decl o2   $call o.put ("range", $call span_range (r.body, l, c, n))
+    $decl ret2 $call o.build ()
+  }.ret2)
+}.ret
+
+// A `file://` URI for a path: every byte but an unreserved one and `/` escaped (RFC 3986).
+$decl hex_digit $func ($decl d 0) $call slice ("0123456789ABCDEF", d, $call add (d, 1))
+$decl plain_byte $func ($decl b 0)
+  $if ($call Co.or ($call Co.and ($call lt (96, b), $call lt (b, 123)),
+                    $call Co.and ($call lt (64, b), $call lt (b, 91)))) true
+  ($if ($call Co.and ($call lt (47, b), $call lt (b, 58))) true
+  ($if ($call eq (b, 45)) true ($if ($call eq (b, 46)) true ($if ($call eq (b, 95)) true
+  ($if ($call eq (b, 126)) true ($call eq (b, 47)))))))
+$decl uri_go $func ($decl p "", $decl i 0, $decl t S.proto_text)
+  $if ($call lt (i, $call len (p))) {
+    $decl b    $call byte (p, i)
+    $decl w    $if ($call plain_byte (b)) ($call t.write ($call slice (p, i, $call add (i, 1))))
+                   ($do ($call t.write ("%"))
+                        ($do ($call t.write ($call hex_digit ($call div (b, 16))))
+                             ($call t.write ($call hex_digit ($call mod (b, 16))))))
+    $decl ret2 $call uri_go (p, $call add (i, 1), t)
+  }.ret2 ()
+$decl uri_of $func ($decl p "") {
+  $decl t   $call S.text ()
+  $decl w1  $call t.write ("file://")
+  $decl w2  $call uri_go (p, 0, t)
+  $decl ret $call S.copy_out ($call t.view ())
+}.ret
+
+// LSP's go-to-definition: where the name under the position was bound, or null for one the
+// root block binds or that is not a name.
+$decl definition $func ($decl id J.null, $decl ps J.null) {
+  $decl r   $call request_at (ps)
+  $decl e   r.entry
+  $decl f   $if ($call eq_str (e, "")) "" ($call field_at (e, 4, 0))
+  $decl ret $call respond (id, $if ($call eq_str (f, "")) J.null {
+    $decl mine $call eq_str (f, $call uri_path (r.doc))
+    $decl body $if mine r.body ($call Co.or_else ($call I.read (f), ""))
+    $decl o    $call J.object ()
+    $decl o1   $call o.put ("uri", $call J.str ($if mine r.doc ($call uri_of (f))))
+    $decl o2   $call o.put ("range", $call span_range (body, $call int_at (e, 5),
+                   $call int_at (e, 6), $call int_at (e, 2)))
+    $decl ret2 $call o.build ()
+  }.ret2)
+}.ret
+
 // --------------------------------------------------------------- the methods
 
 $decl capabilities $func () {
@@ -456,6 +635,8 @@ $decl capabilities $func () {
   $decl s3   $call sync.put ("save", $call sv.build ())
   $decl caps $call J.object ()
   $decl c1   $call caps.put ("textDocumentSync", $call sync.build ())
+  $decl c2   $call caps.put ("hoverProvider", $call J.boolean (true))
+  $decl c3   $call caps.put ("definitionProvider", $call J.boolean (true))
   $decl info $call J.object ()
   $decl i1   $call info.put ("name", $call J.str ("morphl-lsp"))
   $decl i2   $call info.put ("version", $call J.str ("0.1"))
@@ -524,6 +705,7 @@ $decl closed $func ($decl ps J.null) {
 $decl leave $func () {
   $decl u1  $call unlink (tmp_buf)
   $decl u2  $call unlink (tmp_out)
+  $decl u3  $call unlink (tmp_idx)
   $decl f   $call I.stdout.flush ()
   $decl ret $call c_exit ($if ($call Co.bval (st.down)) 0 1)
 }.ret
@@ -547,8 +729,10 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/didChange")) ($call changed (ps))
     ($if ($call eq_str (m, "textDocument/didSave")) ($call saved (ps))
     ($if ($call eq_str (m, "textDocument/didClose")) ($call closed (ps))
+    ($if ($call eq_str (m, "textDocument/hover")) ($call hover (id, ps))
+    ($if ($call eq_str (m, "textDocument/definition")) ($call definition (id, ps))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call respond_err (id, -32601, $call unknown (m))) ())))))))
+    ($if req ($call respond_err (id, -32601, $call unknown (m))) ())))))))))
 }.ret
 
 $decl handle_text $func ($decl body "") {
@@ -568,5 +752,6 @@ $decl serve $func ($decl m ($call read_message ())) $match m (
 // the checker's stdout is the server's, which is the protocol's stream.
 $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--check")) ($call check_mode ())
-       ($call serve ($call read_message ())))
+  ($if ($call eq_str ($call arg_at (0), "--index")) ($call index_mode ())
+       ($call serve ($call read_message ()))))
   ""

@@ -135,6 +135,18 @@ $decl infer_ok $func ($decl items Pa.nodes.node, $decl base "", $decl path "",
   $decl ret $call typed (r.ty, $call Pa.diags.val (r.errs), $call I.strs.val (r.ualloc))
 }.ret
 
+// The language server's half of `infer` (lsp/README.md): the diagnostics, and every name
+// read or bound on line `line` of the file (every line for 0) with its type and where it is
+// defined, as `I.infer_file_index` records them. Inference only, as `infer` is.
+$decl indexed $func ($decl d Pa.diags.node, $decl us I.strs.node)
+  { $decl diagnostics d  $decl uses us }
+$decl infer_index $func ($decl p proto_parsed, $decl line 0)
+  $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics))) {
+    $decl r    $call I.infer_file_index ($call Pa.nodes.val (p.ast), I.root_env, p.base, p.path,
+                   $call I.strs.val (p.roots), line)
+    $decl ret2 $call indexed ($call Pa.diags.val (r.errs), $call I.strs.val (r.uses))
+  }.ret2 ($call indexed ($call Pa.diags.val (p.diagnostics), I.strs.nil))
+
 $decl infer $func ($decl p proto_parsed)
   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics)))
       ($call infer_ok ($call Pa.nodes.val (p.ast), p.base, p.path, $call I.strs.val (p.roots)))

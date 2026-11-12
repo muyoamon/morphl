@@ -5,7 +5,15 @@ Content-Length: 177
 {"jsonrpc": "2.0", "method": "initialized", "params": {}}Content-Type: application/vscode-jsonrpc; charset=utf-8
 Content-Length: 263
 
-{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl", "languageId": "morphl", "version": 1, "text": "$decl a $call add (1, \"x\")\n$decl s \"é😀\"  $decl b zz\n$decl m $import \"nope\"\n"}}}Content-Length: 186
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl", "languageId": "morphl", "version": 1, "text": "$decl a $call add (1, \"x\")\n$decl s \"é😀\"  $decl b zz\n$decl m $import \"nope\"\n"}}}Content-Length: 174
+
+{"jsonrpc": "2.0", "id": 4, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}, "position": {"line": 1, "character": 21}}}Content-Length: 179
+
+{"jsonrpc": "2.0", "id": 5, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}, "position": {"line": 1, "character": 21}}}Content-Length: 174
+
+{"jsonrpc": "2.0", "id": 6, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}, "position": {"line": 0, "character": 15}}}Content-Length: 179
+
+{"jsonrpc": "2.0", "id": 7, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}, "position": {"line": 0, "character": 15}}}Content-Length: 186
 
 {"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl", "version": 2}, "contentChanges": [{"text": "$decl a 1\n"}]}}Content-Length: 199
 

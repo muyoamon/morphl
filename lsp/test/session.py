@@ -28,6 +28,17 @@ msgs = [
      "params": {"textDocument": {"uri": uri, "languageId": "morphl", "version": 1,
                 "text": "$decl a $call add (1, \"x\")\n$decl s \"é😀\"  $decl b zz\n"
                         "$decl m $import \"nope\"\n"}}},
+    # The index, asked of the open document: `b` follows text needing two UTF-16 units for a
+    # code point, so its position is converted both ways; `add` is the root block's, which
+    # has a type and no definition.
+    {"id": 4, "method": "textDocument/hover",
+     "params": {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 21}}},
+    {"id": 5, "method": "textDocument/definition",
+     "params": {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 21}}},
+    {"id": 6, "method": "textDocument/hover",
+     "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 15}}},
+    {"id": 7, "method": "textDocument/definition",
+     "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 15}}},
     # Clean, then two syntax errors.
     {"method": "textDocument/didChange",
      "params": {"textDocument": {"uri": uri, "version": 2},
@@ -62,6 +73,6 @@ for i, m in enumerate(msgs):
     head = b"content-length" if i == 1 else b"Content-Length"
     extra = b"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\n" if i == 2 else b""
     out.write(extra + head + b": %d\r\n\r\n" % len(body) + body)
-    if i == 6:
+    if i == 10:
         bad = b"{not json"
         out.write(b"Content-Length: %d\r\n\r\n" % len(bad) + bad)
