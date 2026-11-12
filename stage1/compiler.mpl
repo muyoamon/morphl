@@ -167,6 +167,13 @@ $decl infer_complete $func ($decl p proto_parsed, $decl sent "", $decl pre "")
           $call I.strs.val (p.roots), sent, pre, p.cache))
       I.strs.nil
 
+// Every name read or bound in the file, with its definition and no type: find-references'.
+$decl infer_uses $func ($decl p proto_parsed)
+  $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics)))
+      ($call I.infer_file_uses ($call Pa.nodes.val (p.ast), I.root_env, p.base, p.path,
+          $call I.strs.val (p.roots), p.cache))
+      I.strs.nil
+
 $decl infer $func ($decl p proto_parsed)
   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics)))
       ($call infer_ok ($call Pa.nodes.val (p.ast), p.base, p.path, $call I.strs.val (p.roots),

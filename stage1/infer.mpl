@@ -531,6 +531,8 @@ $decl ctx $func () {
   $decl uses     $mut $alloc strs.node
   // The one line of `ientry` whose names are recorded, from 1; 0 records every line.
   $decl iline    $mut $alloc 0
+  // Whether a use records its type: find-references asks every line and needs no types.
+  $decl ityped   $mut $alloc $union (true, false)
   // Completion (lsp/README.md): the name standing for the cursor, the word typed before it,
   // and what is visible there, as `<name>\t<kind>\t<type>` (`comp_add`).
   $decl csent    $mut $alloc ""
@@ -627,7 +629,8 @@ $decl note_lc $func ($decl cx proto_ctx, $decl l 0, $decl c 0, $decl nm "", $dec
     $decl u    $call concat ($call int_to_str (l), $call concat ("\t", $call concat (
                    $call int_to_str (c), $call concat ("\t", $call concat (
                    $call int_to_str ($call len (nm)), $call concat ("\t", $call concat (
-                   $call use_ty (t), $call concat ("\t", site))))))))
+                   $if ($call bval (cx.ityped)) ($call use_ty (t)) "",
+                   $call concat ("\t", site))))))))
     $decl ret2 $do ($set cx.uses ($call strs.cons (u, $call strs.val (cx.uses)))) ()
   }.ret2 ()
 $decl note_at $func ($decl cx proto_ctx, $decl n Pa.proto_node, $decl nm "", $decl t T.proto_ty,
@@ -5798,8 +5801,11 @@ $decl prebind_one $func ($decl cx proto_ctx, $decl s proto_bst,
       ($call T.t_var (id))
   // §3.4: what the completing `$decl` will say, for a short call before it (`bind_def`).
   $decl isd $if ($call is_form (init, "func")) true ($call names_def (pe, init))
+  // The index's site is the completing `$decl`'s, as a read after it finds: one definition
+  // for the uses on either side of it (find-references).
   $decl bound $set s.env ($call site_bind (cx, $call bind_glob ($call bind_if (s.env, nm, ty,
-                 isd), nm, $call bval (cx.atfile)), nm, $call op (it, 0)))
+                 isd), nm, $call bval (cx.atfile)), nm,
+                 $if ($call is_form (comp, "decl")) ($call op (comp, 0)) ($call op (it, 0))))
   $decl noted $set s.fwds ($call fwd_list.cons ($call fwd_ent (nm, id), $call eval_fwds (s.fwds)))
   $decl going $set cx.inprog ($if ($call is_form (init, "func"))
                   ($call hint_list.cons ($call hint_ent (nm, id), cx.inprog))
@@ -6313,6 +6319,23 @@ $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $dec
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
   $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.reverse ($call strs.val (cx.uses), strs.nil))
+}.ret
+
+// Every name read or bound in the file `path`, as `infer_file_index` records them but with
+// no type rendered: what find-references asks, of every line, where rendering each type
+// cost more than the check.
+$decl infer_file_uses $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
+    $decl path "", $decl roots strs.node, $decl dir "") {
+  $decl cx     $call ctx ()
+  $decl cached $set cx.cdir dir
+  $decl rooted $set cx.base base
+  $decl libs   $set cx.roots roots
+  $decl named  $set cx.file path
+  $decl on     $set cx.index true
+  $decl here   $set cx.ientry path
+  $decl bare   $set cx.ityped false
+  $decl t      $call infer_block (cx, e0, items, P.proto_span)
+  $decl ret    $call strs.reverse ($call strs.val (cx.uses), strs.nil)
 }.ret
 
 // `infer_file` with the cursor standing as `sent` (lsp/README.md): the names that could take

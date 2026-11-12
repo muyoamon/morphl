@@ -42,6 +42,15 @@ msgs = [
     # Completion after `ad` in `add`: the root block's names starting with it.
     {"id": 8, "method": "textDocument/completion",
      "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 16}}},
+    # References to `b`, with its definition and without; and the document's symbols.
+    {"id": 9, "method": "textDocument/references",
+     "params": {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 21},
+                "context": {"includeDeclaration": True}}},
+    {"id": 10, "method": "textDocument/references",
+     "params": {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 21},
+                "context": {"includeDeclaration": False}}},
+    {"id": 11, "method": "textDocument/documentSymbol",
+     "params": {"textDocument": {"uri": uri}}},
     # Clean, then two syntax errors.
     {"method": "textDocument/didChange",
      "params": {"textDocument": {"uri": uri, "version": 2},
@@ -76,6 +85,6 @@ for i, m in enumerate(msgs):
     head = b"content-length" if i == 1 else b"Content-Length"
     extra = b"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\n" if i == 2 else b""
     out.write(extra + head + b": %d\r\n\r\n" % len(body) + body)
-    if i == 11:
+    if i == 14:
         bad = b"{not json"
         out.write(b"Content-Length: %d\r\n\r\n" % len(bad) + bad)

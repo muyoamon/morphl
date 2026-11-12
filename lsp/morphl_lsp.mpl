@@ -613,6 +613,91 @@ $decl entry_at $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us (
   $case us ""
 )
 
+// `--refs <buffer> <path> <out> <line> <col> <roots…>`: the uses of the name at line `<line>`,
+// byte column `<col>` (both from 1) — every name in the file whose definition is that name's
+// (`C.infer_uses`, the whole file, no types) — written to `<out>` as a JSON array whose first
+// element is the definition's site and the rest each use's `<line>\t<col>\t<len>`.
+$decl site_of $func ($decl e "")
+  $if ($call eq_str ($call field_at (e, 4, 0), "")) ""
+      ($call spliced ($call field_at (e, 4, 0), "\t", $call spliced ($call field_at (e, 5, 0), "\t",
+           $call field_at (e, 6, 0))))
+$decl pos_of $func ($decl e "")
+  $call spliced ($call field_at (e, 0, 0), "\t", $call spliced ($call field_at (e, 1, 0), "\t",
+      $call field_at (e, 2, 0)))
+$decl to_pstrs $func ($decl xs C.I.strs.node, $decl acc Pa.pstrs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call to_pstrs ($call C.I.strs.val (xs.tail), $call Pa.pstrs.cons (xs.head, acc)),
+  $case xs ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
+)
+$decl refs_go $func ($decl us Pa.pstrs.node, $decl site "", $decl seen Pa.pstrs.node,
+                     $decl a abuild) $match us (
+  $case {$prop tag "cons"} {
+    $decl p    $call pos_of (us.head)
+    $decl hit  $call Co.and ($call eq_str ($call site_of (us.head), site),
+                   $call Co.not ($call Pa.mem_pstr (seen, p)))
+    $decl w    $if hit ($call a.push ($call J.str (p))) ()
+    $decl ret2 $call refs_go (us.tail, site, $if hit ($call Pa.pstrs.cons (p, seen)) seen, a)
+  }.ret2,
+  $case us ()
+)
+$decl refs_mode $func () {
+  $decl path $call arg_at (2)
+  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl l    $call Co.or_else ($call str_to_int ($call arg_at (4)), 1)
+  $decl c    $call Co.or_else ($call str_to_int ($call arg_at (5)), 1)
+  $decl us   $call to_pstrs ($call C.infer_uses ($call C.cached ($call C.parse (src, path,
+                 $call roots_from (6, Pa.pstrs.nil)), $call cache_dir ())), Pa.pstrs.nil)
+  $decl site $call site_of ($call entry_at (us, l, c))
+  $decl a    $call J.array_of ()
+  $decl w0   $call a.push ($call J.str (site))
+  $decl w    $if ($call eq_str (site, "")) () ($call refs_go (us, site, Pa.pstrs.nil, a))
+  $decl wr   $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
+  $decl ret  ()
+}.ret
+
+// `--symbols <buffer> <path> <out>`: the buffer's top-level `$decl`s and `$prop`s, parsed and
+// not typed, each `{name, kind, line, col, children}` with a block's members as its
+// children — LSP's kinds: 2 a module, 5 a template, 12 a function, 13 a value, 14 a prop,
+// 19 a block.
+$decl sym_kind $func ($decl init Pa.proto_node, $decl isprop $union (false, true))
+  $if ($call Pa.is_kw (init, "func")) 12 ($if ($call Pa.is_kw (init, "import")) 2
+  ($if ($call Pa.is_kw (init, "template")) 5
+  ($match init ($case {$prop tag "block"} 19, $case init ($if isprop 14 13)))))
+$decl block_items $func ($decl n Pa.proto_node) $match n (
+  $case {$prop tag "block"} $call Pa.nodes.val (n.items),
+  $case n Pa.nodes.nil
+)
+$fwd syms_json
+$decl sym_obj $func ($decl it Pa.proto_node) {
+  $decl nn   $call Pa.operand (it, 0)
+  $decl init $call Pa.operand (it, 1)
+  $decl kids $call J.array_of ()
+  $decl wk   $call syms_json ($call block_items (init), kids)
+  $decl o    $call J.object ()
+  $decl w1   $call o.put ("name", $call J.str ($call Pa.name_text (nn)))
+  $decl w2   $call o.put ("kind", $call J.num ($call sym_kind (init, $call Pa.is_kw (it, "prop"))))
+  $decl w3   $call o.put ("line", $call J.num (nn.line))
+  $decl w4   $call o.put ("col", $call J.num (nn.col))
+  $decl w5   $call o.put ("children", $call kids.build ())
+  $decl ret  $call o.build ()
+}.ret
+$decl syms_json $func ($decl xs Pa.nodes.node, $decl a abuild) $match xs (
+  $case {$prop tag "cons"}
+    $do ($if ($call Co.or ($call Pa.is_kw (xs.head, "decl"), $call Pa.is_kw (xs.head, "prop")))
+             ($call a.push ($call sym_obj (xs.head))) ())
+        ($call syms_json ($call Pa.nodes.val (xs.tail), a)),
+  $case xs ()
+)
+$decl symbols_mode $func () {
+  $decl src $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl p   $call Pa.parse (src)
+  $decl a   $call J.array_of ()
+  $decl w   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.errs)))
+                ($call syms_json ($call Pa.nodes.val (p.exprs), a)) ()
+  $decl wr  $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
+  $decl ret ()
+}.ret
+
 // The range of `n` bytes from line `l`, byte column `c` (both from 1) of `text`.
 $decl span_range $func ($decl text "", $decl l 0, $decl c 0, $decl n 0) {
   $decl ls  $call line_start (text, l, 0)
@@ -704,6 +789,98 @@ $decl completion $func ($decl id J.null, $decl ps J.null) {
   $decl ret  $call respond (id, $call a.build ())
 }.ret
 
+// A child's answer for the document `uri`, whose text is `text`: the JSON it wrote, or
+// null when it failed.
+$decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more Pa.pstrs.node) {
+  $decl u0  $call unlink (tmp_idx)
+  $decl wb  $call write_file (tmp_buf, text)
+  $decl rc  $call run ($call child_argv (mode, $call uri_path (uri), tmp_idx, more))
+  $decl out $call I.read (tmp_idx)
+  $decl got $match out (
+    $case {$prop tag "some"} $call J.parse (out.v),
+    $case out $call J.err_at ("", 0))
+  $decl ret $match got ($case {$prop tag "ok"} got.v, $case got J.null)
+}.ret
+
+// LSP's find-references: the uses in the document of the name under the position — the
+// definition among them unless `context.includeDeclaration` is false.
+$decl ref_locs $func ($decl xs J.values.node, $decl uri "", $decl text "", $decl skip "",
+                      $decl a abuild) $match xs (
+  $case {$prop tag "cons"} {
+    $decl r    $call J.str_or (xs.head, "")
+    $decl here $call spliced ($call field_at (r, 0, 0), "\t", $call field_at (r, 1, 0))
+    $decl o    $call J.object ()
+    $decl o1   $call o.put ("uri", $call J.str (uri))
+    $decl o2   $call o.put ("range", $call span_range (text, $call int_at (r, 0), $call int_at (r, 1),
+                   $call int_at (r, 2)))
+    $decl w    $if ($call eq_str (here, skip)) () ($call a.push ($call o.build ()))
+    $decl ret2 $call ref_locs (xs.tail, uri, text, skip, a)
+  }.ret2,
+  $case xs ()
+)
+$decl references $func ($decl id J.null, $decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl pos  $call J.get (ps, "position")
+  $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
+  $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
+  $decl incl $call J.bool_or ($call J.get ($call J.get (ps, "context"), "includeDeclaration"), true)
+  $decl text $call docs.get_or (uri, "")
+  $decl got  $if ($call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0))))
+                 ($call child_json ("--refs", uri, text,
+                     $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
+                         $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
+                             ch)), Pa.pstrs.nil))))
+                 J.null
+  $decl xs   $call J.items (got)
+  $decl a    $call J.array_of ()
+  $decl w    $match xs (
+    $case {$prop tag "cons"} {
+      // The definition, as `<file>\t<line>\t<col>`: left out, when asked, where it is in
+      // this document.
+      $decl site $call J.str_or (xs.head, "")
+      $decl skip $if ($call Co.and ($call Co.not (incl),
+                          $call eq_str ($call field_at (site, 0, 0), $call uri_path (uri))))
+                     ($call spliced ($call field_at (site, 1, 0), "\t", $call field_at (site, 2, 0)))
+                     ""
+      $decl ret2 $call ref_locs (xs.tail, uri, text, skip, a)
+    }.ret2,
+    $case xs ())
+  $decl ret  $call respond (id, $call a.build ())
+}.ret
+
+// LSP's document symbols: an `--symbols` child's top-level names, as `DocumentSymbol`s with
+// the name's range for both ranges, since the AST keeps where a form starts and not where it
+// ends.
+$fwd doc_syms
+$decl doc_sym $func ($decl v J.null, $decl text "") {
+  $decl nm   $call J.str_or ($call J.get (v, "name"), "")
+  $decl r    $call span_range (text, $call J.int_or ($call J.get (v, "line"), 1),
+                 $call J.int_or ($call J.get (v, "col"), 1), $call len (nm))
+  $decl kids $call J.array_of ()
+  $decl wk   $call doc_syms ($call J.items ($call J.get (v, "children")), text, kids)
+  $decl o    $call J.object ()
+  $decl o1   $call o.put ("name", $call J.str (nm))
+  $decl o2   $call o.put ("kind", $call J.num ($call J.int_or ($call J.get (v, "kind"), 13)))
+  $decl o3   $call o.put ("range", r)
+  $decl o4   $call o.put ("selectionRange", r)
+  $decl o5   $call o.put ("children", $call kids.build ())
+  $decl ret  $call o.build ()
+}.ret
+$decl doc_syms $func ($decl xs J.values.node, $decl text "", $decl a abuild) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call a.push ($call doc_sym (xs.head, text))) ($call doc_syms (xs.tail, text, a)),
+  $case xs ()
+)
+$decl symbols $func ($decl id J.null, $decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl text $call docs.get_or (uri, "")
+  $decl got  $if ($call docs.has (uri)) ($call child_json ("--symbols", uri, text, Pa.pstrs.nil))
+                 J.null
+  $decl a    $call J.array_of ()
+  $decl w    $call doc_syms ($call J.items (got), text, a)
+  $decl ret  $call respond (id, $call a.build ())
+}.ret
+
 // A `file://` URI for a path: every byte but an unreserved one and `/` escaped (RFC 3986).
 $decl hex_digit $func ($decl d 0) $call slice ("0123456789ABCDEF", d, $call add (d, 1))
 $decl plain_byte $func ($decl b 0)
@@ -762,6 +939,8 @@ $decl capabilities $func () {
   $decl cp   $call J.object ()
   $decl cp1  $call cp.put ("triggerCharacters", $call tc.build ())
   $decl c4   $call caps.put ("completionProvider", $call cp.build ())
+  $decl c5   $call caps.put ("referencesProvider", $call J.boolean (true))
+  $decl c6   $call caps.put ("documentSymbolProvider", $call J.boolean (true))
   $decl info $call J.object ()
   $decl i1   $call info.put ("name", $call J.str ("morphl-lsp"))
   $decl i2   $call info.put ("version", $call J.str ("0.1"))
@@ -857,8 +1036,10 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/hover")) ($call hover (id, ps))
     ($if ($call eq_str (m, "textDocument/definition")) ($call definition (id, ps))
     ($if ($call eq_str (m, "textDocument/completion")) ($call completion (id, ps))
+    ($if ($call eq_str (m, "textDocument/references")) ($call references (id, ps))
+    ($if ($call eq_str (m, "textDocument/documentSymbol")) ($call symbols (id, ps))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call respond_err (id, -32601, $call unknown (m))) ()))))))))))
+    ($if req ($call respond_err (id, -32601, $call unknown (m))) ()))))))))))))
 }.ret
 
 $decl handle_text $func ($decl body "") {
@@ -880,5 +1061,7 @@ $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--check")) ($call check_mode ())
   ($if ($call eq_str ($call arg_at (0), "--index")) ($call index_mode ())
   ($if ($call eq_str ($call arg_at (0), "--complete")) ($call complete_mode ())
-       ($call serve ($call read_message ())))))
+  ($if ($call eq_str ($call arg_at (0), "--refs")) ($call refs_mode ())
+  ($if ($call eq_str ($call arg_at (0), "--symbols")) ($call symbols_mode ())
+       ($call serve ($call read_message ())))))))
   ""

@@ -15,7 +15,13 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "id": 7, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}, "position": {"line": 0, "character": 15}}}Content-Length: 179
 
-{"jsonrpc": "2.0", "id": 8, "method": "textDocument/completion", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}, "position": {"line": 0, "character": 16}}}Content-Length: 186
+{"jsonrpc": "2.0", "id": 8, "method": "textDocument/completion", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}, "position": {"line": 0, "character": 16}}}Content-Length: 220
+
+{"jsonrpc": "2.0", "id": 9, "method": "textDocument/references", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}, "position": {"line": 1, "character": 21}, "context": {"includeDeclaration": true}}}Content-Length: 222
+
+{"jsonrpc": "2.0", "id": 10, "method": "textDocument/references", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}, "position": {"line": 1, "character": 21}, "context": {"includeDeclaration": false}}}Content-Length: 142
+
+{"jsonrpc": "2.0", "id": 11, "method": "textDocument/documentSymbol", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl"}}}Content-Length: 186
 
 {"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///nonexistent/ws/a%20b.mpl", "version": 2}, "contentChanges": [{"text": "$decl a 1\n"}]}}Content-Length: 199
 

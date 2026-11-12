@@ -5,7 +5,9 @@ document is opened, changed or saved, it is parsed and type-checked, and the che
 errors are published against it. It answers **hover** — a name's type — and
 **go-to-definition** — where a name was bound, or, for `M.f` with `M` an `$import`, where
 the module binds `f`. It **completes** a name: what is in scope at the cursor, or after a
-`.` what the target has, starting with the word typed so far.
+`.` what the target has, starting with the word typed so far. It finds a name's
+**references** in the document, and lists the document's **symbols** — its top-level names,
+a block's members under it.
 
 ## Building
 
@@ -114,3 +116,13 @@ binding of each, with its type and whether it is a function — and projecting i
 target type's fields, props or trait members. Text being typed often does not parse; then
 the cursor's line is replaced by the name alone, after the `a.b.` it follows, and if that
 does not parse either there is nothing to offer. `.` triggers it.
+
+**References** are a child too, `--refs <buffer> <path> <out> <line> <col> [roots…]`: it
+indexes every line, rendering no types (`C.infer_uses`), and writes the uses whose definition
+is the one the name at the position has — the definition itself among them, which the server
+leaves out when `includeDeclaration` is false. A `$fwd`'d name's uses before its `$decl` and
+after are one definition's, the `$decl`'s. 3.7s for `intern` in `stage1/lower.mpl`, 274 of
+them. **Symbols** (`--symbols`) only parse: a `$decl` or `$prop` at the top level, with its
+kind from what it is bound to — a function, a module, a template, a block, a prop, a value —
+and a block's members as its children. Both ranges are the name's, since the AST keeps where
+a form starts and not where it ends.
