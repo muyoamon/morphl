@@ -528,6 +528,11 @@ $decl ctx $func () {
   $decl uses     $mut $alloc strs.node
   // The one line of `ientry` whose names are recorded, from 1; 0 records every line.
   $decl iline    $mut $alloc 0
+  // Completion (lsp/README.md): the name standing for the cursor, the word typed before it,
+  // and what is visible there, as `<name>\t<kind>\t<type>` (`comp_add`).
+  $decl csent    $mut $alloc ""
+  $decl cpre     $mut $alloc ""
+  $decl comps    $mut $alloc strs.node
   // Each file's top-level names' sites, as `<file>\t<name>\t<site>`, which a projection
   // onto a module reads (`note_field`).
   $decl msites   $mut $alloc strs.node
@@ -1125,6 +1130,64 @@ $decl note_field $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_proj
     )
 }.ret
 
+// ------------------------------------------------------------------ completion
+//
+// The language server writes `csent`, a name no program binds, where the cursor is; reading
+// it records what could stand there instead (`comp_env`), and projecting it what the target
+// has (`comp_members`) — each name once, the nearest binding's, and only those starting
+// with the word typed so far. LSP's kinds: 2 a method, 3 a function, 5 a field, 6 a value.
+$decl comp_on $func ($decl cx proto_ctx)
+  $if ($call bval (cx.index))
+      ($if ($call bval (cx.quiet)) false
+           ($call eq_str ($call sval (cx.file), $call sval (cx.ientry))))
+      false
+$decl comp_fn $func ($decl t0 T.proto_ty) {
+  $decl t   $call T.unroll ($call deref_ty (t0))
+  $decl ret $match t ($case {$prop tag "func"} true, $case {$prop tag "over"} true, $case t false)
+}.ret
+$decl comp_add $func ($decl cx proto_ctx, $decl nm "", $decl fk "", $decl vk "",
+                      $decl t T.proto_ty)
+  $if ($if ($call starts_at (nm, $call sval (cx.cpre)))
+           ($if ($call starts_at (nm, "$")) false
+                ($if ($call eq_str (nm, $call sval (cx.csent))) false
+                     ($call eq_str ($call find_pre ($call strs.val (cx.comps),
+                         $call concat (nm, "\t")), ""))))
+           false)
+      ($do ($set cx.comps ($call strs.cons ($call concat (nm, $call concat ("\t", $call concat (
+               $if ($call comp_fn (t)) fk vk, $call concat ("\t", $call use_ty (t))))),
+               $call strs.val (cx.comps)))) ())
+      ()
+$decl comp_env $func ($decl cx proto_ctx, $decl e env.node) $match e (
+  $case {$prop tag "cons"}
+    $do ($call comp_add (cx, e.head.name, "3", "6", e.head.ty)) ($call comp_env (cx, e.tail)),
+  $case e ()
+)
+$decl comp_fields $func ($decl cx proto_ctx, $decl fs T.fields.node) $match fs (
+  $case {$prop tag "cons"}
+    $do ($call comp_add (cx, fs.head.name, "2", "5", $call T.tval (fs.head.ty)))
+        ($call comp_fields (cx, $call T.fields.val (fs.tail))),
+  $case fs ()
+)
+$decl comp_props $func ($decl cx proto_ctx, $decl ps T.props.node) $match ps (
+  $case {$prop tag "cons"}
+    $do ($call comp_add (cx, ps.head.name, "2", "5", $call T.tval (ps.head.ty)))
+        ($call comp_props (cx, $call T.props.val (ps.tail))),
+  $case ps ()
+)
+$decl comp_members $func ($decl cx proto_ctx, $decl t0 T.proto_ty) {
+  $decl t   $call T.unroll ($call deref_ty (t0))
+  $decl ret $match t (
+      $case {$prop tag "block"}
+        $do ($call comp_fields (cx, $call T.fields.val (t.fields)))
+            ($call comp_props (cx, $call T.props.val (t.props))),
+      $case {$prop tag "with"}
+        $do ($call comp_props (cx, $call T.props.val (t.props)))
+            ($call comp_members (cx, $call T.tval (t.base))),
+      $case {$prop tag "trait"} $call comp_fields (cx, $call T.fields.val (t.members)),
+      $case t ()
+    )
+}.ret
+
 $fwd infer_proj_rest
 $decl infer_proj_name $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_projn)
   $if ($call is_primitives (n.target)) ($call infer_primitive (cx, n))
@@ -1139,7 +1202,11 @@ $decl infer_proj_rest $func ($decl cx proto_ctx, $decl e env.node, $decl n proto
            ($call err (cx, $call concat ("the root allocator has no member '",
                 $call concat (n.field, "'; it has alloc, free and defer_at (§7.6)")), n)))))
       ($call proj_one (cx, t, n.field, n))
-  $decl ix  $if ($call bval (cx.index)) ($call note_field (cx, e, n, ret)) ()
+  $decl ix  $if ($call bval (cx.index))
+                ($do ($call note_field (cx, e, n, ret))
+                     ($if ($if ($call eq_str (n.field, $call sval (cx.csent))) ($call comp_on (cx))
+                               false)
+                          ($call comp_members (cx, t)) ())) ()
 }.ret
 
 // §5.1's common prefix by position: each member's item, joined — a group joined with a
@@ -6098,7 +6165,11 @@ $decl infer $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node) 
     $decl ret $if f.ok f.ty
         ($call err (cx, $call concat ("unknown name '", $call concat ($call Pa.ov_plain (n.text),
             "'")), n))
-    $decl ix  $if ($call bval (cx.index)) ($call note_use (cx, e, n, n.text, ret)) ()
+    $decl ix  $if ($call bval (cx.index))
+                  ($do ($call note_use (cx, e, n, n.text, ret))
+                       ($if ($if ($call eq_str (n.text, $call sval (cx.csent))) ($call comp_on (cx))
+                                 false)
+                            ($call comp_env (cx, e)) ())) ()
   }.ret,
   $case {$prop tag "group"} $call T.t_group ($call infer_tys (cx, e, n.items, T.tys.nil)),
   $case {$prop tag "block"} $call infer_block (cx, e, n.items, n),
@@ -6152,6 +6223,23 @@ $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $dec
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
   $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.reverse ($call strs.val (cx.uses), strs.nil))
+}.ret
+
+// `infer_file` with the cursor standing as `sent` (lsp/README.md): the names that could take
+// its place, each `<name>\t<kind>\t<type>`, starting with `pre`, nearest binding first.
+$decl infer_file_complete $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
+    $decl path "", $decl roots strs.node, $decl sent "", $decl pre "") {
+  $decl cx     $call ctx ()
+  $decl rooted $set cx.base base
+  $decl libs   $set cx.roots roots
+  $decl named  $set cx.file path
+  $decl on     $set cx.index true
+  $decl here   $set cx.ientry path
+  $decl none   $set cx.iline -1
+  $decl s1     $set cx.csent sent
+  $decl s2     $set cx.cpre pre
+  $decl t      $call infer_block (cx, e0, items, P.proto_span)
+  $decl ret    $call strs.reverse ($call strs.val (cx.comps), strs.nil)
 }.ret
 
 // `base` is the directory `$import` resolves from; it defaults to the working

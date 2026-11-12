@@ -471,6 +471,62 @@ $decl check_doc $func ($decl uri "") {
     $case t ())
 }.ret
 
+// `--complete <buffer> <path> <out> <line> <col> <roots…>`: what could stand at line `<line>`,
+// byte column `<col>` (both from 1) — the names in scope there, or after a `.` the target's
+// members — that start with the word typed before it (`C.infer_complete`), written to
+// `<out>` as a JSON array of `<name>\t<kind>\t<type>`. The word is replaced by a name no
+// program binds, and the buffer checked with it; text being typed often does not parse, so
+// when it does not, the line is replaced by that name alone, after the `a.b.` it follows.
+$decl sentinel "mpl__cursor__"
+$decl is_word $func ($decl c 0)
+  $if ($call Co.or ($call Co.and ($call lt (96, c), $call lt (c, 123)),
+                    $call Co.and ($call lt (64, c), $call lt (c, 91)))) true
+      ($if ($call Co.and ($call lt (47, c), $call lt (c, 58))) true ($call eq (c, 95)))
+// Where the run of word bytes (and, `dots`, dots) ending at `i` starts, not before `lo`.
+$decl word_from $func ($decl s "", $decl i 0, $decl lo 0, $decl dots $union (false, true))
+  $if ($call Co.and ($call lt (lo, i),
+                     $call Co.or ($call is_word ($call byte (s, $call sub (i, 1))),
+                         $call Co.and (dots, $call eq ($call byte (s, $call sub (i, 1)), 46)))))
+      ($call word_from (s, $call sub (i, 1), lo, dots)) i
+$decl word_end $func ($decl s "", $decl i 0, $decl e 0)
+  $if ($call Co.and ($call lt (i, e), $call is_word ($call byte (s, i))))
+      ($call word_end (s, $call add (i, 1), e)) i
+$decl spliced $func ($decl a "", $decl b "", $decl c "") {
+  $decl t   $call S.text ()
+  $decl w1  $call t.write (a)
+  $decl w2  $call t.write (b)
+  $decl w3  $call t.write (c)
+  $decl ret $call S.copy_out ($call t.view ())
+}.ret
+$decl parses $func ($decl p ($call C.parse ("", "", Pa.pstrs.nil)))
+  $call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics))
+$decl complete_mode $func () {
+  $decl path $call arg_at (2)
+  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl l    $call Co.or_else ($call str_to_int ($call arg_at (4)), 1)
+  $decl c    $call Co.or_else ($call str_to_int ($call arg_at (5)), 1)
+  $decl rs   $call roots_from (6, Pa.pstrs.nil)
+  $decl ls   $call line_start (src, l, 0)
+  $decl le   $call line_end (src, ls)
+  $decl cur  $call Co.min ($call add (ls, $call Co.max ($call sub (c, 1), 0)), le)
+  $decl ws   $call word_from (src, cur, ls, false)
+  $decl pre  $call slice (src, ws, cur)
+  // What follows the cursor in the same word goes too.
+  $decl tail $call word_end (src, cur, le)
+  $decl p1   $call C.parse ($call spliced ($call slice (src, 0, ws), sentinel,
+                 $call slice (src, tail, $call len (src))), path, rs)
+  $decl cs   $call word_from (src, ws, ls, true)
+  $decl p2   $call C.parse ($call spliced ($call slice (src, 0, ls),
+                 $call spliced ($call slice (src, cs, ws), sentinel, ""),
+                 $call slice (src, le, $call len (src))), path, rs)
+  $decl got  $if ($call parses (p1)) ($call C.infer_complete (p1, sentinel, pre))
+                 ($if ($call parses (p2)) ($call C.infer_complete (p2, sentinel, pre)) C.I.strs.nil)
+  $decl a    $call J.array_of ()
+  $decl w    $call uses_json (got, a)
+  $decl wr   $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
+  $decl ret  ()
+}.ret
+
 // ------------------------------------------------------------------ the index
 
 // What an `--index` child says of line `l` (from 1) of the document: nothing when it fails,
@@ -584,6 +640,46 @@ $decl hover $func ($decl id J.null, $decl ps J.null) {
   }.ret2)
 }.ret
 
+// LSP's completion: an `--complete` child's names for the position, each with its kind and,
+// as its detail, its type. Nothing when the document is not open or the child fails.
+$decl comp_item $func ($decl e "") {
+  $decl o   $call J.object ()
+  $decl w1  $call o.put ("label", $call J.str ($call field_at (e, 0, 0)))
+  $decl w2  $call o.put ("kind", $call J.num ($call int_at (e, 1)))
+  $decl w3  $call o.put ("detail", $call J.str ($call field_at (e, 2, 0)))
+  $decl ret $call o.build ()
+}.ret
+$decl comp_items $func ($decl xs Pa.pstrs.node, $decl a abuild) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call a.push ($call comp_item (xs.head))) ($call comp_items (xs.tail, a)),
+  $case xs ()
+)
+$decl completion $func ($decl id J.null, $decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl pos  $call J.get (ps, "position")
+  $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
+  $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
+  $decl text $call docs.get_or (uri, "")
+  $decl xs   $if ($call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0)))) {
+    $decl u0   $call unlink (tmp_idx)
+    $decl wb   $call write_file (tmp_buf, text)
+    $decl rc   $call run ($call child_argv ("--complete", $call uri_path (uri), tmp_idx,
+                   $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
+                       $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
+                           ch)), Pa.pstrs.nil))))
+    $decl out  $call I.read (tmp_idx)
+    $decl got  $match out (
+      $case {$prop tag "some"} $call J.parse (out.v),
+      $case out $call J.err_at ("", 0))
+    $decl ret2 $match got (
+      $case {$prop tag "ok"} $call pstrs_of ($call J.items (got.v), Pa.pstrs.nil),
+      $case got Pa.pstrs.nil)
+  }.ret2 Pa.pstrs.nil
+  $decl a    $call J.array_of ()
+  $decl w    $call comp_items (xs, a)
+  $decl ret  $call respond (id, $call a.build ())
+}.ret
+
 // A `file://` URI for a path: every byte but an unreserved one and `/` escaped (RFC 3986).
 $decl hex_digit $func ($decl d 0) $call slice ("0123456789ABCDEF", d, $call add (d, 1))
 $decl plain_byte $func ($decl b 0)
@@ -637,6 +733,11 @@ $decl capabilities $func () {
   $decl c1   $call caps.put ("textDocumentSync", $call sync.build ())
   $decl c2   $call caps.put ("hoverProvider", $call J.boolean (true))
   $decl c3   $call caps.put ("definitionProvider", $call J.boolean (true))
+  $decl tc   $call J.array_of ()
+  $decl tc1  $call tc.push ($call J.str ("."))
+  $decl cp   $call J.object ()
+  $decl cp1  $call cp.put ("triggerCharacters", $call tc.build ())
+  $decl c4   $call caps.put ("completionProvider", $call cp.build ())
   $decl info $call J.object ()
   $decl i1   $call info.put ("name", $call J.str ("morphl-lsp"))
   $decl i2   $call info.put ("version", $call J.str ("0.1"))
@@ -731,8 +832,9 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/didClose")) ($call closed (ps))
     ($if ($call eq_str (m, "textDocument/hover")) ($call hover (id, ps))
     ($if ($call eq_str (m, "textDocument/definition")) ($call definition (id, ps))
+    ($if ($call eq_str (m, "textDocument/completion")) ($call completion (id, ps))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call respond_err (id, -32601, $call unknown (m))) ())))))))))
+    ($if req ($call respond_err (id, -32601, $call unknown (m))) ()))))))))))
 }.ret
 
 $decl handle_text $func ($decl body "") {
@@ -753,5 +855,6 @@ $decl serve $func ($decl m ($call read_message ())) $match m (
 $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--check")) ($call check_mode ())
   ($if ($call eq_str ($call arg_at (0), "--index")) ($call index_mode ())
-       ($call serve ($call read_message ()))))
+  ($if ($call eq_str ($call arg_at (0), "--complete")) ($call complete_mode ())
+       ($call serve ($call read_message ())))))
   ""

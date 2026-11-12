@@ -147,6 +147,14 @@ $decl infer_index $func ($decl p proto_parsed, $decl line 0)
     $decl ret2 $call indexed ($call Pa.diags.val (r.errs), $call I.strs.val (r.uses))
   }.ret2 ($call indexed ($call Pa.diags.val (p.diagnostics), I.strs.nil))
 
+// Completion's (lsp/README.md): with the name `sent` written where the cursor is, what could
+// stand there, starting with `pre` — or nothing, for a file that does not parse.
+$decl infer_complete $func ($decl p proto_parsed, $decl sent "", $decl pre "")
+  $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics)))
+      ($call I.infer_file_complete ($call Pa.nodes.val (p.ast), I.root_env, p.base, p.path,
+          $call I.strs.val (p.roots), sent, pre))
+      I.strs.nil
+
 $decl infer $func ($decl p proto_parsed)
   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics)))
       ($call infer_ok ($call Pa.nodes.val (p.ast), p.base, p.path, $call I.strs.val (p.roots)))

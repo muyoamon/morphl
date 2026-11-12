@@ -4,7 +4,8 @@ A language server for morphl, over stdio (LSP 3.17). It reports **diagnostics**:
 document is opened, changed or saved, it is parsed and type-checked, and the checker's
 errors are published against it. It answers **hover** — a name's type — and
 **go-to-definition** — where a name was bound, or, for `M.f` with `M` an `$import`, where
-the module binds `f`. Completion is not there yet.
+the module binds `f`. It **completes** a name: what is in scope at the cursor, or after a
+`.` what the target has, starting with the word typed so far.
 
 ## Building
 
@@ -95,3 +96,12 @@ order, shadowing, `$fwd`, props visible throughout their block — rather than a
 resolver's. A name the root block binds has a type and no definition. A field of a value
 (`x.f`) has a type and no definition, since a block's type does not say where its fields
 were written.
+
+**Completion** is a child of the same kind, `morphl-lsp --complete <buffer> <path> <out>
+<line> <col> [roots…]`. It replaces the word at the cursor with a name no program binds,
+`mpl__cursor__`, and checks the buffer with it (`C.infer_complete`): reading that name
+records every name the environment there holds that starts with the word — the nearest
+binding of each, with its type and whether it is a function — and projecting it records the
+target type's fields, props or trait members. Text being typed often does not parse; then
+the cursor's line is replaced by the name alone, after the `a.b.` it follows, and if that
+does not parse either there is nothing to offer. `.` triggers it.

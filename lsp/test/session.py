@@ -39,6 +39,9 @@ msgs = [
      "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 15}}},
     {"id": 7, "method": "textDocument/definition",
      "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 15}}},
+    # Completion after `ad` in `add`: the root block's names starting with it.
+    {"id": 8, "method": "textDocument/completion",
+     "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 16}}},
     # Clean, then two syntax errors.
     {"method": "textDocument/didChange",
      "params": {"textDocument": {"uri": uri, "version": 2},
@@ -73,6 +76,6 @@ for i, m in enumerate(msgs):
     head = b"content-length" if i == 1 else b"Content-Length"
     extra = b"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\n" if i == 2 else b""
     out.write(extra + head + b": %d\r\n\r\n" % len(body) + body)
-    if i == 10:
+    if i == 11:
         bad = b"{not json"
         out.write(b"Content-Length: %d\r\n\r\n" % len(bad) + bad)
