@@ -4880,12 +4880,29 @@ $decl iface_read $func ($decl cx proto_ctx, $decl key "", $decl h 0) {
 }.ret
 
 // §10.7 makes a `$template`'s body part of its module's interface, and a type cannot
-// carry a body — so a module exporting one is never cached. `prelude` is the only such
-// module in stage 1 and checks in 0.07s, so the exception is free. Asked by short name
-// rather than by scanning for `$template`, because the scan would have to parse the
-// module to answer and the answer is needed before the parse is worth doing.
-$decl cacheable $func ($decl key "")
-  $call not ($call eq_str ($call short_of (key), "prelude"))
+// carry a body — so a module holding one anywhere is never cached, nor one with an
+// `$override`, which splices one. `prelude` was the only such module in stage 1; `std/`
+// has more — `std/list`, `std/vec`, `std/map` — and a cached `std/vec` lost `vec`'s body,
+// and `$specialize V.vec 0` with it. Asked of the syntax, which a load parses anyway:
+// the compiler's own modules write `$template` in comments and in strings they parse.
+$fwd tmpl_in
+$decl tmpl_in_all $func ($decl xs Pa.nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call tmpl_in (xs.head)) true ($call tmpl_in_all ($call Pa.nodes.val (xs.tail))),
+  $case xs false
+)
+$decl tmpl_in $func ($decl n Pa.proto_node) $match n (
+  $case {$prop tag "form"}
+    $if ($call P.or ($call eq_str (n.keyword, "template"), $call eq_str (n.keyword, "override")))
+        true ($call tmpl_in_all ($call Pa.nodes.val (n.operands))),
+  $case {$prop tag "group"}      $call tmpl_in_all ($call Pa.nodes.val (n.items)),
+  $case {$prop tag "block"}      $call tmpl_in_all ($call Pa.nodes.val (n.items)),
+  $case {$prop tag "proj_name"}  $call tmpl_in (n.target),
+  $case {$prop tag "proj_index"} $call tmpl_in (n.target),
+  $case n false
+)
+$decl cacheable $func ($decl key "", $decl xs Pa.nodes.node)
+  $if ($call eq_str ($call short_of (key), "prelude")) false ($call not ($call tmpl_in_all (xs)))
 
 $decl cache_on $func ($decl cx proto_ctx)
   $call not ($call eq_str ($call sval (cx.cdir), ""))
@@ -4918,6 +4935,28 @@ $decl key_imports $func ($decl cx proto_ctx, $decl ns strs.node, $decl n Pa.prot
   $case ns acc
 )
 
+// A module's top-level names and where they are written, from its syntax alone, for a
+// module whose type came from the interface cache and so was never typed here.
+$decl binder_form $func ($decl it Pa.proto_node)
+  $if ($call is_form (it, "decl")) true
+      ($if ($call is_form (it, "fwd")) true ($call is_form (it, "prop")))
+$decl syn_site $func ($decl key "", $decl n Pa.proto_node) {
+  $decl sp  $call P.span_of (n)
+  $decl ret $call concat ($call msite_key (key, $call name_of (n)), $call concat (key,
+                $call concat ("\t", $call concat ($call int_to_str (sp.line), $call concat ("\t",
+                $call int_to_str (sp.col))))))
+}.ret
+$decl note_members_syn $func ($decl cx proto_ctx, $decl key "", $decl xs Pa.nodes.node)
+    $match xs (
+  $case {$prop tag "cons"}
+    $do ($if ($if ($call bval (cx.index)) ($call binder_form (xs.head)) false)
+             ($do ($set cx.msites ($call strs.cons ($call syn_site (key, $call op (xs.head, 0)),
+                      $call strs.val (cx.msites)))) ())
+             ())
+        ($call note_members_syn (cx, key, $call Pa.nodes.val (xs.tail))),
+  $case xs ()
+)
+
 $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.proto_node) {
   $decl marked $set cx.mods
       ($call mod_list.cons ($call mod_ent (key, "loading", T.t_bot), $call eval_mods (cx.mods)))
@@ -4943,7 +4982,8 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
           // never inferred. A miss infers it and writes the interface for next
           // time. `cacheable` excludes `prelude`, whose `$template` makes its
           // interface its body (§10.7).
-          $decl ok  $call and ($call cache_on (cx), $call cacheable (key))
+          $decl ok  $call and ($call cache_on (cx),
+                        $call cacheable (key, $call Pa.nodes.val (p.exprs)))
           // The imports first, whether or not this module is cacheable: they are
           // what the key is made of, and inferring this body would load them
           // anyway.
@@ -4954,11 +4994,17 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
           $decl got $if ok ($call iface_read (cx, key, ih)) proto_ires
           $decl cnt $if got.hit ($set cx.nhit ($call add ($call ival (cx.nhit), 1)))
                         ($if ok ($set cx.nmiss ($call add ($call ival (cx.nmiss), 1))) 0)
+          // A hit types nothing, so the index's sites for `M.f` are read off the syntax.
+          $decl syn $if got.hit ($call note_members_syn (cx, key, $call Pa.nodes.val (p.exprs))) ()
           $decl res $if got.hit got {
+            $decl ne0     $call Pa.diags.length (cx.errs, 0)
             $decl outer   $call sval (cx.file)
             $decl entered $set cx.file key
             $decl t       $call infer_block (cx, root_env, p.exprs, P.proto_span)
             $decl left    $set cx.file outer
+            // Only a module that typed clean is stored: a hit loads the type alone, so a
+            // stored module's errors would never be reported again.
+            $decl clean   $call eq_int ($call Pa.diags.length (cx.errs, 0), ne0)
             // Serialised once: written if this module is cacheable, and hashed
             // either way, because an importer's key needs the hash even for a
             // module whose interface is not stored. A module that is not
@@ -4966,7 +5012,7 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
             // conservative — a comment in `prelude` invalidates everything —
             // and right, since §10.7 makes a prelude change whole-program.
             $decl str   $if ok ($call Y.show_ty (t)) ""
-            $decl wrote $if ok ($call iface_write (cx, key, ih, str)) 0
+            $decl wrote $if ($if ok clean false) ($call iface_write (cx, key, ih, str)) 0
             $decl h       $if ok ($call T.hash_str (str, 0, 19))
                               ($call T.hash_str (src, 0, 23))
             $decl ret4       $call ires (t, h, false)
@@ -6230,16 +6276,23 @@ $decl stamp_file $func ($decl xs Pa.diags.node, $decl path "", $decl acc Pa.diag
 )
 
 // §3.3: "A source file is a block."
-$decl infer_file $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
-    $decl path "", $decl roots strs.node) {
+// With §9's interface cache in `dir` when it is not "" (`check_cached`'s): a module whose
+// interface is stored there for its source and imports is read, not typed.
+$decl infer_file_c $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
+    $decl path "", $decl roots strs.node, $decl dir "") {
   $decl cx     $call ctx ()
   $decl rooted $set cx.base base
   $decl libs   $set cx.roots roots
   $decl named  $set cx.file path
+  $decl cached $set cx.cdir dir
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
   $decl ret    $call result (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.val (cx.ualloc))
 }.ret
+
+$decl infer_file $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
+    $decl path "", $decl roots strs.node)
+  $call infer_file_c (items, e0, base, path, roots, "")
 
 // `infer_file` with the language server's index on (lsp/README.md): the result has `uses`
 // too, oldest first — every name read or bound on line `line` of the file `path` itself (on
@@ -6248,8 +6301,9 @@ $decl infer_file $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base
 $decl iresult $func ($decl t T.proto_ty, $decl ds Pa.diags.node, $decl us strs.node)
   { $decl ty t  $decl errs ds  $decl uses us }
 $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
-    $decl path "", $decl roots strs.node, $decl line 0) {
+    $decl path "", $decl roots strs.node, $decl line 0, $decl dir "") {
   $decl cx     $call ctx ()
+  $decl cached $set cx.cdir dir
   $decl rooted $set cx.base base
   $decl libs   $set cx.roots roots
   $decl named  $set cx.file path
@@ -6264,8 +6318,9 @@ $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $dec
 // `infer_file` with the cursor standing as `sent` (lsp/README.md): the names that could take
 // its place, each `<name>\t<kind>\t<type>`, starting with `pre`, nearest binding first.
 $decl infer_file_complete $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
-    $decl path "", $decl roots strs.node, $decl sent "", $decl pre "") {
+    $decl path "", $decl roots strs.node, $decl sent "", $decl pre "", $decl dir "") {
   $decl cx     $call ctx ()
+  $decl cached $set cx.cdir dir
   $decl rooted $set cx.base base
   $decl libs   $set cx.roots roots
   $decl named  $set cx.file path

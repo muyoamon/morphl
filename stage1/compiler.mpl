@@ -54,11 +54,23 @@ $decl array      $primitives.array
 
 // `roots` are the library roots `$import` falls back to after `base` (§4.14's search
 // roots, `Pa.resolve_import`): appended last, as §10.9 asks of an interface.
+// `cache` is §9's interface cache for inference (`cached`): a directory, or "" for none.
+// Last, so a reader of the fields before it is unchanged (§5.1).
+$decl parsed_c $func ($decl a Pa.nodes.node, $decl p "", $decl b "", $decl d Pa.diags.node,
+                      $decl rs I.strs.node, $decl c "")
+  { $decl ast a  $decl path p  $decl base b  $decl diagnostics d  $decl roots rs  $decl cache c }
 $decl parsed $func ($decl a Pa.nodes.node, $decl p "", $decl b "", $decl d Pa.diags.node,
                     $decl rs I.strs.node)
-  { $decl ast a  $decl path p  $decl base b  $decl diagnostics d  $decl roots rs }
+  $call parsed_c (a, p, b, d, rs, "")
 
 $decl proto_parsed $call parsed (Pa.nodes.nil, "", "", Pa.diags.nil, I.strs.nil)
+
+// `p` with inference reading and writing module interfaces in `dir` (§9): a module whose
+// stored interface matches its source and its imports' is read rather than typed, and
+// only a module that typed with no diagnostic is stored. For `infer` and the language
+// server's two; `check` ignores it, since lowering needs what typing a module records.
+$decl cached $func ($decl p proto_parsed, $decl dir "")
+  $call parsed_c (p.ast, p.path, p.base, p.diagnostics, p.roots, dir)
 
 $decl checked $func ($decl pr IR.proto_program, $decl d Pa.diags.node)
   { $decl program pr  $decl diagnostics d }
@@ -130,8 +142,8 @@ $decl typed $func ($decl t T.proto_ty, $decl d Pa.diags.node, $decl ua I.strs.no
   { $decl ty t  $decl diagnostics d  $decl ualloc ua }
 
 $decl infer_ok $func ($decl items Pa.nodes.node, $decl base "", $decl path "",
-                      $decl roots I.strs.node) {
-  $decl r   $call I.infer_file (items, I.root_env, base, path, roots)
+                      $decl roots I.strs.node, $decl dir "") {
+  $decl r   $call I.infer_file_c (items, I.root_env, base, path, roots, dir)
   $decl ret $call typed (r.ty, $call Pa.diags.val (r.errs), $call I.strs.val (r.ualloc))
 }.ret
 
@@ -143,7 +155,7 @@ $decl indexed $func ($decl d Pa.diags.node, $decl us I.strs.node)
 $decl infer_index $func ($decl p proto_parsed, $decl line 0)
   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics))) {
     $decl r    $call I.infer_file_index ($call Pa.nodes.val (p.ast), I.root_env, p.base, p.path,
-                   $call I.strs.val (p.roots), line)
+                   $call I.strs.val (p.roots), line, p.cache)
     $decl ret2 $call indexed ($call Pa.diags.val (r.errs), $call I.strs.val (r.uses))
   }.ret2 ($call indexed ($call Pa.diags.val (p.diagnostics), I.strs.nil))
 
@@ -152,12 +164,13 @@ $decl infer_index $func ($decl p proto_parsed, $decl line 0)
 $decl infer_complete $func ($decl p proto_parsed, $decl sent "", $decl pre "")
   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics)))
       ($call I.infer_file_complete ($call Pa.nodes.val (p.ast), I.root_env, p.base, p.path,
-          $call I.strs.val (p.roots), sent, pre))
+          $call I.strs.val (p.roots), sent, pre, p.cache))
       I.strs.nil
 
 $decl infer $func ($decl p proto_parsed)
   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics)))
-      ($call infer_ok ($call Pa.nodes.val (p.ast), p.base, p.path, $call I.strs.val (p.roots)))
+      ($call infer_ok ($call Pa.nodes.val (p.ast), p.base, p.path, $call I.strs.val (p.roots),
+          p.cache))
       ($call typed (T.t_bot, $call Pa.diags.val (p.diagnostics)))
 
 
@@ -179,7 +192,7 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
 
 $decl check_ok $func ($decl items Pa.nodes.node, $decl base "", $decl path "",
                       $decl roots I.strs.node) {
-  $decl r   $call infer_ok (items, base, path, roots)
+  $decl r   $call infer_ok (items, base, path, roots, "")
   $decl ret $if ($call Pa.diags.is_nil ($call Pa.diags.val (r.diagnostics)))
       ($call lower_ok (items, r.ty, base, path, $call I.strs.val (r.ualloc), roots))
       ($call checked (empty_program, $call Pa.diags.val (r.diagnostics)))

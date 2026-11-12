@@ -36,10 +36,34 @@ $decl c_getpid $extern "int getpid(void)" $func () 0
 $decl c_unlink $extern "int unlink(const char *)" $func ($decl p 0) 0
 $decl c_exit   $extern "void exit(int)" $func ($decl code 0) ()
 $decl c_getenv $extern "char *getenv(const char *)" $func ($decl name 0) 0
+$decl c_mkdir  $extern "int mkdir(const char *, int)" $func ($decl p 0, $decl mode 0) 0
 
 $decl argv   $call args ()
 $decl nargv  $call alen (argv)
 $decl arg_at $func ($decl i 0) $if ($call lt (i, nargv)) ($call Co.sval ($call at (argv, i))) ""
+
+$decl env_or $func ($decl name "", $decl d "") {
+  $decl p   $call c_getenv ($call I.c_path (name))
+  $decl ret $if ($call eq (p, 0)) d
+                ($call Co.or_else ($call $primitives.str_from_ptr (p, $call I.c_strlen (p)), d))
+}.ret
+
+// §9's interface cache for the children: `$XDG_RUNTIME_DIR/morphl-lsp-cache`, made if it is
+// not there, so a module that did not change since the last check is read rather than typed
+// — most of a check of a file importing the compiler. None without `$XDG_RUNTIME_DIR`:
+// `/tmp` is shared, and a stored interface is trusted as the module's type.
+$decl cache_in $func ($decl rt "") {
+  $decl t   $call S.text ()
+  $decl w1  $call t.write (rt)
+  $decl w2  $call t.write ("/morphl-lsp-cache")
+  $decl d   $call S.copy_out ($call t.view ())
+  $decl mk  $call c_mkdir ($call I.c_path (d), 448)
+  $decl ret d
+}.ret
+$decl cache_dir $func () {
+  $decl rt  $call env_or ("XDG_RUNTIME_DIR", "")
+  $decl ret $if ($call eq_str (rt, "")) "" ($call cache_in (rt))
+}.ret
 
 // ---------------------------------------------------------------- the checker
 
@@ -69,7 +93,8 @@ $decl diags_json $func ($decl ds Pa.diags.node, $decl path "", $decl a abuild) $
 $decl check_mode $func () {
   $decl path $call arg_at (2)
   $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
-  $decl t    $call C.infer ($call C.parse (src, path, $call roots_from (4, Pa.pstrs.nil)))
+  $decl t    $call C.infer ($call C.cached ($call C.parse (src, path,
+                 $call roots_from (4, Pa.pstrs.nil)), $call cache_dir ()))
   $decl a    $call J.array_of ()
   $decl w    $call diags_json (t.diagnostics, path, a)
   $decl wr   $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
@@ -90,8 +115,8 @@ $decl index_mode $func () {
   $decl path $call arg_at (2)
   $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
   $decl line $call Co.or_else ($call str_to_int ($call arg_at (4)), 0)
-  $decl t    $call C.infer_index ($call C.parse (src, path, $call roots_from (5, Pa.pstrs.nil)),
-                 line)
+  $decl t    $call C.infer_index ($call C.cached ($call C.parse (src, path,
+                 $call roots_from (5, Pa.pstrs.nil)), $call cache_dir ()), line)
   $decl a    $call J.array_of ()
   $decl w    $call uses_json (t.uses, a)
   $decl wr   $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
@@ -110,11 +135,6 @@ $decl st {
 // Where a check's text and answer go, one pair per server: in `$XDG_RUNTIME_DIR`, which
 // only its user can reach, since a name another user could guess and link elsewhere would
 // have `write_file` write through the link; `/tmp` when it is not set.
-$decl env_or $func ($decl name "", $decl d "") {
-  $decl p   $call c_getenv ($call I.c_path (name))
-  $decl ret $if ($call eq (p, 0)) d
-                ($call Co.or_else ($call $primitives.str_from_ptr (p, $call I.c_strlen (p)), d))
-}.ret
 $decl tmp_dir $call env_or ("XDG_RUNTIME_DIR", "/tmp")
 // `<dir>/morphl-lsp-<pid><ext>`.
 $decl tmp_name $func ($decl ext "") {
@@ -519,8 +539,12 @@ $decl complete_mode $func () {
   $decl p2   $call C.parse ($call spliced ($call slice (src, 0, ls),
                  $call spliced ($call slice (src, cs, ws), sentinel, ""),
                  $call slice (src, le, $call len (src))), path, rs)
-  $decl got  $if ($call parses (p1)) ($call C.infer_complete (p1, sentinel, pre))
-                 ($if ($call parses (p2)) ($call C.infer_complete (p2, sentinel, pre)) C.I.strs.nil)
+  $decl cd   $call cache_dir ()
+  $decl got  $if ($call parses (p1))
+                 ($call C.infer_complete ($call C.cached (p1, cd), sentinel, pre))
+                 ($if ($call parses (p2))
+                      ($call C.infer_complete ($call C.cached (p2, cd), sentinel, pre))
+                      C.I.strs.nil)
   $decl a    $call J.array_of ()
   $decl w    $call uses_json (got, a)
   $decl wr   $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
