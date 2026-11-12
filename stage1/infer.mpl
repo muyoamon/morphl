@@ -5671,11 +5671,22 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   // pass an answer whose errors were swallowed — a body typed at a placeholder, or a
   // depth-limit chain — and the loud pass would never type it to report them. So the
   // outermost quiet pass puts the memo back as it found it; inside one, repeats still hit.
+  //
+  // Nor what it noted of places (§5.3a): typed against placeholders, a call to a later
+  // sibling is ⊥, which `check_one` takes for a value coerced to a trait object over its
+  // own slot, and the loud pass, which retypes every prop, has nothing to overwrite that
+  // with — so a prop written above the one it calls was refused (`prop_places.mpl`).
   $decl q0     $call bval (cx.quiet)
   $decl mm0    $call eval_memo (cx.memo)
+  $decl pl0    $call strs.val (cx.placed)
+  $decl sr0    $call strs.val (cx.slotref)
+  $decl sc0    $call strs.val (cx.setchk)
+  $decl st0    $call strs.val (cx.settrait)
   $decl hushed $set cx.quiet true
   $decl peA    $call prop_pass (cx, pe0, items, pe0, rn)
   $decl heard  $set cx.quiet q0
+  $decl unpl   $do ($set cx.placed pl0) ($do ($set cx.slotref sr0)
+                   ($do ($set cx.setchk sc0) ($set cx.settrait st0)))
   $decl unmemo $set cx.memo ($if q0 ($call eval_memo (cx.memo)) mm0)
   $decl pe     $call prop_pass (cx, pe0, items, peA, rn)
   $decl s      $call bst (pe)

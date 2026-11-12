@@ -1818,6 +1818,16 @@ $decl has_recvfn $func ($decl st proto_lst, $decl i 0)
 
 $decl is_name_at $func ($decl n Pa.proto_node) $match n ($case {$prop tag "name"} true, $case n false)
 
+// Whether a name's own storage can be taken (§4.13): a slot, a capture or a global's static,
+// as `verify` asks. A name bound to a prop lowers to the prop's value, which has none, so a
+// trait object of it refers to fresh frame storage as for any other value.
+$decl addr_at $func ($decl n Pa.proto_node, $decl r IR.proto_expr)
+  $if ($call is_name_at (n)) ($match r (
+      $case {$prop tag "local"}   true,
+      $case {$prop tag "capture"} true,
+      $case {$prop tag "global"}  true,
+      $case r false)) false
+
 // Whether evaluating `x` can be skipped: it reads a name or is a literal, and a block of
 // such things. Anything else may have an effect, which §7.1 runs.
 $fwd ir_pure
@@ -1892,7 +1902,8 @@ $decl recv_wrap $func ($decl st proto_lst, $decl raw proto_lres, $decl tgt proto
                               false)
           $decl cap0 $if inj ($call IR.e_new (rk, $call IR.e_copy ($call intern (st, pt), tgt.ir)))
                      ($if isr raw.ir
-                         ($if ($call is_name_at (x)) ($call IR.e_addr (ok, raw.ir))
+                         ($if ($call addr_at (x, $call IR.eval (raw.ir)))
+                              ($call IR.e_addr (ok, raw.ir))
                               ($call IR.e_new (ok, tgt.ir))))
           $decl cap  $if ($if same true inj) cap0 ($call IR.e_copy (rk, cap0))
           $decl ret2 $call lres ($call IR.e_closure (ir.ty, ir.fn,
@@ -2877,7 +2888,8 @@ $decl tobj_of $func ($decl st proto_lst, $decl raw proto_lres, $decl x Pa.proto_
   $decl ret $if ($call T.is_trait (v)) ($call as_value (st, raw)) {
     $decl rft  $call T.t_ref ("", v)
     $decl rir  $if ($call is_ref_ty ($call T.unroll (raw.ty))) raw.ir
-                   ($if ($call is_name_node (x)) ($call IR.e_addr ($call intern (st, rft), raw.ir))
+                   ($if ($call addr_at (x, $call IR.eval (raw.ir)))
+                        ($call IR.e_addr ($call intern (st, rft), raw.ir))
                         ($call IR.e_new ($call intern (st, rft), raw.ir)))
     // Through a `μ`: a trait taken inside its own block is one (`self_knot`).
     $decl wu   $call T.unroll (want)
