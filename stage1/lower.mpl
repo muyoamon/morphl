@@ -881,11 +881,11 @@ $decl lstate $func () {
   // a module both produce them and both reach this one list, which is why it
   // lives here rather than being threaded through either walk.
   $decl effs   $mut $alloc IR.effects.node
-  // §4.14: an `$import` resolves relative to the entry file, and a module
-  // sees "the root block plus what it imports, nothing else" — so both have
+  // §4.14: a logical `$import` resolves from the entry file's directory first, and a
+  // module sees "the root block plus what it imports, nothing else" — so both have
   // to be reachable from wherever an import is lowered.
   $decl base    $mut $alloc ""
-  // The library roots `$import` falls back to (`Pa.resolve_import`), from `compiler`.
+  // The resolver `$import` reads (`Pa.resolve_from`): roots, and map entries, from `compiler`.
   $decl roots   $mut $alloc strs.node
   $decl rootenv $mut $alloc benv.node
   // Functions lifted out of `$func` literals, newest first, and the index
@@ -4719,9 +4719,17 @@ $decl init_first $func ($decl st proto_lst, $decl key "", $decl r proto_lres) {
   $decl ret $call lres4 ($call IR.e_do ($call intern (st, r.ty), ic, r.ir), r.ty, r.mod, r.tmpl)
 }.ret
 
+// The importing file's directory: the module being lowered, whose path `path_of` finds by its
+// short name, or the entry's, `base`. `Pa.resolve_from` resolves against it as inference does.
+$decl import_from $func ($decl st proto_lst) {
+  $decl fl  $call P.sval (st.curfile)
+  $decl pt  $if ($call eq_str (fl, "")) "" ($call path_of ($call mods_list.val (st.mods), fl))
+  $decl ret $if ($call eq_str (pt, "")) ($call P.sval (st.base)) ($call P.dirname (pt))
+}.ret
 $decl lower_import $func ($decl st proto_lst, $decl n proto_form) {
   $decl nm  $call str_of ($call op (n, 0))
-  $decl key $call Pa.resolve_import ($call P.sval (st.base), $call strs.val (st.roots), nm)
+  $decl key $call Pa.resolve_from ($call import_from (st), $call P.sval (st.base),
+                $call strs.val (st.roots), nm)
   $decl hit $call find_mod_path (st.mods, key)
   $decl r   $match hit (
       // §4.14: "Loaded once. All imports of the same resolved file yield the

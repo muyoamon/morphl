@@ -12,7 +12,9 @@ const Allocator = std.mem.Allocator;
 
 pub const Loader = struct {
     ctx: *const anyopaque,
-    resolveFn: *const fn (ctx: *const anyopaque, arena: Allocator, name: []const u8) LoadError!Resolved,
+    /// `from` is the importing file's key, or null for the entry file: a `./` or `../`
+    /// name is relative to it (§4.14, BUILD.md's B1).
+    resolveFn: *const fn (ctx: *const anyopaque, arena: Allocator, from: ?[]const u8, name: []const u8) LoadError!Resolved,
 
     pub const Resolved = struct {
         /// Identity for the load-once cache: two `$import`s with the same key
@@ -23,7 +25,7 @@ pub const Loader = struct {
 
     pub const LoadError = error{ NotFound, ReadFailed, OutOfMemory };
 
-    pub fn resolve(self: Loader, arena: Allocator, name: []const u8) LoadError!Resolved {
-        return self.resolveFn(self.ctx, arena, name);
+    pub fn resolve(self: Loader, arena: Allocator, from: ?[]const u8, name: []const u8) LoadError!Resolved {
+        return self.resolveFn(self.ctx, arena, from, name);
     }
 };

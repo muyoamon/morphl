@@ -2431,7 +2431,9 @@ pub const Interp = struct {
         const loader = self.loader orelse
             return self.rt.fail(node.span, "$import \"{s}\" but no import resolver is configured", .{name});
 
-        const resolved = loader.resolve(self.arena, name) catch |err| switch (err) {
+        // The importing file is the one running: the entry's (null), a module's while it
+        // loads, or a function's own while its body runs (`callFunc`).
+        const resolved = loader.resolve(self.arena, self.rt.diags.current_file, name) catch |err| switch (err) {
             error.NotFound => return self.rt.fail(node.span, "cannot resolve $import \"{s}\"", .{name}),
             error.ReadFailed => return self.rt.fail(node.span, "cannot read the file for $import \"{s}\"", .{name}),
             error.OutOfMemory => return error.OutOfMemory,
@@ -3167,8 +3169,9 @@ test "a missing file comes back as none, not as a failure" {
 const MapLoader = struct {
     files: []const struct { name: []const u8, source: []const u8 },
 
-    fn resolve(ctx: *const anyopaque, arena: Allocator, name: []const u8) Loader.LoadError!Loader.Resolved {
+    fn resolve(ctx: *const anyopaque, arena: Allocator, from: ?[]const u8, name: []const u8) Loader.LoadError!Loader.Resolved {
         _ = arena;
+        _ = from;
         const self: *const MapLoader = @ptrCast(@alignCast(ctx));
         for (self.files) |f| {
             if (std.mem.eql(u8, f.name, name)) {

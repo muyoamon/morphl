@@ -163,6 +163,9 @@ pub fn build(b: *std.Build) void {
         // A constructor's deferral reads its template's `$prop` (§4.15a), specialised inside
         // a function: refused before props were marked compile-time (`is_prop`).
         .{ .src = "stage1/fixtures/defer_prop.mpl", .want = "162\n" },
+        // BUILD.md's B1: `./` and `../` from the importing file, a logical name from the
+        // entry's directory, and the two spellings of one file one module.
+        .{ .src = "stage1/fixtures/rel_import.mpl", .want = "47\n" },
         // SPEC §5.3a, STORAGE.md R3: a function whose body is a `$new` constructs into its
         // caller, so the call is that `$new` and the caller's `$decl` owns it. `tmpl_own`'s
         // cases as functions, and forwarding, an alias, `$mut`, an arm, a call that may hand
@@ -1028,6 +1031,9 @@ pub fn build(b: *std.Build) void {
             // The same cycle, through each other's function in the result: one `μ`, named
             // from both outputs.
             .{ .src = "stage1/fixtures/mu_group.mpl", .want = "2143\n", .mods = &.{"mu_group_util"} },
+            // Modules from two directories, imported by `./` and `../` and by a logical name.
+            .{ .src = "stage1/fixtures/rel_import.mpl", .want = "47\n",
+               .mods = &.{ "rel_a", "rel_b", "rel_up" } },
             // A module's resource registered with the root's `defer_at` in its output and
             // freed from the entry's, through the side table only `main.c` defines.
             .{ .src = "stage1/fixtures/open_mod.mpl", .want = "52431\n", .mods = &.{"open_util"} },
@@ -1355,6 +1361,11 @@ pub fn build(b: *std.Build) void {
            .extra = &.{"stage1/fixtures/ffi_host.c"} },
         .{ .src = "stage1/fixtures/libroot.mpl", .want = "23\n",
            .pre = &.{ "-L", "stage1/fixtures/lib" } },
+        // `-I name=path`, the resolver's map, asked before the entry's directory. Under
+        // `lib/`, which the sweep does not glob: stage 0 has no map.
+        .{ .src = "stage1/fixtures/lib/lr_mapped.mpl", .want = "11\n",
+           .pre = &.{ "-I", "lr_pick=stage1/fixtures/lr_pick",
+                      "-I", "twice=stage1/fixtures/lib/std/lr_twice" } },
     }) |fx| {
         const build_exe = std.Build.Step.Run.create(b, "mplc -o");
         build_exe.addFileArg(mplc_bin);

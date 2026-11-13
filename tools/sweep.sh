@@ -70,7 +70,7 @@ if [ ! -x "$tc" ]; then
   cc -O1 -w -o "$tc" "$W/tc.c" || { echo "sweep: cc cannot compile the checker"; exit 2; }
 fi
 
-# A lifted copy is written beside its original, hidden from `*.mpl`: §4.14 resolves every
+# A lifted copy is written beside its original, hidden from `*.mpl`: §4.14 resolves a logical
 # `$import` from the entry file's directory, a module's own included, so a copy anywhere else
 # could not load a module that imports another (`effect`, `import_order`, `module_value`).
 is_lifted() { case "$(basename "$1")" in .lifted_*) return 0 ;; esac; return 1; }

@@ -354,7 +354,8 @@ $decl ctx $func () {
   // Where `$import` resolves from. §4.14 makes import names logical and hands
   // resolution to the build program; this is the stage-1 stand-in.
   $decl base   $mut $alloc ""
-  // The library roots `$import` falls back to, in order (`Pa.resolve_import`).
+  // The resolver `$import` reads (`Pa.resolve_from`): library roots in order, and map
+  // entries `name\tpath`.
   $decl roots  $mut $alloc strs.node
   // The file currently being typed. A diagnostic belongs to the file whose
   // source raised it, which is not the file the checker was invoked on as
@@ -5054,13 +5055,15 @@ $fwd need_module
 // Each import loaded, and its interface hash mixed in. This is what the importer's
 // cache key is made of, and the imports have to be loaded first for it to exist — which
 // costs nothing on a warm run, since loading one is reading a few KB.
-$decl key_imports $func ($decl cx proto_ctx, $decl ns strs.node, $decl n Pa.proto_node,
-                         $decl acc 0) $match ns (
+// `from` is the importing module's directory, which `cx.file` is not yet.
+$decl key_imports $func ($decl cx proto_ctx, $decl from "", $decl ns strs.node,
+                         $decl n Pa.proto_node, $decl acc 0) $match ns (
   $case {$prop tag "cons"} {
-    $decl k   $call Pa.resolve_import ($call sval (cx.base), $call strs.val (cx.roots), ns.head)
+    $decl k   $call Pa.resolve_from (from, $call sval (cx.base), $call strs.val (cx.roots),
+                  ns.head)
     $decl ld  $call need_module (cx, k, ns.head, n)
     $decl h   ($call mod_find ($call eval_mods (cx.mods), k)).ifh
-    $decl ret $call key_imports (cx, $call strs.val (ns.tail), n, $call T.hmix (acc, h))
+    $decl ret $call key_imports (cx, from, $call strs.val (ns.tail), n, $call T.hmix (acc, h))
   }.ret,
   $case ns acc
 )
@@ -5118,7 +5121,8 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
           // what the key is made of, and inferring this body would load them
           // anyway.
           $decl ih  $if ($call cache_on (cx))
-                        ($call key_imports (cx, $call imports_of (p.exprs, strs.nil), n,
+                        ($call key_imports (cx, $call P.dirname (key),
+                             $call imports_of (p.exprs, strs.nil), n,
                              $call T.hash_str (src, 0, 17)))
                         0
           $decl got $if ok ($call iface_read (cx, key, ih)) proto_ires
@@ -5196,9 +5200,14 @@ $decl need_module $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n 
                 ($call load_module (cx, key, nm, n)))
 }.ret
 
+// The import's path (§4.14, `Pa.resolve_from`): from the file being typed, which inside a
+// specialisation is the template's (`specialize_at`), where the `$import` is written.
+$decl import_key $func ($decl cx proto_ctx, $decl nm "")
+  $call Pa.resolve_from ($call P.dirname ($call sval (cx.file)), $call sval (cx.base),
+      $call strs.val (cx.roots), nm)
 $decl infer_import $func ($decl cx proto_ctx, $decl n proto_form) {
   $decl nm  $call str_of ($call op (n, 0))
-  $decl key $call Pa.resolve_import ($call sval (cx.base), $call strs.val (cx.roots), nm)
+  $decl key $call import_key (cx, nm)
   $decl ret $call need_module (cx, key, nm, n)
 }.ret
 
@@ -5516,8 +5525,7 @@ $decl infer_decl_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl it Pa.
     $decl d0   $call note_def (cx, $call op (it, 0), nm, ty)
     $decl d1   $call note_member (cx, nm, $call op (it, 0))
     $decl mp   $if ($call is_form (init, "import"))
-                   ($call Pa.resolve_import ($call sval (cx.base), $call strs.val (cx.roots),
-                        $call str_of ($call op (init, 0)))) ""
+                   ($call import_key (cx, $call str_of ($call op (init, 0)))) ""
     $decl e3   $call site_bind (cx, $call eval_env (s.env), nm, $call op (it, 0))
     $decl ret2 $set s.env ($if ($call eq_str (mp, "")) e3 ($call mod_bind (cx, e3, nm, mp)))
   }.ret2 ()

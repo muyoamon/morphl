@@ -1,8 +1,9 @@
 // `mplc <file.mpl>` — a real command-line driver, emitting C on stdout — and
 // `mplc <file.mpl> -o <exe> [cc args…]`, which hands the C to §9.1's `link` instead,
 // with every argument after the executable passed on to `cc`. Any number of
-// `-L <dir>` right after the file are §4.14's search roots, tried in order after the
-// file's own directory (`Pa.resolve_import`).
+// `-L <dir>` and `-I <name>=<path>` right after the file are §4.14's resolver
+// (`Pa.resolve_from`, BUILD.md's B1): search roots, tried in order after the file's own
+// directory, and map entries, which a logical `$import "<name>"` takes before either.
 //
 // This is what §8's `args`, `at` and `alen` were missing a C backend for. Until
 // they were emitted, no driver could be compiled at all: every one of them opens
@@ -20,22 +21,37 @@ $decl array      $primitives.array
 
 $decl argv $call args ()
 
-$decl usage "usage: mplc <file.mpl> [-L <dir>]... [-o <exe> [cc args...]]"
+$decl usage "usage: mplc <file.mpl> [-L <dir> | -I <name>=<path>]... [-o <exe> [cc args...]]"
 $decl nargv $call alen (argv)
 $decl arg_at $func ($decl i 0) $if ($call lt (i, nargv)) ($call P.sval ($call at (argv, i))) ""
 
 $decl path $if ($call lt (0, nargv)) ($call arg_at (0)) ($call panic (usage))
 
-// The `-L <dir>` pairs from position `i` on, in order, and where they end.
+// `-I <name>=<path>` as the resolver writes a map entry, `<name>\t<path>`.
+$decl eq_at $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), 61)) i ($call eq_at (s, $call add (i, 1)))) -1
+$decl map_entry $func ($decl a "") {
+  $decl k   $call eq_at (a, 0)
+  $decl ret $if ($call lt (k, 1)) ($call panic (usage))
+                ($call concat ($call slice (a, 0, k), $call concat ("\t",
+                    $call slice (a, $call add (k, 1), $call len (a)))))
+}.ret
+$decl is_lib $func ($decl a "") $if ($call eq_str (a, "-L")) true ($call eq_str (a, "-I"))
+// The `-L <dir>` and `-I <name>=<path>` pairs from position `i` on, in order, and where
+// they end.
 $decl lib_roots $func ($decl i 0, $decl acc Pa.pstrs.node)
-  $if ($call eq_str ($call arg_at (i), "-L"))
+  $if ($call is_lib ($call arg_at (i)))
       ($if ($call lt ($call add (i, 1), nargv))
-           ($call lib_roots ($call add (i, 2), $call Pa.pstrs.cons ($call arg_at ($call add (i, 1)),
+           ($call lib_roots ($call add (i, 2), $call Pa.pstrs.cons (
+               $if ($call eq_str ($call arg_at (i), "-I"))
+                   ($call map_entry ($call arg_at ($call add (i, 1))))
+                   ($call arg_at ($call add (i, 1))),
                acc)))
            ($call panic (usage)))
       ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
 $decl lib_end $func ($decl i 0)
-  $if ($call eq_str ($call arg_at (i), "-L")) ($call lib_end ($call add (i, 2))) i
+  $if ($call is_lib ($call arg_at (i))) ($call lib_end ($call add (i, 2))) i
 
 $decl roots $call lib_roots (1, Pa.pstrs.nil)
 $decl o_at  $call lib_end (1)

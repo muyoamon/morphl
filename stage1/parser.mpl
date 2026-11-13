@@ -995,6 +995,44 @@ $decl resolve_import $func ($decl base "", $decl roots pstrs.node, $decl nm "") 
                  ($if ($call is_file (here)) here ($call resolve_in (roots, nm, here)))
 }.ret
 
+// §4.14 and BUILD.md's B1, the one resolver both passes call, so they cannot resolve a name
+// two ways. `from` is the importing file's directory, `base` the entry's, and `rs` the
+// resolver: search roots, and map entries written `name\tpath` (a tab, which no directory
+// worth naming holds). A name beginning `./` or `../` is a path from `from`, which no map
+// overrides: it names a file, not a role. Any other is logical — the map's entry for it,
+// then `base`, then each root in order. A map's path is from the working directory and,
+// like a name, without `.mpl`.
+$decl starts_with $func ($decl s "", $decl p "")
+  $if ($call lt ($call len (s), $call len (p))) false
+      ($call eq_str ($call slice (s, 0, $call len (p)), p))
+$decl is_relative $func ($decl nm "")
+  $if ($call starts_with (nm, "./")) true ($call starts_with (nm, "../"))
+$decl tab_in $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq_int ($call byte (s, i), 9)) i ($call tab_in (s, $call add (i, 1)))) -1
+$decl map_path $func ($decl rs pstrs.node, $decl nm "") $match rs (
+  $case {$prop tag "cons"} {
+    $decl t   $call tab_in (rs.head, 0)
+    $decl hit $if ($call lt (t, 0)) false ($call eq_str ($call slice (rs.head, 0, t), nm))
+    $decl ret $if hit ($call slice (rs.head, $call add (t, 1), $call len (rs.head)))
+                  ($call map_path ($call pstrs.val (rs.tail), nm))
+  }.ret,
+  $case rs ""
+)
+$decl roots_of $func ($decl rs pstrs.node, $decl acc pstrs.node) $match rs (
+  $case {$prop tag "cons"}
+    $call roots_of ($call pstrs.val (rs.tail),
+        $if ($call lt ($call tab_in (rs.head, 0), 0)) ($call pstrs.cons (rs.head, acc)) acc),
+  $case rs ($call pstrs.reverse (acc, pstrs.nil))
+)
+$decl resolve_from $func ($decl from "", $decl base "", $decl rs pstrs.node, $decl nm "")
+  $if ($call is_relative (nm)) ($call join_path (from, nm)) {
+    $decl m    $call map_path (rs, nm)
+    $decl ret2 $if ($call eq_str (m, "")) ($call resolve_import (base, $call roots_of (rs,
+                   pstrs.nil), nm))
+                   ($call join_path ("", m))
+  }.ret2
+
 // §4.9's application inference: where each generic of a `$func`-bodied template is read
 // from. "Inference matches the shape of each parameter default one level deep" — a
 // default that is exactly `T` makes `T` that argument's type (`kind` 0); a default that

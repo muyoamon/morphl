@@ -1,6 +1,6 @@
 # The build program: design note
 
-Status: **decided, nothing implemented.** SPEC §9 says what a build is — "the toolchain
+Status: **decided; B1 is in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`). SPEC §9 says what a build is — "the toolchain
 evaluates a designated file (`build`) as an ordinary program and reads the block it produces"
 — and §4.14 that the build supplies `$import`'s resolver. This note decides what neither
 says: how the program runs, what it returns, how a name resolves, and what the language
@@ -15,13 +15,15 @@ lacks for writing one. The plan is at the end.
 | B5 | the toolchain | **`mplc build`**, a subcommand of the compiler that exists |
 | B6 | warnings | a **code** per diagnostic, and a level per code from the build |
 | B7 | incremental builds | each output file's object cached by the hash of its C |
+| B8 | §9.2's passes | the build **names** them; the toolchain compiles a compiler with them in, cached |
 
 ## B1. Resolution
 
-Today the two passes disagree. Inference resolves a module's `$import` against the **entry's**
-directory (`cx.base`) and lowering against the **module's** (`load_module`'s `P.dirname`),
-harmlessly only while every module sits beside the one importing it; the language server
-imports the compiler through a `-L stage1` root for exactly this reason.
+Before this, both passes resolved every `$import` — a module's own included — from the
+**entry's** directory (`cx.base`, `st.base`), so a module could not name a sibling unless it
+sat beside the entry, and the language server imports the compiler through a `-L stage1`
+root for exactly this reason. (Lowering's module records carry a `base` of their own, which
+nothing resolved with.)
 
 The rule, in order:
 
@@ -32,10 +34,20 @@ The rule, in order:
    first root unless the build says otherwise, which is what every program today relies on.
 3. The resolved path is the module's identity (§4.14's "loaded once"), as now.
 
-What changes in the compiler is that resolution becomes **one value**, carried in `parsed`
-beside `roots` and used by both passes, so they cannot disagree again; lowering stops
-computing a base of its own. `mplc`'s `-L` becomes a root and gains `-I name=path` for a map
-entry, so a build-less invocation can say everything a build can.
+Resolution is **one function**, `Pa.resolve_from (from, base, rs, nm)`, which both passes
+call: inference with `from` the directory of `cx.file` (a template's file while its
+specialisation is typed, where its `$import` is written), lowering with the directory of the
+module being lowered (`import_from`). The resolver `rs` is `parsed.roots`, which carries map
+entries written `name\tpath` beside the roots, so nothing between `parse` and the passes
+changed shape. `mplc` takes `-I name=path` beside `-L dir`, so a build-less invocation can say
+everything a build can. Stage 0's loader is told the importing file (`current_file`: the
+entry's is null, a function's own while its body runs) and follows `./` and `../`; the map is
+stage 1's alone, since stage 0 runs only stage 1's drivers and the fixtures. `rel_import.mpl`
+(47, also in `test-split`) and `lib/lr_mapped.mpl` (`test-link`, 11) are the tests.
+
+**Two modules with one basename in different directories still collide**, in lowering and
+emit, which name a module by its short name (`mod_short`): its functions' C names, its output
+file and `path_of`. `./` makes such a layout likelier; it is open, below.
 
 **SPEC §4.14** gains: "A name beginning `./` or `../` is relative to the file that imports
 it, and is not logical." §9.1's "`$import` resolves relative to the entry" becomes "…as
@@ -153,6 +165,36 @@ lowering would not be cheaper anyway.
 
 `link` takes the objects rather than one `.c`, so §9.1's `link` grows a form over several.
 
+## B8. Passes
+
+§9.2 makes a pass an ordinary function from `program` to `program`, written as a build
+program calling `compiler.check`, the passes and `compiler.emit` in turn. Under B3 a build
+program has no `program` to hand one, so the build **describes** the pipeline instead:
+
+```
+$decl a1 $call app.passes ($array ("passes/fold", "passes/inline"))   // in this order
+$decl a2 $call app.verify (true)                                       // after each one
+```
+
+The toolchain generates a driver that imports `compiler` and each pass module and composes
+them in the order written — each module exports `run`, a function from `program` to
+`program`, the convention §9's tests follow for `name` and `run` — compiles it once, caches
+it by the hash of the passes' sources and the toolchain's version, and compiles the target
+with it. It is B3's mechanism applied to a generated program, so a pass gets the real typed
+tree in process. Nothing is registered: the order is the array's, and a conditional pass is
+an `$if` in `build.mpl`. The cost is a whole compiler compiled when a pass changes, and none
+for a project with no passes.
+
+Considered and kept for later: the tree written to a file, transformed by a binary that
+imports only `ir` (`fold.mpl` imports `prelude` and `ir` alone) and read back through
+`verify`, which §9.2 already says is how a pipeline finds out a pass was wrong. A pass would
+recompile in seconds, but nothing serialises the tree's nodes (`tyio` has the types), and
+every build would pay the round trip. And B3's external modules, which would make the
+in-process form cheap.
+
+**SPEC §9.2**'s example becomes the description, with the text saying the toolchain composes
+the passes it names; "a pass runs in the *build*" stays true of the build as a whole.
+
 ## What is missing
 
 | needed | today | |
@@ -172,6 +214,9 @@ only `std/build` and `mplc build` call does not, until `mplc.mpl` calls it.
 
 ## Open
 
+- Modules sharing a basename in different directories (B1): lowering and emit name a module
+  by `mod_short`, so their functions, outputs and `path_of` collide. A module's name should
+  come from its path relative to the root it was found under.
 - Arrays over frame storage (B2): §3.5's kind on an array type, so `$array` in a loop is free
   and released with its scope.
 - `$alloc $array (…)`: elements from the allocator in scope, freed by `$free`.
@@ -190,3 +235,4 @@ only `std/build` and `mplc build` call does not, until `mplc.mpl` calls it.
 5. **`std/build`** and **`mplc build`** (B4, B5), executables and command targets.
 6. **Objects cached** (B7), `link` over objects.
 7. **`mplc test`**, and `std` and the language server built by `build.mpl`.
+8. **Passes** (B8): the generated driver, cached; `fold.mpl` as the first pass.

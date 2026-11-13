@@ -192,7 +192,9 @@ const usage =
 ;
 
 /// Resolves `$import "name"` to `<entry file's directory>/name.mpl`, or failing that to
-/// the first `<root>/name.mpl` that reads, `-L`'s roots in order — `Pa.resolve_import`.
+/// the first `<root>/name.mpl` that reads, `-L`'s roots in order — `Pa.resolve_from`. A
+/// name beginning `./` or `../` is relative to the importing file instead, and nothing
+/// else is tried (BUILD.md's B1). The build's name→file map is stage 1's alone.
 ///
 /// §4.14 makes import names logical and hands resolution to the build program
 /// ("search roots and an explicit name→file map"). This is the stage-0
@@ -222,9 +224,15 @@ const FileLoader = struct {
     fn resolve(
         ctx: *const anyopaque,
         arena: Allocator,
+        from: ?[]const u8,
         name: []const u8,
     ) interp.Loader.LoadError!interp.Loader.Resolved {
         const self: *const FileLoader = @ptrCast(@alignCast(ctx));
+        if (std.mem.startsWith(u8, name, "./") or std.mem.startsWith(u8, name, "../")) {
+            const dir = if (from) |f| (Io.Dir.path.dirname(f) orelse "") else self.base;
+            if (try self.read(arena, dir, name)) |r| return r;
+            return error.ReadFailed;
+        }
         if (try self.read(arena, self.base, name)) |r| return r;
         for (self.roots) |root| if (try self.read(arena, root, name)) |r| return r;
         return error.ReadFailed;

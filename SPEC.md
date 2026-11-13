@@ -424,7 +424,8 @@ Loads a source file as a block and evaluates to it; the type is that block's typ
 
 - **Loaded once.** All imports of the same resolved file yield the same block; file-level storage is shared. Top-level effects run once, at first import, depth-first from the entry file in source order of `$import`s.
 - **Cycles are an error.** Mutually dependent modules: make one a `$template` over the other and let the build tie them.
-- **Names are logical.** The build program supplies the resolver (search roots and an explicit name→file map), so the same `$import "net"` resolves to different files on different targets. Environment selection is an override of an edge in the build, never a change in the module.
+- **Names are logical.** The build program supplies the resolver (search roots and an explicit name→file map), so the same `$import "net"` resolves to different files on different targets. Environment selection is an override of an edge in the build, never a change in the module. A logical name is looked up in the map, then beside the entry file, then in each root in order.
+- **Except a relative path.** A name beginning `./` or `../` is a path from the directory of the file that imports it. It names a file, not a role, so no map overrides it. A file reached by two spellings — `"../util"` and `"util"` — is one module, since identity is the resolved file.
 - **Visibility.** A file sees the root block plus what it imports, nothing else.
 - `$import` is a runtime value (the file may allocate), so bind it with `$decl`, not `$prop`.
 
@@ -1066,7 +1067,7 @@ Every step that can fail carries its diagnostics beside its result rather than
 raising: §4.15 makes an expected failure a value, and a step that stopped still
 has to hand the next one something of the right shape. `verify` is the one that
 cannot fail, because it *is* the diagnostics. The path travels with the text
-because a diagnostic names its own file and `$import` resolves relative to the
+because a diagnostic names its own file and a logical `$import` resolves beside the
 entry (§4.14) — the caller is not asked to remember it.
 
 `emit` answers **a list** of outputs and not a single text, because §4.14 makes a
