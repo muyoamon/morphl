@@ -1,6 +1,6 @@
 # The build program: design note
 
-Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), B6's warning levels (`mplc -W`), and `std/build` (step 5a). SPEC §9 says what a build is — "the toolchain
+Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), B6's warning levels (`mplc -W`), and `std/build` and `mplc build`/`mplc test` (step 5). SPEC §9 says what a build is — "the toolchain
 evaluates a designated file (`build`) as an ordinary program and reads the block it produces"
 — and §4.14 that the build supplies `$import`'s resolver. This note decides what neither
 says: how the program runs, what it returns, how a name resolves, and what the language
@@ -172,6 +172,30 @@ warning levels, where it reads `initializationOptions` today.
    each to an object if its hash is not cached (B7), link.
 3. For `test`, build each test target and run it; exit status 0 is a pass, as `std/test`
    already arranges.
+
+**Implemented** (step 5b), in `stage1/drive.mpl`, which `mplc` hands `build` and `test` to:
+
+- The root is the working directory or the nearest above it holding `build.mpl`; every path the
+  project names is from there. `-L dir` is a library root for the build program and every
+  target, after the project's own — where `std/build` is found (`-L ../../..` in the test).
+- The build program is cached by the hash of its **emitted C**, which covers everything it
+  imports and the compiler that made it; a hit costs an emit (about a second) and skips `cc`.
+  Its binary is `.morphl/build-<hash>`, run with `--out .morphl/project.json` and the `-D`s.
+- A target is compiled by the pipeline `mplc -o` takes (`D.compile`): its resolver is the
+  project's map, then its own, then the project's roots, its own and each `-L`; the project's
+  warning levels; its `cc` flags; into `.morphl/bin/<name>`, a `/` in the name made `-`.
+  `mplc build` takes every `exe` target, or those named; a `command` target runs its argv from
+  the working directory, and only when named. A name no target has is an error.
+- `mplc test` builds every `test` target, or those named, runs each — `PASS`/`FAIL` on
+  stderr — and fails when any did, after running them all.
+- The project is read by a reader for what `std/build` writes (objects, arrays, strings),
+  not `std/json`: that would put `std` in the compiler's closure and a `-L` into every build
+  of it, the self-emit guard and `tools/regen.sh` included.
+
+`zig build test-build` (part of `test`) runs it over `stage1/fixtures/proj`: a build, its
+program's output, a second build that compiles nothing of the build program, a `-D` target,
+a passing test and a failing run, an unknown name, and a command target. Objects are not
+cached yet (B7): every target is compiled each time.
 
 `zig build` keeps stage 0, the bootstrap, regeneration and the compiler's differential tests.
 `std` and the language server move to `build.mpl` once B5 works.

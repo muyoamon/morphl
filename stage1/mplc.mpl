@@ -7,11 +7,15 @@
 // Among them, `-W <code>=<level>` sets a warning's level, `off`, `warn` or `error`
 // (BUILD.md's B6, `C.levelled`); the last for a code wins.
 //
+// `mplc build …` and `mplc test …` are `drive.mpl`'s (BUILD.md's B5): a project described
+// by its `build.mpl`.
+//
 // This is what §8's `args`, `at` and `alen` were missing a C backend for. Until
 // they were emitted, no driver could be compiled at all: every one of them opens
 // by reading `argv`, and `selfc.mpl` only exists because it works around that by
 // reading its target out of a file.
 $decl C  $import "compiler"
+$decl D  $import "drive"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
 
@@ -23,11 +27,13 @@ $decl array      $primitives.array
 
 $decl argv $call args ()
 
-$decl usage "usage: mplc <file.mpl> [-L <dir> | -I <name>=<path> | -W <code>=<level>]... [-o <exe> [cc args...]]"
+$decl usage "usage: mplc <file.mpl> [-L <dir> | -I <name>=<path> | -W <code>=<level>]... [-o <exe> [cc args...]]\n       mplc build [target...] [-Dname[=value]...] [-L <dir>]...\n       mplc test [target...] [-L <dir>]..."
 $decl nargv $call alen (argv)
 $decl arg_at $func ($decl i 0) $if ($call lt (i, nargv)) ($call P.sval ($call at (argv, i))) ""
 
 $decl path $if ($call lt (0, nargv)) ($call arg_at (0)) ($call panic (usage))
+// A subcommand takes the rest of the arguments, and none of what follows reads them.
+$decl subcmd $if ($call eq_str (path, "build")) true ($call eq_str (path, "test"))
 
 // `-I <name>=<path>` as the resolver writes a map entry, `<name>\t<path>`.
 $decl eq_at $func ($decl s "", $decl i 0)
@@ -64,34 +70,16 @@ $decl wlevel $call lib_roots (1, Pa.pstrs.nil, true)
 $decl o_at  $call lib_end (1)
 
 // `-o <exe>`, or "" to print the C.
-$decl out_path $if ($call lt ($call add (o_at, 1), nargv))
+$decl out_path $if subcmd "" ($if ($call lt ($call add (o_at, 1), nargv))
     ($if ($call eq_str ($call arg_at (o_at), "-o")) ($call arg_at ($call add (o_at, 1)))
          ($call panic (usage)))
-    ($if ($call lt (o_at, nargv)) ($call panic (usage)) "")
+    ($if ($call lt (o_at, nargv)) ($call panic (usage)) ""))
 
-$decl rf  $call read_file (path)
-$decl src $match rf (
+$decl rf  $call read_file ($if subcmd "" path)
+$decl src $if subcmd "" ($match rf (
   $case {$prop tag "some"} rf.v,
   $case rf ($call panic ($call concat ("cannot read ", path)))
-)
-
-// The first diagnostic, formatted like stage 0's. `Pa.diag` carries the file
-// that raised it, which need not be the file `mplc` was pointed at (§10.7: a
-// `$template`'s body is checked at the specialization site).
-$decl first_msg $func ($decl ds Pa.diags.node, $decl what "", $decl n 0)
-  $match ds (
-    $case {$prop tag "cons"}
-      ($call concat (what, $call concat (": ", $call concat ($call int_to_str (n),
-           $call concat (" error(s), first at ",
-           $call concat ($if ($call eq_str (ds.head.file, "")) path ds.head.file,
-           // `verify` and `link` have no source position to give (the typed tree
-           // carries no spans), so a zero one is left out rather than printed.
-           $call concat ($if ($call lt (0, ds.head.line))
-               ($call concat (":", $call concat ($call int_to_str (ds.head.line),
-                $call concat (":", $call int_to_str (ds.head.col))))) "",
-           $call concat (": ", ds.head.msg)))))))),
-    $case ds ($call concat (what, ": failed"))
-  )
+))
 
 // **A compiler that cannot compile must not print C and exit 0.** It used to:
 // `mplc` returned only `out.text`, so a program that did not typecheck got 202
@@ -104,20 +92,9 @@ $decl first_msg $func ($decl ds Pa.diags.node, $decl what "", $decl n 0)
 // compile into a program that is wrong, which is the same silent failure one step later.
 // Emit's *notes* are not fatal: "no top-level `$decl` named `main`" is not an error for
 // a library, which is most of what this compiles, so it is a warning on stderr.
-// One line per diagnostic, on stderr. The file comes off the diagnostic, as
-// `first_msg`'s does, and an emit diagnostic has no position (the typed tree carries
-// no spans), so it has none here either.
-$decl warn_all $func ($decl ds Pa.diags.node) $match ds (
-  $case {$prop tag "cons"}
-    $do ($call eprint ($call concat ($if ($call eq_str (ds.head.file, "")) path ds.head.file,
-          $call concat ($if ($call lt (0, ds.head.line))
-                            ($call concat (":", $call concat ($call int_to_str (ds.head.line),
-                             $call concat (":", $call int_to_str (ds.head.col)))))
-                            "",
-          $call concat (": warning: ", $call concat (ds.head.msg, "\n"))))))
-        ($call warn_all ($call Pa.diags.val (ds.tail))),
-  $case ds ()
-)
+// One line per warning on stderr, and the first error (`D.first_msg`, `D.warn_all`): the
+// file comes off the diagnostic, which need not be the one named (§10.7), and an emit
+// diagnostic has no position (the typed tree carries no spans), so it has none here either.
 
 // The arguments after `-o <exe>`, which go to `cc`.
 $decl xbase  $call add (o_at, 2)
@@ -135,17 +112,22 @@ $decl fill_extra $func ($decl i 0)
 
 $decl filled $call fill_extra (0)
 
-$decl main $func () {
+// The arguments after the subcommand, as a list.
+$decl rest_go $func ($decl i 0, $decl acc Pa.pstrs.node)
+  $if ($call lt (i, 1)) acc
+      ($call rest_go ($call sub (i, 1), $call Pa.pstrs.cons ($call arg_at (i), acc)))
+
+$decl compile_main $func () {
   // A misspelt `-W` is refused before anything is compiled, not ignored.
   $decl lb  $call C.bad_levels (wlevel)
   $decl g0  $if ($call eq_str (lb, "")) "" ($call panic ($call concat ("mplc: ", lb)))
   $decl ckd $call C.check ($call C.parse (src, path, roots))
   $decl cd  $call Pa.diags.val (ckd.diagnostics)
   $decl nc  $call Pa.diags.length (cd, 0)
-  $decl g1  $if ($call lt (0, nc)) ($call panic ($call first_msg (cd, "check", nc))) ""
+  $decl g1  $if ($call lt (0, nc)) ($call panic ($call D.first_msg (cd, "check", nc, path))) ""
   $decl bad $call C.verify (ckd.program)
   $decl nv  $call Pa.diags.length (bad, 0)
-  $decl g2  $if ($call lt (0, nv)) ($call panic ($call first_msg (bad, "verify", nv))) ""
+  $decl g2  $if ($call lt (0, nv)) ($call panic ($call D.first_msg (bad, "verify", nv, path))) ""
   $decl out $call C.emit (ckd.program)
   // Emit's notes are not fatal, and they used to be invisible here, because §8 gave a
   // program stdout (the C) and `panic` (fatal) and nothing between. BOOTSTRAP §2's
@@ -153,16 +135,21 @@ $decl main $func () {
   // fails says both. Raised newest first, so reversed for the first one. A note `-W` made
   // an error is one of them, after emit's own; one made `off` is not printed.
   $decl lv  $call C.levelled ($call Pa.diags.val (out.notes), wlevel)
-  $decl w   $call warn_all (lv.warnings)
+  $decl w   $call D.warn_all (lv.warnings, path)
   $decl ed  $call Pa.diags.reverse ($call Pa.diags.val (out.diagnostics), lv.errors)
   $decl ne  $call Pa.diags.length (ed, 0)
-  $decl g4  $if ($call lt (0, ne)) ($call panic ($call first_msg (ed, "emit", ne))) ""
+  $decl g4  $if ($call lt (0, ne)) ($call panic ($call D.first_msg (ed, "emit", ne, path))) ""
   $decl ret $if ($call eq_str (out_path, "")) ($call C.sole_text (out)) {
     // A link failure is fatal, like a check failure: there is no executable.
     $decl lk   $call C.link (out, out_path, extra)
     $decl ld   $call Pa.diags.val (lk.diagnostics)
     $decl nl   $call Pa.diags.length (ld, 0)
-    $decl g3   $if ($call lt (0, nl)) ($call panic ($call first_msg (ld, "link", nl))) ""
+    $decl g3   $if ($call lt (0, nl)) ($call panic ($call D.first_msg (ld, "link", nl, path))) ""
     $decl ret2 ""
   }.ret2
 }.ret
+
+$decl main $func ()
+  $if subcmd ($call D.subcommand ($call rest_go ($call sub (nargv, 1), Pa.pstrs.nil),
+                            $call eq_str (path, "test")))
+             ($call compile_main ())

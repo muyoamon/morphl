@@ -28,3 +28,6 @@ plan.md
 /out.mplx
 /out.mplo
 /DartConfiguration.tcl
+
+# `mplc build`'s cache and outputs (BUILD.md, B3 and B5), wherever a build.mpl is.
+.morphl/

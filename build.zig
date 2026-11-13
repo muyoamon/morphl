@@ -1501,6 +1501,53 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&unk.step);
     }
 
+    // BUILD.md's B5: `mplc build` and `mplc test` over `stage1/fixtures/proj`, whose
+    // `build.mpl` finds `std/build` through `-L`. In order, since they share its `.morphl/`:
+    // a build, the program it made, a second build that compiles nothing of the build
+    // program, a target only `-D` adds, a test passing and the whole run failing on the other,
+    // a name no target has, and a command target.
+    const build_step = b.step("test-build", "mplc build and mplc test over a project");
+    {
+        const Case = struct {
+            args: []const []const u8,
+            err_has: []const []const u8 = &.{},
+            err_is: ?[]const u8 = null,
+            out_is: ?[]const u8 = null,
+            abort: bool = false,
+            exe: bool = false,
+        };
+        const lib = "../../..";
+        var prev: ?*std.Build.Step = null;
+        for ([_]Case{
+            .{ .args = &.{ "build", "-L", lib }, .err_has = &.{"mplc build: hello -> .morphl/bin/hello\n"} },
+            .{ .args = &.{".morphl/bin/hello"}, .out_is = "hello, build", .exe = true },
+            .{ .args = &.{ "build", "-L", lib }, .err_is = "mplc build: hello -> .morphl/bin/hello\n" },
+            .{ .args = &.{ "build", "extra", "-Dextra", "-L", lib }, .err_is = "mplc build: extra -> .morphl/bin/extra\n" },
+            .{ .args = &.{ "test", "tests/pass_test", "-L", lib }, .err_has = &.{
+                "mplc test: PASS tests/pass_test\n", "mplc test: 1 passed, 0 failed\n",
+            } },
+            .{ .args = &.{ "test", "-L", lib }, .abort = true, .err_has = &.{
+                "mplc test: FAIL tests/fail_test (exit 134)\n", "mplc test: 1 passed, 1 failed\n",
+            } },
+            .{ .args = &.{ "build", "nosuch", "-L", lib }, .abort = true, .err_has = &.{"mplc build: no target named nosuch"} },
+            .{ .args = &.{ "build", "ok", "-L", lib }, .err_is = "" },
+        }) |c| {
+            const r = std.Build.Step.Run.create(b, b.fmt("mplc {s}", .{c.args[0]}));
+            if (!c.exe) r.addFileArg(mplc_bin);
+            r.addArgs(c.args);
+            r.setCwd(b.path("stage1/fixtures/proj"));
+            r.has_side_effects = true;
+            for (c.err_has) |m| r.addCheck(.{ .expect_stderr_match = m });
+            if (c.err_is) |m| r.addCheck(.{ .expect_stderr_exact = m });
+            if (c.out_is) |m| r.addCheck(.{ .expect_stdout_exact = m });
+            r.addCheck(.{ .expect_term = if (c.abort) .{ .signal = .ABRT } else .{ .exited = 0 } });
+            if (prev) |pv| r.step.dependOn(pv);
+            prev = &r.step;
+            build_step.dependOn(&r.step);
+            test_step.dependOn(&r.step);
+        }
+    }
+
     // ...and an emit *error* is fatal, as a check error is: it means the C is wrong, and
     // it used to be a warning too, so `mplc` wrote that C and exited 0. The note still
     // comes out first.
@@ -1526,7 +1573,7 @@ pub fn build(b: *std.Build) void {
     for ([_][]const u8{
         "stage1/prelude.mpl", "stage1/lexer.mpl", "stage1/parser.mpl", "stage1/types.mpl",
         "stage1/tyio.mpl",    "stage1/ir.mpl",    "stage1/infer.mpl",  "stage1/verify.mpl",
-        "stage1/lower.mpl",   "stage1/emit.mpl",  "stage1/compiler.mpl",
+        "stage1/lower.mpl",   "stage1/emit.mpl",  "stage1/compiler.mpl", "stage1/drive.mpl",
         "std/build.mpl",
         "std/core.mpl",       "std/fmt.mpl",      "std/io.mpl",        "std/json.mpl",
         "std/list.mpl",       "std/map.mpl",      "std/mem.mpl",       "std/result.mpl",

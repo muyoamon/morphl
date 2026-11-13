@@ -1,0 +1,557 @@
+// `mplc build` and `mplc test` (BUILD.md's B3 and B5), and what they share with `mplc`'s own
+// compile: a pipeline from a file to C or an executable, its diagnostics on stderr.
+//
+// `mplc build [target…] [-Dname[=value]…] [-L dir…]` finds `build.mpl` in the working directory
+// or the nearest one above it — the project's root, which every path the project names is
+// relative to — and compiles it, against the root and each `-L` (where `std/build` is), to
+// `.morphl/build-<hash>`. The hash is of its emitted C, so it covers everything it imports and
+// the compiler that made it, and a hit skips only `cc`. That runs with `--out
+// .morphl/project.json` and the `-D`s, and the project it writes (`std/build`'s JSON) says what
+// to build: every `exe` target, or those named, each through the pipeline `mplc -o` takes with
+// the target's resolver (B1) — the project's roots and map, then its own, then each `-L` —
+// the project's warning levels (B6) and the target's `cc` flags, into `.morphl/bin/`. A
+// `command` target runs its argv, from the working directory, only when it is named.
+//
+// `mplc test [target…]` builds every `test` target, or those named, and runs each; exit
+// status 0 is a pass, as `std/test` arranges. A failure is reported and the rest still run;
+// any makes `mplc test` fail.
+//
+// The project is read by a reader for what `std/build` writes — objects, arrays and strings
+// — rather than `std/json`, which would bring `std` into the compiler's own closure and a `-L`
+// into every build of it.
+
+$decl C  $import "compiler"
+$decl Pa $import "parser"
+$decl P  $import "prelude"
+$decl T  $import "types"
+
+// §8's operations that allocate a string, reached through `$primitives` (TEXT.md).
+$decl concat     $primitives.concat
+$decl int_to_str $primitives.int_to_str
+$decl from_code  $primitives.from_code
+$decl read_file  $primitives.read_file
+$decl list_dir   $primitives.list_dir
+$decl array      $primitives.array
+
+$decl strs Pa.pstrs
+
+// ------------------------------------------------------------- diagnostics
+
+// The first diagnostic, formatted like stage 0's. `Pa.diag` carries the file that raised
+// it, which need not be the file compiled (§10.7: a `$template`'s body is checked at the
+// specialization site); `path` stands in when it has none.
+$decl first_msg $func ($decl ds Pa.diags.node, $decl what "", $decl n 0, $decl path "")
+  $match ds (
+    $case {$prop tag "cons"}
+      ($call concat (what, $call concat (": ", $call concat ($call int_to_str (n),
+           $call concat (" error(s), first at ",
+           $call concat ($if ($call eq_str (ds.head.file, "")) path ds.head.file,
+           // `verify` and `link` have no source position to give (the typed tree
+           // carries no spans), so a zero one is left out rather than printed.
+           $call concat ($if ($call lt (0, ds.head.line))
+               ($call concat (":", $call concat ($call int_to_str (ds.head.line),
+                $call concat (":", $call int_to_str (ds.head.col))))) "",
+           $call concat (": ", ds.head.msg)))))))),
+    $case ds ($call concat (what, ": failed"))
+  )
+
+// One line per warning, on stderr, the file off the diagnostic as `first_msg`'s is.
+$decl warn_all $func ($decl ds Pa.diags.node, $decl path "") $match ds (
+  $case {$prop tag "cons"}
+    $do ($call eprint ($call concat ($if ($call eq_str (ds.head.file, "")) path ds.head.file,
+          $call concat ($if ($call lt (0, ds.head.line))
+                            ($call concat (":", $call concat ($call int_to_str (ds.head.line),
+                             $call concat (":", $call int_to_str (ds.head.col)))))
+                            "",
+          $call concat (": warning: ", $call concat (ds.head.msg, "\n"))))))
+        ($call warn_all ($call Pa.diags.val (ds.tail), path)),
+  $case ds ()
+)
+
+// ------------------------------------------------------------- the pipeline
+
+// What emitting a file came to: the outputs, or the first error as `first_msg` puts it.
+$decl emitted_r $func ($decl m "", $decl o C.proto_emitted) { $decl msg m  $decl out o }
+
+$decl emit_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels strs.node) {
+  $decl out $call C.emit (ckd.program)
+  $decl lv  $call C.levelled ($call Pa.diags.val (out.notes), levels)
+  $decl w   $call warn_all (lv.warnings, path)
+  $decl ed  $call Pa.diags.reverse ($call Pa.diags.val (out.diagnostics), lv.errors)
+  $decl ne  $call Pa.diags.length (ed, 0)
+  $decl ret $call emitted_r ($if ($call lt (0, ne)) ($call first_msg (ed, "emit", ne, path)) "",
+                             out)
+}.ret
+$decl verify_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels strs.node) {
+  $decl bad $call C.verify (ckd.program)
+  $decl nv  $call Pa.diags.length (bad, 0)
+  $decl ret $if ($call lt (0, nv))
+                ($call emitted_r ($call first_msg (bad, "verify", nv, path), C.proto_emitted))
+                ($call emit_go (path, ckd, levels))
+}.ret
+// `src`, the text of `path`, checked, verified and emitted, its `-L`/`-I` resolver `roots` and
+// its warning levels `levels` (`code=level`, B6).
+$decl emit_src $func ($decl src "", $decl path "", $decl roots strs.node, $decl levels strs.node) {
+  $decl ckd $call C.check ($call C.parse (src, path, roots))
+  $decl cd  $call Pa.diags.val (ckd.diagnostics)
+  $decl nc  $call Pa.diags.length (cd, 0)
+  $decl ret $if ($call lt (0, nc))
+                ($call emitted_r ($call first_msg (cd, "check", nc, path), C.proto_emitted))
+                ($call verify_go (path, ckd, levels))
+}.ret
+$decl emit_file $func ($decl path "", $decl roots strs.node, $decl levels strs.node) {
+  $decl lb  $call C.bad_levels (levels)
+  $decl rf  $call read_file (path)
+  $decl ret $if ($call P.not ($call eq_str (lb, ""))) ($call emitted_r (lb, C.proto_emitted))
+      ($match rf (
+         $case {$prop tag "some"} $call emit_src (rf.v, path, roots, levels),
+         $case rf ($call emitted_r ($call concat ("cannot read ", path), C.proto_emitted))))
+}.ret
+
+// §9.1's `link` into `exe`, `cc` its extra arguments: "" or the first error.
+$decl link_to $func ($decl out C.proto_emitted, $decl exe "", $decl cc $call array (0, ""),
+                    $decl path "") {
+  $decl lk  $call C.link (out, exe, cc)
+  $decl ld  $call Pa.diags.val (lk.diagnostics)
+  $decl nl  $call Pa.diags.length (ld, 0)
+  $decl ret $if ($call lt (0, nl)) ($call first_msg (ld, "link", nl, path)) ""
+}.ret
+// `path` compiled to the executable `exe`: "" or what stopped it.
+$decl compile $func ($decl path "", $decl roots strs.node, $decl levels strs.node, $decl exe "",
+                     $decl cc $call array (0, "")) {
+  $decl e   $call emit_file (path, roots, levels)
+  $decl ret $if ($call eq_str (e.msg, "")) ($call link_to (e.out, exe, cc, path)) e.msg
+}.ret
+
+// ------------------------------------------------------------- the project's JSON
+
+// What `std/build` writes: objects, arrays and strings. Any other value is `other`.
+$decl jv $union (
+  { $prop tag "str"  $decl v "" },
+  { $prop tag "arr"  $decl items $alloc ($specialize P.list jv).node },
+  { $prop tag "obj"  $decl keys $alloc strs.node  $decl vals $alloc ($specialize P.list jv).node },
+  { $prop tag "other" }
+)
+$decl jvs   $specialize P.list jv
+$decl jv_of $func ($decl x jv) x
+$decl other $call jv_of ({ $prop tag "other" })
+
+$decl jres       $func ($decl x jv, $decl j 0) { $decl v x  $decl i j }
+$decl proto_jres $call jres (other, 0)
+$decl jr         $func ($decl r proto_jres) r
+
+$decl bad_json $func ($decl i 0)
+  $call panic ($call concat ("mplc build: .morphl/project.json is malformed at byte ",
+      $call int_to_str (i)))
+
+$decl at_b $func ($decl s "", $decl i 0) $if ($call lt (i, $call len (s))) ($call byte (s, i)) -1
+$decl is_ws $func ($decl c 0)
+  $if ($call eq (c, 32)) true ($if ($call eq (c, 10)) true
+      ($if ($call eq (c, 13)) true ($call eq (c, 9))))
+// Every loop here is a tail call, so §7.7 makes it one: a block around the call would cost a
+// frame per byte.
+$decl skip_ws $func ($decl s "", $decl i 0)
+  $if ($call is_ws ($call at_b (s, i))) ($call skip_ws (s, $call add (i, 1))) i
+
+$decl hex_digit $func ($decl c 0)
+  $if ($if ($call lt (47, c)) ($call lt (c, 58)) false) ($call sub (c, 48))
+  ($if ($if ($call lt (96, c)) ($call lt (c, 103)) false) ($call sub (c, 87))
+  ($if ($if ($call lt (64, c)) ($call lt (c, 71)) false) ($call sub (c, 55)) -1))
+$decl hex4 $func ($decl s "", $decl i 0, $decl k 0, $decl acc 0)
+  $if ($call eq (k, 4)) acc {
+    $decl d   $call hex_digit ($call at_b (s, i))
+    $decl ret $if ($call lt (d, 0)) ($call bad_json (i))
+                  ($call hex4 (s, $call add (i, 1), $call add (k, 1),
+                               $call add ($call mul (acc, 16), d)))
+  }.ret
+$decl code_str $func ($decl cp 0, $decl i 0) {
+  $decl r   $call from_code (cp)
+  $decl ret $match r ($case {$prop tag "some"} r.v, $case r ($call bad_json (i)))
+}.ret
+
+// A string's text from `i`, just after its opening quote: chunks newest first, joined once.
+$decl jstr_res $func ($decl t "", $decl j 0) { $decl text t  $decl i j }
+
+// The escape at `i` (a `\`): what it stands for, and the byte after it.
+$decl esc_res $func ($decl p "", $decl j 0) { $decl piece p  $decl next j }
+$decl esc_at $func ($decl s "", $decl i 0) {
+  $decl e    $call at_b (s, $call add (i, 1))
+  $decl u    $call eq (e, 117)
+  $decl hi   $if u ($call hex4 (s, $call add (i, 2), 0, 0)) 0
+  // A surrogate pair is one code point, written as two escapes.
+  $decl pair $if ($if u ($if ($call lt (55295, hi)) ($call lt (hi, 56320)) false) false)
+                 ($call eq ($call at_b (s, $call add (i, 6)), 92)) false
+  $decl lo   $if pair ($call hex4 (s, $call add (i, 8), 0, 0)) 0
+  $decl cp   $if pair ($call add (65536, $call add ($call mul ($call sub (hi, 55296), 1024),
+                                                    $call sub (lo, 56320)))) hi
+  $decl ret  $if u ($call esc_res ($call code_str (cp, i), $call add (i, $if pair 12 6)))
+      ($call esc_res (
+          $if ($call eq (e, 110)) "\n" ($if ($call eq (e, 116)) "\t"
+          ($if ($call eq (e, 114)) ($call code_str (13, i))
+          ($if ($call eq (e, 98)) ($call code_str (8, i))
+          ($if ($call eq (e, 102)) ($call code_str (12, i))
+          ($if ($call eq (e, 34)) "\"" ($if ($call eq (e, 92)) "\\"
+          ($if ($call eq (e, 47)) "/" ($call bad_json (i))))))))),
+          $call add (i, 2)))
+}.ret
+$decl proto_esc $call esc_res ("", 0)
+
+$fwd jstr_esc
+$decl jstr_c $func ($decl s "", $decl i 0, $decl from 0, $decl cs strs.node, $decl c 0)
+  $if ($call lt (c, 0)) ($call bad_json (i))
+  ($if ($call eq (c, 34))
+       ($call jstr_res ($call P.join_chunks ($call strs.cons ($call slice (s, from, i), cs)),
+                        $call add (i, 1)))
+  ($if ($call eq (c, 92)) ($call jstr_esc (s, i, from, cs, $call esc_at (s, i)))
+       ($call jstr_c (s, $call add (i, 1), from, cs, $call at_b (s, $call add (i, 1))))))
+$decl jstr_esc $func ($decl s "", $decl i 0, $decl from 0, $decl cs strs.node, $decl e proto_esc)
+  $call jstr_c (s, e.next, e.next,
+      $call strs.cons (e.piece, $call strs.cons ($call slice (s, from, i), cs)),
+      $call at_b (s, e.next))
+$decl jstr_go $func ($decl s "", $decl i 0) $call jstr_c (s, i, i, strs.nil, $call at_b (s, i))
+
+$fwd jvalue
+
+$decl jitems $func ($decl s "", $decl i 0, $decl acc jvs.node) {
+  $decl r    $call jr ($call jvalue (s, i))
+  $decl j    $call skip_ws (s, r.i)
+  $decl c    $call at_b (s, j)
+  $decl xs   $call jvs.cons (r.v, acc)
+  $decl ret  $if ($call eq (c, 44)) ($call jitems (s, $call skip_ws (s, $call add (j, 1)), xs))
+      ($if ($call eq (c, 93))
+           ($call jres ($call jv_of ({ $prop tag "arr"  $decl items $alloc ($call jvs.reverse (xs,
+                jvs.nil)) }), $call add (j, 1)))
+           ($call bad_json (j)))
+}.ret
+$decl jmembers $func ($decl s "", $decl i 0, $decl ks strs.node, $decl vs jvs.node) {
+  $decl k    $if ($call eq ($call at_b (s, i), 34)) ($call jstr_go (s, $call add (i, 1)))
+                 ($call bad_json (i))
+  $decl j    $call skip_ws (s, k.i)
+  $decl col  $if ($call eq ($call at_b (s, j), 58)) 0 ($call bad_json (j))
+  $decl r    $call jr ($call jvalue (s, $call skip_ws (s, $call add (j, 1))))
+  $decl n    $call skip_ws (s, r.i)
+  $decl c    $call at_b (s, n)
+  $decl ks2  $call strs.cons (k.text, ks)
+  $decl vs2  $call jvs.cons (r.v, vs)
+  $decl ret  $if ($call eq (c, 44))
+                 ($call jmembers (s, $call skip_ws (s, $call add (n, 1)), ks2, vs2))
+      ($if ($call eq (c, 125))
+           ($call jres ($call jv_of ({ $prop tag "obj"
+                $decl keys $alloc ($call strs.reverse (ks2, strs.nil))
+                $decl vals $alloc ($call jvs.reverse (vs2, jvs.nil)) }), $call add (n, 1)))
+           ($call bad_json (n)))
+}.ret
+// Anything else runs to the next `,`, `]`, `}` or space, and is `other`.
+$decl is_end $func ($decl c 0)
+  $if ($call lt (c, 0)) true ($if ($call eq (c, 44)) true ($if ($call eq (c, 93)) true
+      ($if ($call eq (c, 125)) true ($call lt (c, 33)))))
+$decl jscalar $func ($decl s "", $decl i 0)
+  $if ($call is_end ($call at_b (s, i))) ($call jres (other, i))
+      ($call jscalar (s, $call add (i, 1)))
+$decl jvalue $func ($decl s "", $decl i0 0) {
+  $decl i   $call skip_ws (s, i0)
+  $decl c   $call at_b (s, i)
+  $decl ret $if ($call eq (c, 34)) {
+      $decl t    $call jstr_go (s, $call add (i, 1))
+      $decl ret2 $call jres ($call jv_of ({ $prop tag "str"  $decl v t.text }), t.i)
+    }.ret2
+    ($if ($call eq (c, 91)) {
+       $decl j    $call skip_ws (s, $call add (i, 1))
+       $decl ret2 $if ($call eq ($call at_b (s, j), 93))
+           ($call jres ($call jv_of ({ $prop tag "arr"  $decl items $alloc jvs.node }),
+                        $call add (j, 1)))
+           ($call jitems (s, j, jvs.nil))
+     }.ret2
+    ($if ($call eq (c, 123)) {
+       $decl j    $call skip_ws (s, $call add (i, 1))
+       $decl ret2 $if ($call eq ($call at_b (s, j), 125))
+           ($call jres ($call jv_of ({ $prop tag "obj"  $decl keys $alloc strs.node
+                $decl vals $alloc jvs.node }), $call add (j, 1)))
+           ($call jmembers (s, j, strs.nil, jvs.nil))
+     }.ret2
+    ($if ($call lt (c, 0)) ($call bad_json (i)) ($call jscalar (s, i)))))
+}.ret
+
+$decl get_in $func ($decl ks strs.node, $decl vs jvs.node, $decl k "") $match ks (
+  $case {$prop tag "cons"} $match vs (
+      $case {$prop tag "cons"}
+        $if ($call eq_str (ks.head, k)) vs.head
+            ($call get_in ($call strs.val (ks.tail), $call jvs.val (vs.tail), k)),
+      $case vs other),
+  $case ks other
+)
+// Member `k` of an object, or `other`.
+$decl get $func ($decl v jv, $decl k "") $match v (
+  $case {$prop tag "obj"} $call get_in ($call strs.val (v.keys), $call jvs.val (v.vals), k),
+  $case v other
+)
+$decl str_of $func ($decl v jv) $match v ($case {$prop tag "str"} v.v, $case v "")
+$decl strs_go $func ($decl xs jvs.node, $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call strs_go ($call jvs.val (xs.tail), $call strs.cons ($call str_of (xs.head), acc)),
+  $case xs ($call strs.reverse (acc, strs.nil))
+)
+// An array of strings, in order; empty for anything else.
+$decl strs_of $func ($decl v jv) $match v (
+  $case {$prop tag "arr"} $call strs_go ($call jvs.val (v.items), strs.nil),
+  $case v strs.nil
+)
+$decl items_of $func ($decl v jv) $match v (
+  $case {$prop tag "arr"} $call jvs.val (v.items),
+  $case v jvs.nil
+)
+// ------------------------------------------------------------- paths
+
+// `p` from the project's root `r`: as it stands when `r` is the working directory or `p` is
+// absolute. `rooted ("", p)` is `p`.
+$decl rooted $func ($decl r "", $decl p "")
+  $if ($call eq_str (r, "")) p
+      ($if ($if ($call lt (0, $call len (p))) ($call eq ($call byte (p, 0), 47)) false) p
+           ($call Pa.norm_path ($call concat (r, $call concat ("/", p)))))
+// An object of strings as `<key><sep><value>` entries, in order.
+$decl pairs_go $func ($decl ks strs.node, $decl vs jvs.node, $decl sep "", $decl f "",
+                      $decl acc strs.node) $match ks (
+  $case {$prop tag "cons"} $match vs (
+      $case {$prop tag "cons"}
+        $call pairs_go ($call strs.val (ks.tail), $call jvs.val (vs.tail), sep, f,
+            $call strs.cons ($call concat (ks.head, $call concat (sep,
+                $call rooted (f, $call str_of (vs.head)))), acc)),
+      $case vs ($call strs.reverse (acc, strs.nil))),
+  $case ks ($call strs.reverse (acc, strs.nil))
+)
+$decl pairs $func ($decl v jv, $decl sep "", $decl r "") $match v (
+  $case {$prop tag "obj"}
+    $call pairs_go ($call strs.val (v.keys), $call jvs.val (v.vals), sep, r, strs.nil),
+  $case v strs.nil
+)
+$decl all_rooted $func ($decl r "", $decl xs strs.node, $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call all_rooted (r, $call strs.val (xs.tail),
+                      $call strs.cons ($call rooted (r, xs.head), acc)),
+  $case xs ($call strs.reverse (acc, strs.nil))
+)
+$decl append $func ($decl xs strs.node, $decl ys strs.node)
+  $call strs.reverse ($call strs.reverse (xs, strs.nil), ys)
+
+$decl is_file $func ($decl p "") {
+  $decl r   $call read_file (p)
+  $decl ret $match r ($case {$prop tag "some"} true, $case r false)
+}.ret
+// The project's root: the working directory or the nearest above it holding `build.mpl`,
+// as a path from here — "", "..", "../..". Sixteen levels up, then none.
+$decl find_root $func ($decl r "", $decl n 0)
+  $if ($call eq (n, 16)) ($call panic ("mplc build: no build.mpl here or in a directory above"))
+      ($if ($call is_file ($call rooted (r, "build.mpl"))) r
+           ($call find_root ($if ($call eq_str (r, "")) ".." ($call concat (r, "/..")),
+                             $call add (n, 1))))
+
+// Whether directory `d` has an entry named `nm` (`list_dir`'s names each end in a NUL).
+$decl has_go $func ($decl s "", $decl nm "", $decl i 0, $decl from 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), 0))
+           ($if ($call eq_str ($call slice (s, from, i), nm)) true
+                ($call has_go (s, nm, $call add (i, 1), $call add (i, 1))))
+           ($call has_go (s, nm, $call add (i, 1), from)))
+      false
+$decl has_entry $func ($decl d "", $decl nm "") {
+  $decl l   $call list_dir (d)
+  $decl ret $match l ($case {$prop tag "some"} $call has_go (l.v, nm, 0, 0), $case l false)
+}.ret
+
+// A target's name as a file name: a `/` becomes `-`.
+$decl file_go $func ($decl s "", $decl i 0, $decl from 0, $decl cs strs.node)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), 47))
+           ($call file_go (s, $call add (i, 1), $call add (i, 1),
+                $call strs.cons ("-", $call strs.cons ($call slice (s, from, i), cs))))
+           ($call file_go (s, $call add (i, 1), from, cs)))
+      ($call P.join_chunks ($call strs.cons ($call slice (s, from, i), cs)))
+$decl file_name $func ($decl s "") $call file_go (s, 0, 0, strs.nil)
+
+// A list as an array, for `run` and `link`'s extra arguments.
+$decl fill $func ($decl a $call array (0, ""), $decl xs strs.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $do {
+      $decl c   $call at (a, i)
+      $decl w   $set c xs.head
+      $decl ret ()
+    }.ret ($call fill (a, $call strs.val (xs.tail), $call add (i, 1))),
+  $case xs ()
+)
+$decl to_array $func ($decl xs strs.node) {
+  $decl a   $call array ($call strs.length (xs, 0), "")
+  $decl f   $call fill (a, xs, 0)
+  $decl ret a
+}.ret
+
+// `argv` run; its exit status, or -1 when it could not be started.
+$decl status_of $func ($decl xs strs.node) {
+  $decl r   $call run ($call to_array (xs))
+  $decl ret $match r ($case {$prop tag "some"} r.v, $case r -1)
+}.ret
+
+// ------------------------------------------------------------- the command
+
+$decl starts_with $func ($decl s "", $decl p "")
+  $if ($call lt ($call len (s), $call len (p))) false
+      ($call eq_str ($call slice (s, 0, $call len (p)), p))
+
+// The arguments after `build` or `test`: names, `-D` options and `-L` roots.
+$decl cmd $func ($decl n strs.node, $decl d strs.node, $decl l strs.node)
+  { $decl names n  $decl defs d  $decl libs l }
+$decl proto_cmd $call cmd (strs.nil, strs.nil, strs.nil)
+$decl cmd_of $func ($decl xs strs.node, $decl c proto_cmd) $match xs (
+  $case {$prop tag "cons"} {
+    $decl rest $call strs.val (xs.tail)
+    $decl ret  $if ($call eq_str (xs.head, "-L")) ($match rest (
+        $case {$prop tag "cons"}
+          $call cmd_of ($call strs.val (rest.tail), $call cmd (c.names, c.defs,
+              $call strs.cons (rest.head, c.libs))),
+        $case rest ($call panic ("mplc build: -L takes a directory"))))
+      ($if ($call starts_with (xs.head, "-D"))
+           ($call cmd_of (rest, $call cmd (c.names, $call strs.cons (xs.head, c.defs), c.libs)))
+           ($call cmd_of (rest, $call cmd ($call strs.cons (xs.head, c.names), c.defs, c.libs))))
+  }.ret,
+  $case xs $call cmd ($call strs.reverse (c.names, strs.nil), $call strs.reverse (c.defs, strs.nil),
+                      $call strs.reverse (c.libs, strs.nil))
+)
+
+$decl mem $func ($decl xs strs.node, $decl x "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (xs.head, x)) true ($call mem ($call strs.val (xs.tail), x)),
+  $case xs false
+)
+
+// The build program compiled, unless its C is what made the binary already, and run.
+$decl run_program $func ($decl r "", $decl c proto_cmd) {
+  $decl path $call rooted (r, "build.mpl")
+  $decl dot  $call rooted (r, ".morphl")
+  $decl md   $call make_dir (dot)
+  $decl e    $call emit_file (path, $call strs.cons ($if ($call eq_str (r, "")) "." r, c.libs),
+                 strs.nil)
+  $decl g1   $if ($call eq_str (e.msg, "")) () ($call panic ($call concat ("mplc build: ", e.msg)))
+  $decl h    $call T.hash_str ($call C.sole_text (e.out), 0, 0)
+  $decl nm   $call concat ("build-", $call int_to_str (h))
+  $decl exe  $call rooted (dot, nm)
+  // A path with a `/` in it, so `run` does not look for it on the PATH.
+  $decl runp $if ($call eq_str (r, "")) ($call concat ("./", exe)) exe
+  $decl made $if ($call has_entry (dot, nm)) ""
+      ($do ($call eprint ($call concat ("mplc build: compiling ", $call concat (path, "\n"))))
+           ($call link_to (e.out, exe, $call array (0, ""), path)))
+  $decl g2   $if ($call eq_str (made, "")) () ($call panic ($call concat ("mplc build: ", made)))
+  $decl out  $call rooted (dot, "project.json")
+  $decl st   $call status_of ($call strs.cons (runp, $call strs.cons ("--out",
+                 $call strs.cons (out, c.defs))))
+  $decl g3   $if ($call eq (st, 0)) ()
+      ($call panic ($call concat ("mplc build: ", $call concat (path,
+          $call concat (" exited with status ", $call int_to_str (st))))))
+  $decl rf   $call read_file (out)
+  $decl ret  $match rf (
+      $case {$prop tag "some"} {
+        $decl got  $call jr ($call jvalue (rf.v, 0))
+        $decl ret2 got.v
+      }.ret2,
+      $case rf ($call panic ($call concat ("mplc build: the build program wrote no ", out))))
+}.ret
+
+// One target compiled into `.morphl/bin/`: its path there.
+$decl build_one $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl t jv) {
+  $decl nm    $call str_of ($call get (t, "name"))
+  $decl entry $call rooted (r, $call str_of ($call get (t, "entry")))
+  $decl prs   $call all_rooted (r, $call strs_of ($call get (proj, "roots")), strs.nil)
+  $decl trs   $call all_rooted (r, $call strs_of ($call get (t, "roots")), strs.nil)
+  $decl roots $call append ($call pairs ($call get (proj, "map"), "\t", r),
+                $call append ($call pairs ($call get (t, "map"), "\t", r),
+                $call append (prs, $call append (trs, c.libs))))
+  $decl lv    $call pairs ($call get (proj, "warnings"), "=", "")
+  $decl bin   $call rooted (r, ".morphl/bin")
+  $decl md    $call make_dir (bin)
+  $decl exe   $call rooted (bin, $call file_name (nm))
+  $decl cc    $call to_array ($call strs_of ($call get (t, "cc")))
+  $decl msg   $call compile (entry, roots, lv, exe, cc)
+  $decl g     $if ($call eq_str (msg, "")) ()
+      ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", msg)))))
+  $decl say   $call eprint ($call concat ("mplc build: ", $call concat (nm,
+                  $call concat (" -> ", $call concat (exe, "\n")))))
+  $decl ret   exe
+}.ret
+
+// Whether target `t` is one this command takes: by kind when none is named, by name
+// otherwise.
+$decl wanted $func ($decl c proto_cmd, $decl t jv, $decl testing P.boolean) {
+  $decl kind $call str_of ($call get (t, "kind"))
+  $decl ret  $if ($call strs.is_nil (c.names))
+      ($if testing ($call eq_str (kind, "test")) ($call eq_str (kind, "exe")))
+      ($if ($call mem (c.names, $call str_of ($call get (t, "name"))))
+           ($if testing ($call eq_str (kind, "test")) ($call P.not ($call eq_str (kind, "test"))))
+           false)
+}.ret
+
+// Each target in turn; what `mplc test` counted.
+$decl tally $func ($decl p 0, $decl f 0) { $decl passed p  $decl failed f }
+$decl proto_tally $call tally (0, 0)
+$decl each $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl ts jvs.node,
+                  $decl testing P.boolean, $decl k proto_tally) $match ts (
+  $case {$prop tag "cons"} {
+    $decl t    ts.head
+    $decl want $call wanted (c, t, testing)
+    $decl kind $call str_of ($call get (t, "kind"))
+    $decl nm   $call str_of ($call get (t, "name"))
+    $decl k2   $if ($call P.not (want)) k
+      ($if ($call eq_str (kind, "command")) {
+         $decl st   $call status_of ($call strs_of ($call get (t, "argv")))
+         $decl g    $if ($call eq (st, 0)) ()
+             ($call panic ($call concat ("mplc build: ", $call concat (nm,
+                 $call concat (" exited with status ", $call int_to_str (st))))))
+         $decl ret2 k
+       }.ret2 {
+         $decl exe  $call build_one (r, c, proj, t)
+         $decl ret2 $if testing {
+             $decl st   $call status_of ($call strs.cons ($if ($call starts_with (exe, "/")) exe
+                            ($if ($call starts_with (exe, ".")) exe ($call concat ("./", exe))),
+                            strs.nil))
+             $decl ok   $call eq (st, 0)
+             $decl say  $call eprint ($call concat ($if ok "mplc test: PASS " "mplc test: FAIL ",
+                            $call concat (nm, $if ok "\n" ($call concat (" (exit ",
+                                $call concat ($call int_to_str (st), ")\n"))))))
+             $decl ret3 $if ok ($call tally ($call add (k.passed, 1), k.failed))
+                            ($call tally (k.passed, $call add (k.failed, 1)))
+           }.ret3 k
+       }.ret2)
+    $decl ret  $call each (r, c, proj, $call jvs.val (ts.tail), testing, k2)
+  }.ret,
+  $case ts k
+)
+
+$decl any_named $func ($decl ts jvs.node, $decl nm "") $match ts (
+  $case {$prop tag "cons"}
+    $if ($call eq_str ($call str_of ($call get (ts.head, "name")), nm)) true
+        ($call any_named ($call jvs.val (ts.tail), nm)),
+  $case ts false
+)
+
+// Every name asked for that no target has.
+$decl named_go $func ($decl xs strs.node, $decl ts jvs.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl hit $call any_named (ts, xs.head)
+    $decl ret $if hit ($call named_go ($call strs.val (xs.tail), ts))
+                  ($call panic ($call concat ("mplc build: no target named ", xs.head)))
+  }.ret,
+  $case xs ()
+)
+// `mplc build …` or, `testing`, `mplc test …`: `args` are what followed the subcommand.
+// Not `main`: this module emitted alone would make that the program's, called with nothing.
+$decl subcommand $func ($decl args strs.node, $decl testing P.boolean) {
+  $decl c    $call cmd_of (args, proto_cmd)
+  $decl r    $call find_root ("", 0)
+  $decl proj $call run_program (r, c)
+  $decl ts   $call items_of ($call get (proj, "targets"))
+  $decl chk  $call named_go (c.names, ts)
+  $decl k    $call each (r, c, proj, ts, testing, proto_tally)
+  $decl ret  $if testing {
+      $decl say  $call eprint ($call concat ("mplc test: ",
+                     $call concat ($call int_to_str (k.passed), $call concat (" passed, ",
+                     $call concat ($call int_to_str (k.failed), " failed\n")))))
+      $decl ret2 $if ($call eq (k.failed, 0)) "" ($call panic ("mplc test: failed"))
+    }.ret2 ""
+}.ret
