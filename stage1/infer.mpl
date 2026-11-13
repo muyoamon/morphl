@@ -972,6 +972,10 @@ $decl hide_prims $func ($decl xs env.node, $decl acc env.node) $match xs (
   $case xs acc
 )
 
+// `$array`'s stores reach `at` as `$p:at` (`Pa.array_expand`), which no source can write and
+// `$primitives` does not name: `at` stays the root's own name as well.
+$decl hidden_at $call bind (env.nil, $call prim_key ("at"), T.ffi_at)
+
 $decl root_env
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
@@ -979,7 +983,7 @@ $decl root_env
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind (
-  $call bind ($call bind ($call bind ($call bind ($call hide_prims (prim_env, env.nil),
+  $call bind ($call bind ($call bind ($call bind ($call hide_prims (prim_env, hidden_at),
     "add", num2), "sub", num2), "mul", num2), "div", num2), "mod", num2), "neg", num1),
     "lt", cmp2), "eq", eq4), "to_float", i_f), "to_int", toint),
     "run", run_t), "errno", errno_t), "allocator", T.ffi_alloc),
@@ -6319,6 +6323,15 @@ $decl alloc_lent $func ($decl cx proto_ctx, $decl e env.node, $decl x Pa.proto_n
                 ($call escapes (cx, v, "this value", n)) v
 }.ret
 
+// §8: `$array ()` has no first item to type the elements with (BUILD.md's B2).
+$decl infer_array $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form) {
+  $decl xs  $call Pa.array_items ($call op (n, 0))
+  $decl ret $match xs (
+      $case {$prop tag "cons"} $call infer (cx, e, $call Pa.array_expand (n)),
+      $case xs ($call err (cx, "$array () has no first item to type its elements with; an empty array is $call array (0, example) (§8)", n))
+    )
+}.ret
+
 $decl infer_form $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form) {
   $decl k n.keyword
   $decl ret
@@ -6372,7 +6385,9 @@ $decl infer_form $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form
     // §2.2: there is no value of the whole set, only its members.
     ($if ($call eq_str (k, "primitives"))
          ($call err (cx, "$primitives is only the target of a projection, as in $primitives.concat (§8)", n))
-         ($call err (cx, $call concat ("typing $", $call concat (k, " is not implemented yet")), n))
+    // §8's `$array (e, …)`: what `Pa.array_expand` makes of it, which lowering lowers.
+    ($if ($call eq_str (k, "array")) ($call infer_array (cx, e, n))
+         ($call err (cx, $call concat ("typing $", $call concat (k, " is not implemented yet")), n)))
     ))))))))))))))))))))))
 }.ret
 

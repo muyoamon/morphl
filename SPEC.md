@@ -70,6 +70,7 @@ Newlines are whitespace. The language does not dictate formatting.
 | `$defer e` | 1 | expression; a block item only (§4.15a) |
 | `$free r` | 1 | expression: allocated storage (§7.6) |
 | `$primitives` | 0 | none; only the target of a projection, `$primitives.name` (§8) |
+| `$array items` | 1 | expression or group: an array written in place (§8) |
 
 Because every form has fixed arity and groups/blocks are delimited, parsing needs no separators, no newline sensitivity, and no formatter.
 
@@ -1003,11 +1004,13 @@ Every program is wrapped in an implicit **root block**, assembled by the build p
 | Conversion | `to_float to_int` | `to_int` overloaded: `Str -> option Int`, `Float -> option Int` (truncates toward zero; `none` if out of range or NaN). From a `Str` it accepts exactly §2.1's integer literals — an optional `-`, then decimal digits, in range — so `+5`, `1_000` and ` 5` are `none` |
 | Equality | `eq` | overloaded over `Int Float Str Bool`; structural equality on blocks is a trait. On `Float` it is IEEE equality — NaN is not equal to itself and `0.0` equals `-0.0` — so `eq` is not reflexive on `Float`, and an equality built from it over a block with a `Float` field inherits that |
 | Strings | `len slice byte` | **byte** units, over views (§3.1); none of them allocates. `byte (s, i)` reads one byte as `Int`. `len` counts bytes; `slice (s, i, j)` takes byte offsets and panics if an offset splits a code point, preserving the validity invariant, and shares the bytes. Code-point and grapheme iteration are library; `eq` is bytewise (equal to code-point equality under the invariant). Building text is `std/str`'s, and `$primitives`' below |
-| Arrays | `at alen` | over `[T]`, a view of contiguous elements, bounds-checked; `at` → fat `&mut T`, or `&const T` through a `const [T]` — a read-only view, which `$const` makes of an array and `[T]` coerces to (`[T] <: const [T]`, never the reverse); length not part of the type. Neither allocates: an array is made by `$primitives.array` or over memory an owner holds (`$primitives.array_view`) |
+| Arrays | `at alen` | over `[T]`, a view of contiguous elements, bounds-checked; `at` → fat `&mut T`, or `&const T` through a `const [T]` — a read-only view, which `$const` makes of an array and `[T]` coerces to (`[T] <: const [T]`, never the reverse); length not part of the type. Neither allocates: an array is made by `$primitives.array`, over memory an owner holds (`$primitives.array_view`), or written in place with `$array` (below) |
 | Control | `panic` | returns `⊥`; aborts, no catch |
 | Shapes | `err none` | failure and absence (§4.15); patterns for `$try` and `$match` |
 | Bounds | `sendable` | compiler-known template bound (§7.8) |
 | Build | `compiler` | see §9 |
+
+**`$array (e₁, …, eₙ)`** is an array written in place: a new `[T]` of `n` elements, the items evaluated left to right (§7.1) and stored in order, as `$primitives.array (n, e₁)` and then a store of each later item would make it. `T` is the first item's type, read as a value (§5.4) — the first decides, as a `$union`'s first member decides its value (§4.8a) — and every later item must be a subtype of it (§5.1), refused at the item otherwise. One expression is one element, since `(e)` is `e`. `$array ()` has no first item and is an error; an empty array is `$primitives.array (0, example)`. The elements are storage nothing owns, as `$primitives.array`'s are, so no item may hold a place (§5.3a). It is a keyword, not a name, so its intrinsics are the root's wherever it is written.
 
 **`$primitives`** — what the library is built from, and what the compiler uses directly. It is a keyword, not a name (§2.1), so nothing shadows it, and every use reads `$primitives.name`; a member may be aliased like any value, `$decl concat $primitives.concat`. The allocating members make bytes that no storage owns and that nothing releases (§7.6); the others are unsafe by declaration, as `$extern` is (§4.16). A program reaches what they do through `std/` — text through `std/str`, formatting through `std/fmt`, files through `std/io` — and nothing stops it writing `$primitives` itself, which is the `$` telling it it has left the language:
 

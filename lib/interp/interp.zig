@@ -1454,6 +1454,23 @@ pub const Interp = struct {
             .override => self.outOfSubset(node.span, "$override", "nothing stage 1 runs uses it, and the library's tests are compiled (STDLIB.md, P8)"),
             // §2.2: there is no value of the whole set, only its members.
             .primitives => self.rt.fail(node.span, "$primitives is only the target of a projection, as in $primitives.concat", .{}),
+            // §8's `$array (e, …)`: the items left to right, as values, in a new array of
+            // that many elements — what `array (n, first)` then a store per item would make.
+            // Stage 0 checks no types (BOOTSTRAP §1.3), so the first item deciding the
+            // element type is the checker's alone; an empty group has no first item.
+            .array => blk: {
+                const items_node = &node.data.form.operands[0];
+                const items: []const Node = switch (items_node.data) {
+                    .group => |elems| elems,
+                    .unit => &.{},
+                    else => @as([*]const Node, @ptrCast(items_node))[0..1],
+                };
+                if (items.len == 0) break :blk self.rt.fail(node.span, "$array () has no first item to type its elements; write $call array (0, example)", .{});
+                const a = try self.arena.create(value.Array);
+                a.* = .{ .elems = try self.arena.alloc(value.Cell, items.len) };
+                for (items, a.elems) |*it, *c| c.* = .{ .value = (try self.eval(it, scope)).deref() };
+                break :blk Value{ .array = a };
+            },
         };
     }
 

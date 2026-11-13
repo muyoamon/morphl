@@ -5874,8 +5874,10 @@ $decl lower_form $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
                      ($call err (st, "a generic inferred by application has a type and no value; write the $specialize to give it one (§4.9)", n))
       $decl ret2 $call lres ($call IR.e_panic (ti, "an inferred generic has no value"), t)
     }.ret2
+    // §8's `$array (e, …)`, as inference typed it (`Pa.array_expand`); it refused an empty one.
+    ($if ($call eq_str (k, "array")) ($call lower (st, e, $call Pa.array_expand (n), tail))
       ($call lres ($call IR.e_unit ($call err (st, $call concat ("$", $call concat (k,
-           " is not lowered yet")), n)), T.t_unit))))))))))))))))))))))
+           " is not lowered yet")), n)), T.t_unit)))))))))))))))))))))))
 }.ret
 
 $decl lower $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node,

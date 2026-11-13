@@ -166,6 +166,9 @@ pub fn build(b: *std.Build) void {
         // BUILD.md's B1: `./` and `../` from the importing file, a logical name from the
         // entry's directory, and the two spellings of one file one module.
         .{ .src = "stage1/fixtures/rel_import.mpl", .want = "47\n" },
+        // BUILD.md's B2: `$array (e, …)`, typed at its first item and evaluated left to right,
+        // made of the root's `array` and `at` whatever the scope calls them.
+        .{ .src = "stage1/fixtures/array_lit.mpl", .want = "615136353911\n" },
         // SPEC §5.3a, STORAGE.md R3: a function whose body is a `$new` constructs into its
         // caller, so the call is that `$new` and the caller's `$decl` owns it. `tmpl_own`'s
         // cases as functions, and forwarding, an alias, `$mut`, an arm, a call that may hand
@@ -696,6 +699,18 @@ pub fn build(b: *std.Build) void {
             },
             .count = "errors: 3\n",
             .stage0 = "unknown name 'array'",
+        },
+        // §8's `$array`: a later item not a subtype of the first is refused as its store is,
+        // at the item; an empty one has no first item. Stage 0 checks no types, so only the
+        // empty one stops it.
+        .{
+            .src = "stage1/fixtures/array_bad.mpl",
+            .stage1 = &.{
+                "array_bad.mpl:3:24: cannot write Str into storage of Int",
+                "array_bad.mpl:4:13: $array () has no first item to type its elements with",
+            },
+            .count = "errors: 2\n",
+            .stage0 = "$array () has no first item",
         },
         // §8: `args ()` is read-only (`const [Str]`); stage 0 has no qualifiers to check.
         .{

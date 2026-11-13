@@ -40,6 +40,7 @@ pub const Keyword = enum {
     free,
     override,
     primitives,
+    array,
 
     /// The source spelling, including the `$`.
     pub fn text(self: Keyword) []const u8 {
@@ -104,6 +105,7 @@ const signatures = [_]Signature{
     &.{.expr}, // $free r         (DEFER.md: release allocated storage through its allocator)
     &.{ .expr, .expr }, // $override x override  (§4.12a: replace props, the mirror of `$impl`)
     &.{}, // $primitives        (§8: only the target of a projection, `$primitives.concat`)
+    &.{.expr}, // $array items     (§8: an array written in place, typed at its first item)
 };
 
 /// Maps a keyword's name *without* the `$` to its tag.
@@ -135,6 +137,7 @@ const table = std.StaticStringMap(Keyword).initComptime(.{
     .{ "free", .free },
     .{ "override", .override },
     .{ "primitives", .primitives },
+    .{ "array", .array },
 });
 
 pub fn lookup(name_without_dollar: []const u8) ?Keyword {
@@ -159,6 +162,7 @@ test "arities match SPEC.md 2.2" {
     try std.testing.expectEqual(@as(usize, 3), Keyword.impl.arity());
     try std.testing.expectEqual(@as(usize, 1), Keyword.traitsof.arity());
     try std.testing.expectEqual(@as(usize, 0), Keyword.primitives.arity());
+    try std.testing.expectEqual(@as(usize, 1), Keyword.array.arity());
 }
 
 test "true and false are not keywords" {

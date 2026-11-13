@@ -179,6 +179,7 @@ $call add_kw ("defer",      1, "expr",  "",     "")
 $call add_kw ("free",       1, "expr",  "",     "")
 $call add_kw ("override",   2, "expr",  "expr", "")
 $call add_kw ("primitives", 0, "",      "",     "")
+$call add_kw ("array",      1, "expr",  "",     "")
 
 $decl find_kw $func ($decl xs kws.node, $decl n "") $match xs (
   $case {$prop tag "cons"}
@@ -1418,3 +1419,50 @@ $decl names_recv $func ($decl init proto_node, $decl rn "")
   $if ($call eq_str (rn, "")) false
       ($if ($call mem_pstr ($call free_names (init, pstrs.nil), rn))
            ($call not ($call mem_pstr ($call bound_names (init, pstrs.nil), rn))) false)
+
+// §8's `$array (e, …)` as what it means, which both passes type and lower rather than each
+// carrying a form of its own: `array (n, first)` and then a store per later item, left to
+// right (§7.1), so the first item decides the element type and a later one that is not a
+// subtype is refused as its store is (§5.1). The names are ones no source can write (§2.1:
+// no identifier starts with `$`) — `$p:array` and `$p:at` the root's own, as `$primitives`
+// reaches them, and the block's two its own. Each store stands at its item's position, so a
+// refusal names the item; the rest stand at the `$array`'s. An empty group is the caller's
+// to refuse: it has no first item.
+$decl array_items $func ($decl x proto_node) $match x (
+  $case {$prop tag "group"} $call nodes.val (x.items),
+  $case {$prop tag "unit"}  nodes.nil,
+  $case x                   $call nodes.cons (x, nodes.nil)
+)
+$decl array_stores $func ($decl xs nodes.node, $decl i 0, $decl l 0, $decl c 0,
+                          $decl acc nodes.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl it   xs.head
+    $decl ix   $call nodes.cons ($call n_name ("$elems", l, c),
+                   $call nodes.cons ($call n_int (i, l, c), nodes.nil))
+    $decl at   $call n_form ("call", $call nodes.cons ($call n_name ("$p:at", l, c),
+                   $call nodes.cons ($call n_group (ix, l, c), nodes.nil)), l, c)
+    $decl st   $call n_form ("set", $call nodes.cons (at, $call nodes.cons (it, nodes.nil)),
+                   it.line, it.col)
+    $decl dc   $call n_form ("decl", $call nodes.cons ($call n_name ($call concat ("$elem",
+                   $call int_to_str (i)), l, c), $call nodes.cons (st, nodes.nil)), l, c)
+    $decl ret  $call array_stores ($call nodes.val (xs.tail), $call add (i, 1), l, c,
+                   $call nodes.cons (dc, acc))
+  }.ret,
+  $case xs $call nodes.reverse (acc, nodes.nil)
+)
+$decl array_expand $func ($decl n proto_node) {
+  $decl l    n.line
+  $decl c    n.col
+  $decl xs   $call array_items ($call nodes.nth ($match n ($case {$prop tag "form"} n.operands,
+                 $case n nodes.nil), 0))
+  $decl k    $call nodes.length (xs, 0)
+  $decl as   $call nodes.cons ($call n_int (k, l, c),
+                 $call nodes.cons ($call nodes.nth (xs, 0), nodes.nil))
+  $decl mk   $call n_form ("call", $call nodes.cons ($call n_name ("$p:array", l, c),
+                 $call nodes.cons ($call n_group (as, l, c), nodes.nil)), l, c)
+  $decl d0   $call n_form ("decl", $call nodes.cons ($call n_name ("$elems", l, c),
+                 $call nodes.cons (mk, nodes.nil)), l, c)
+  $decl rest $match xs ($case {$prop tag "cons"} $call nodes.val (xs.tail), $case xs nodes.nil)
+  $decl ret  $call n_projn ($call n_block ($call nodes.cons (d0,
+                 $call array_stores (rest, 1, l, c, nodes.nil)), l, c), "$elems", l, c)
+}.ret

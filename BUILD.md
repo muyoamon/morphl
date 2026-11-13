@@ -1,6 +1,6 @@
 # The build program: design note
 
-Status: **decided; B1 is in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`). SPEC §9 says what a build is — "the toolchain
+Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8). SPEC §9 says what a build is — "the toolchain
 evaluates a designated file (`build`) as an ordinary program and reads the block it produces"
 — and §4.14 that the build supplies `$import`'s resolver. This note decides what neither
 says: how the program runs, what it returns, how a name resolves, and what the language
@@ -65,7 +65,7 @@ counted by hand and reads garbage for a group that is not homogeneous.
 `$array e` is a keyword of **arity 1** (§2.2): a group, or one expression for one element,
 since `(e)` is `e`.
 
-- **Type.** Every item must be a subtype of the first; the result is `&mut [T]` at the first
+- **Type.** Every item must be a subtype of the first; the result is `[T]` at the first
   item's type, as `array (n, first)` would be. The first item decides, as §4.8a's `$union`'s
   first member decides its value. An item that is not a subtype is an error at the item.
 - **Value.** The items, evaluated left to right (§7.1), in a new array of that many elements.
@@ -76,6 +76,13 @@ since `(e)` is `e`.
   yet; that is open, below.
 - **Empty.** `$array ()` has no element type to read and is an error; an empty array is
   `$call array (0, example)`, as now.
+
+**Implemented** as one rewrite both passes call, `Pa.array_expand`: the block
+`{ $decl $elems $call $p:array (n, e₁)  $decl $elem2 $set ($call $p:at ($elems, 1)) e₂ … }.$elems`,
+names no source can write, `$p:at` bound beside `$primitives`' `$p:` names (`at` is not one of
+its members and stays the root's). So a later item is refused as its store is — "cannot write
+Str into storage of Int" — at the item, which is where each store stands. Stage 0 evaluates the
+form directly. `array_lit.mpl`, `array_bad.mpl` (`test-reject`).
 
 `[ … ]` was considered and rejected: it would be the first bracket syntax in a language with no
 separators and no infix, and buys nothing a keyword does not.
