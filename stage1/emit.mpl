@@ -187,11 +187,16 @@ $decl eerr $func ($decl st proto_est, $decl m "") {
                                                  $call eval_diags (st.errs)))
   $decl ret ()
 }.ret
-$decl enote $func ($decl st proto_est, $decl m "") {
-  $decl noted $set st.notes ($call Pa.diags.cons ($call Pa.diag (m, 0, 0, ""),
+// A note is a warning with a code (BUILD.md's B6), which `compiler.levelled` sets to off,
+// a warning or an error; `note_codes` is every code emit raises, so a driver can refuse one
+// that names nothing.
+$decl enote $func ($decl st proto_est, $decl k "", $decl m "") {
+  $decl noted $set st.notes ($call Pa.diags.cons ($call Pa.diag (m, 0, 0, "", k),
                                                   $call eval_diags (st.notes)))
   $decl ret ()
 }.ret
+$decl note_codes $call Pa.pstrs.cons ("group-first-item", $call Pa.pstrs.cons ("no-main",
+    Pa.pstrs.nil))
 
 // A fresh C temporary. Declared where it is used, so it lives in the C block
 // the value is produced in — which is the block its destination lives in too.
@@ -1589,10 +1594,11 @@ $decl group_is $func ($decl t0 T.proto_ty) {
 $fwd emit_group_copy
 
 // §5.1 makes a group stand for its first item, and the rest is dropped without a word, so
-// for now it is noted wherever it happens — a warning from `mplc`, without a position,
-// since the typed tree carries none. Meant to go once programs have shown it is wanted.
+// it is noted wherever it happens — a warning from `mplc`, without a position, since the
+// typed tree carries none — under a code a program that means it turns off.
 $decl group_note $func ($decl st proto_est, $decl ft T.proto_ty, $decl wt T.proto_ty)
-  $call enote (st, $call concat ("a group ", $call concat ($call T.show (ft),
+  $call enote (st, "group-first-item",
+      $call concat ("a group ", $call concat ($call T.show (ft),
       $call concat (" is used as its first item, ", $call concat ($call T.show (wt),
       ", and the rest is discarded (§5.1)")))))
 
@@ -5488,7 +5494,7 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
           ";\n  mpl_tcdrive(&mpl_r);\n"))))) ""
   $decl body $if ($call lt (mi, 0)) "" ($call concat (pre, $call main_out (st, mt, ct, val)))
   $decl d2 $if ($call lt (mi, 0))
-      ($call enote (st, "no top-level $decl named 'main'"))
+      ($call enote (st, "no-main", "no top-level $decl named 'main'"))
       ($call say (st, $call concat ($call concat ("\n", $call concat (runtime_state,
            // §6a's pending block, when there is one: shared state, so defined once.
            $if ($call IR.ints.is_nil ($call IR.ints.val (st.tsigs))) ""

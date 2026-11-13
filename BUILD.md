@@ -1,6 +1,6 @@
 # The build program: design note
 
-Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), and step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`). SPEC §9 says what a build is — "the toolchain
+Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), and B6's warning levels (`mplc -W`). SPEC §9 says what a build is — "the toolchain
 evaluates a designated file (`build`) as an ordinary program and reads the block it produces"
 — and §4.14 that the build supplies `$import`'s resolver. This note decides what neither
 says: how the program runs, what it returns, how a name resolves, and what the language
@@ -161,6 +161,14 @@ a warning (`"group-first-item"`, `"no-main"`). The build sets a level per code �
 `error` — and `mplc` applies them, so the group-as-first-item warning is the first user and
 gets no toggle of its own. `-W code=level` on the command line does the same without a build.
 
+**Implemented.** `Pa.diag` has a last field `code`; emit's `enote` takes one and `E.note_codes`
+lists them. `compiler.levelled (notes, levels)` splits notes into `warnings` and `errors` by a
+list of `code=level` entries, the last for a code winning and an unset code a warning, and tags
+each with how to change it (`[-W no-main]`, `[-W no-main=error]`); `compiler.bad_levels` refuses
+an unknown code or level. `mplc -W code=level`, among `-L` and `-I`, refuses a bad one before
+compiling, prints the warnings and makes the errors fatal with emit's. The inference lints
+(§4.8's dead candidates) are errors and carry no code. `test-stage2`'s "mplc -W" steps.
+
 ## B7. Objects cached by their C
 
 A module's emitted C depends only on its own source, except a module holding templates, whose
@@ -212,7 +220,7 @@ the passes it names; "a pass runs in the *build*" stays true of the build as a w
 | make a directory (`.morphl`) | — | **in**: `make_dir` |
 | file freshness | `read_file` | a hash in `std` (nothing new); a modification time is optional |
 | hand-over | `std/json`, `write_file`, `args` | nothing |
-| warning codes | a message and a span | a field on `Pa.diag`, emit's notes, `mplc`'s levels |
+| warning codes | a message and a span | **in**: `Pa.diag`'s `code`, `compiler.levelled`, `mplc -W` |
 | several objects | `link` writes one `.c`, runs `cc` once | `cc -c` per file, `link` over objects |
 | `mplc build` | `mplc <file> [-L] [-o]` | the subcommand, `-I`, `-W` |
 

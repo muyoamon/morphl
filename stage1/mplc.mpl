@@ -4,6 +4,8 @@
 // `-L <dir>` and `-I <name>=<path>` right after the file are §4.14's resolver
 // (`Pa.resolve_from`, BUILD.md's B1): search roots, tried in order after the file's own
 // directory, and map entries, which a logical `$import "<name>"` takes before either.
+// Among them, `-W <code>=<level>` sets a warning's level, `off`, `warn` or `error`
+// (BUILD.md's B6, `C.levelled`); the last for a code wins.
 //
 // This is what §8's `args`, `at` and `alen` were missing a C backend for. Until
 // they were emitted, no driver could be compiled at all: every one of them opens
@@ -21,7 +23,7 @@ $decl array      $primitives.array
 
 $decl argv $call args ()
 
-$decl usage "usage: mplc <file.mpl> [-L <dir> | -I <name>=<path>]... [-o <exe> [cc args...]]"
+$decl usage "usage: mplc <file.mpl> [-L <dir> | -I <name>=<path> | -W <code>=<level>]... [-o <exe> [cc args...]]"
 $decl nargv $call alen (argv)
 $decl arg_at $func ($decl i 0) $if ($call lt (i, nargv)) ($call P.sval ($call at (argv, i))) ""
 
@@ -37,23 +39,28 @@ $decl map_entry $func ($decl a "") {
                 ($call concat ($call slice (a, 0, k), $call concat ("\t",
                     $call slice (a, $call add (k, 1), $call len (a)))))
 }.ret
-$decl is_lib $func ($decl a "") $if ($call eq_str (a, "-L")) true ($call eq_str (a, "-I"))
+$decl is_lib $func ($decl a "")
+  $if ($call eq_str (a, "-L")) true ($if ($call eq_str (a, "-I")) true ($call eq_str (a, "-W")))
 // The `-L <dir>` and `-I <name>=<path>` pairs from position `i` on, in order, and where
-// they end.
-$decl lib_roots $func ($decl i 0, $decl acc Pa.pstrs.node)
+// they end; `w` true takes the `-W <code>=<level>` ones instead.
+$decl lib_roots $func ($decl i 0, $decl acc Pa.pstrs.node, $decl w P.boolean)
   $if ($call is_lib ($call arg_at (i)))
-      ($if ($call lt ($call add (i, 1), nargv))
-           ($call lib_roots ($call add (i, 2), $call Pa.pstrs.cons (
-               $if ($call eq_str ($call arg_at (i), "-I"))
-                   ($call map_entry ($call arg_at ($call add (i, 1))))
-                   ($call arg_at ($call add (i, 1))),
-               acc)))
+      ($if ($call lt ($call add (i, 1), nargv)) {
+         $decl a    $call arg_at (i)
+         $decl v    $call arg_at ($call add (i, 1))
+         $decl isw  $call eq_str (a, "-W")
+         $decl ret2 $call lib_roots ($call add (i, 2),
+             $if ($call eq_int ($if isw 1 0, $if w 1 0))
+                 ($call Pa.pstrs.cons ($if ($call eq_str (a, "-I")) ($call map_entry (v)) v, acc))
+                 acc, w)
+       }.ret2
            ($call panic (usage)))
       ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
 $decl lib_end $func ($decl i 0)
   $if ($call is_lib ($call arg_at (i))) ($call lib_end ($call add (i, 2))) i
 
-$decl roots $call lib_roots (1, Pa.pstrs.nil)
+$decl roots  $call lib_roots (1, Pa.pstrs.nil, false)
+$decl wlevel $call lib_roots (1, Pa.pstrs.nil, true)
 $decl o_at  $call lib_end (1)
 
 // `-o <exe>`, or "" to print the C.
@@ -129,6 +136,9 @@ $decl fill_extra $func ($decl i 0)
 $decl filled $call fill_extra (0)
 
 $decl main $func () {
+  // A misspelt `-W` is refused before anything is compiled, not ignored.
+  $decl lb  $call C.bad_levels (wlevel)
+  $decl g0  $if ($call eq_str (lb, "")) "" ($call panic ($call concat ("mplc: ", lb)))
   $decl ckd $call C.check ($call C.parse (src, path, roots))
   $decl cd  $call Pa.diags.val (ckd.diagnostics)
   $decl nc  $call Pa.diags.length (cd, 0)
@@ -140,9 +150,11 @@ $decl main $func () {
   // Emit's notes are not fatal, and they used to be invisible here, because §8 gave a
   // program stdout (the C) and `panic` (fatal) and nothing between. BOOTSTRAP §2's
   // `eprint` is the between. Its errors are, after the notes, so a library that also
-  // fails says both. Raised newest first, so reversed for the first one.
-  $decl w   $call warn_all ($call Pa.diags.val (out.notes))
-  $decl ed  $call Pa.diags.reverse ($call Pa.diags.val (out.diagnostics), Pa.diags.nil)
+  // fails says both. Raised newest first, so reversed for the first one. A note `-W` made
+  // an error is one of them, after emit's own; one made `off` is not printed.
+  $decl lv  $call C.levelled ($call Pa.diags.val (out.notes), wlevel)
+  $decl w   $call warn_all (lv.warnings)
+  $decl ed  $call Pa.diags.reverse ($call Pa.diags.val (out.diagnostics), lv.errors)
   $decl ne  $call Pa.diags.length (ed, 0)
   $decl g4  $if ($call lt (0, ne)) ($call panic ($call first_msg (ed, "emit", ne))) ""
   $decl ret $if ($call eq_str (out_path, "")) ($call C.sole_text (out)) {

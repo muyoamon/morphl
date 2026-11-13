@@ -35,8 +35,12 @@ $decl ival P.ival
 // and every existing reader keeps working. The parser leaves it empty — it is
 // handed a source string and does not know where it came from; whoever did the
 // reading fills it in.
-$decl diag $func ($decl m "", $decl l 0, $decl c 0, $decl f "")
-  { $decl msg m  $decl line l  $decl col c  $decl file f }
+//
+// `code` after it, for the same reason: `""` is an error, which nothing silences; a
+// warning has a name (`"no-main"`), which a build or `mplc -W` sets to `off`, `warn` or
+// `error` (BUILD.md's B6, `compiler.levelled`).
+$decl diag $func ($decl m "", $decl l 0, $decl c 0, $decl f "", $decl k "")
+  { $decl msg m  $decl line l  $decl col c  $decl file f  $decl code k }
 
 $decl proto_diag $call diag ("", 0, 0, "")
 $decl diags      $specialize P.list proto_diag

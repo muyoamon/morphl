@@ -1441,10 +1441,46 @@ pub fn build(b: *std.Build) void {
         warn.addArg("stage1/fixtures/import_util.mpl");
         warn.setCwd(b.path("."));
         warn.has_side_effects = true;
-        warn.expectStdErrMatch("stage1/fixtures/import_util.mpl: warning: no top-level $decl named 'main'\n");
+        warn.expectStdErrMatch("stage1/fixtures/import_util.mpl: warning: no top-level $decl named 'main' [-W no-main]\n");
         warn.expectExitCode(0);
         s2_step.dependOn(&warn.step);
         test_step.dependOn(&warn.step);
+    }
+
+    // BUILD.md's B6: `-W <code>=<level>` sets a warning off, or makes it an error, which is
+    // fatal as an emit error is — nothing on stdout — and a code or level that names
+    // nothing is refused before anything is compiled.
+    {
+        const off = std.Build.Step.Run.create(b, "mplc -W turns a warning off");
+        off.addFileArg(mplc_bin);
+        off.addArgs(&.{ "stage1/fixtures/import_util.mpl", "-W", "no-main=warn", "-W", "no-main=off" });
+        off.setCwd(b.path("."));
+        off.has_side_effects = true;
+        off.expectStdErrEqual("");
+        off.expectExitCode(0);
+        s2_step.dependOn(&off.step);
+        test_step.dependOn(&off.step);
+
+        const werr = std.Build.Step.Run.create(b, "mplc -W makes a warning an error");
+        werr.addFileArg(mplc_bin);
+        werr.addArgs(&.{ "stage1/fixtures/import_util.mpl", "-W", "no-main=error" });
+        werr.setCwd(b.path("."));
+        werr.has_side_effects = true;
+        werr.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at stage1/fixtures/import_util.mpl: no top-level $decl named 'main' [-W no-main=error]" });
+        werr.addCheck(.{ .expect_stdout_exact = "" });
+        werr.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        s2_step.dependOn(&werr.step);
+        test_step.dependOn(&werr.step);
+
+        const unk = std.Build.Step.Run.create(b, "mplc -W refuses an unknown code");
+        unk.addFileArg(mplc_bin);
+        unk.addArgs(&.{ "stage1/fixtures/import_util.mpl", "-W", "no-mian=off" });
+        unk.setCwd(b.path("."));
+        unk.has_side_effects = true;
+        unk.addCheck(.{ .expect_stderr_match = "mplc: unknown warning code 'no-mian'; the codes are group-first-item, no-main" });
+        unk.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        s2_step.dependOn(&unk.step);
+        test_step.dependOn(&unk.step);
     }
 
     // ...and an emit *error* is fatal, as a check error is: it means the C is wrong, and
@@ -1456,7 +1492,7 @@ pub fn build(b: *std.Build) void {
         fail.addArg("stage1/fixtures/emit_err.mpl");
         fail.setCwd(b.path("."));
         fail.has_side_effects = true;
-        fail.addCheck(.{ .expect_stderr_match = "stage1/fixtures/emit_err.mpl: warning: no top-level $decl named 'main'\n" });
+        fail.addCheck(.{ .expect_stderr_match = "stage1/fixtures/emit_err.mpl: warning: no top-level $decl named 'main' [-W no-main]\n" });
         fail.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at stage1/fixtures/emit_err.mpl: $extern \"long labs(long, long)\": the C prototype and the signature take different numbers of parameters (§4.16)" });
         fail.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
         s2_step.dependOn(&fail.step);

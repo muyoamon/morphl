@@ -91,6 +91,84 @@ $decl emitted $func ($decl fs IR.ofiles.node, $decl d Pa.diags.node, $decl n Pa.
 
 $decl proto_emitted $call emitted (IR.ofiles.nil, Pa.diags.nil)
 
+// ------------------------------------------------------------- warning levels
+//
+// BUILD.md's B6. A note carries a code (`Pa.diag`'s last field), and what a build or
+// `mplc -W` sets each code to is a list of `code=level` entries in the order given, so the
+// last for a code wins; a code with none is a warning. `off` drops the note and `error`
+// makes it fatal, as an emit error is. Each one kept says how to change it: `[-W code]`
+// after a warning, `[-W code=error]` after one made an error.
+$decl note_codes E.note_codes
+$decl levels $func ($decl w Pa.diags.node, $decl e Pa.diags.node)
+  { $decl warnings w  $decl errors e }
+
+$decl eq_pos $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), 61)) i ($call eq_pos (s, $call add (i, 1)))) -1
+$decl lv_code $func ($decl x "") {
+  $decl k   $call eq_pos (x, 0)
+  $decl ret $if ($call lt (k, 0)) x ($call slice (x, 0, k))
+}.ret
+$decl lv_level $func ($decl x "") {
+  $decl k   $call eq_pos (x, 0)
+  $decl ret $if ($call lt (k, 0)) "" ($call slice (x, $call add (k, 1), $call len (x)))
+}.ret
+$decl level_of $func ($decl ls Pa.pstrs.node, $decl k "", $decl got "") $match ls (
+  $case {$prop tag "cons"}
+    $call level_of (ls.tail, k,
+        $if ($call eq_str ($call lv_code (ls.head), k)) ($call lv_level (ls.head)) got),
+  $case ls got
+)
+
+$decl levelled_go $func ($decl ns Pa.diags.node, $decl ls Pa.pstrs.node, $decl w Pa.diags.node,
+                         $decl e Pa.diags.node) $match ns (
+  $case {$prop tag "cons"} {
+    $decl d    ns.head
+    $decl lv   $if ($call eq_str (d.code, "")) "warn" ($call level_of (ls, d.code, "warn"))
+    $decl bad  $call eq_str (lv, "error")
+    $decl tag  $if ($call eq_str (d.code, "")) ""
+                   ($call concat (" [-W ", $call concat (d.code, $if bad "=error]" "]")))
+    $decl d2   $call Pa.diag ($call concat (d.msg, tag), d.line, d.col, d.file, d.code)
+    $decl rest $call Pa.diags.val (ns.tail)
+    $decl ret  $if ($call eq_str (lv, "off")) ($call levelled_go (rest, ls, w, e))
+                   ($if bad ($call levelled_go (rest, ls, w, $call Pa.diags.cons (d2, e)))
+                        ($call levelled_go (rest, ls, $call Pa.diags.cons (d2, w), e)))
+  }.ret,
+  $case ns $call levels ($call Pa.diags.reverse (w, Pa.diags.nil),
+                         $call Pa.diags.reverse (e, Pa.diags.nil))
+)
+// The notes, in their order, split by what `ls` sets their codes to.
+$decl levelled $func ($decl ns Pa.diags.node, $decl ls Pa.pstrs.node)
+  $call levelled_go (ns, ls, Pa.diags.nil, Pa.diags.nil)
+
+$decl join_codes $func ($decl xs Pa.pstrs.node, $decl acc "") $match xs (
+  $case {$prop tag "cons"}
+    $call join_codes (xs.tail, $if ($call eq_str (acc, "")) xs.head
+                                   ($call concat (acc, $call concat (", ", xs.head)))),
+  $case xs acc
+)
+// What is wrong with a list of levels, or "" — a code emit does not raise or a level that
+// is not one of the three is refused before anything is compiled, so a misspelt setting is
+// not silently a no-op.
+$decl bad_levels $func ($decl ls Pa.pstrs.node) $match ls (
+  $case {$prop tag "cons"} {
+    $decl x    ls.head
+    $decl k    $call lv_code (x)
+    $decl v    $call lv_level (x)
+    $decl ret  $if ($call lt ($call eq_pos (x, 0), 1))
+        ($call concat ("-W takes <code>=<level>, not '", $call concat (x, "'")))
+        ($if ($call P.not ($call Pa.mem_pstr (note_codes, k)))
+             ($call concat ("unknown warning code '", $call concat (k,
+                 $call concat ("'; the codes are ", $call join_codes (note_codes, "")))))
+        ($if ($call P.not ($call P.or ($call eq_str (v, "off"),
+                 $call P.or ($call eq_str (v, "warn"), $call eq_str (v, "error")))))
+             ($call concat ("unknown warning level '", $call concat (v,
+                 $call concat ("' for '", $call concat (k, "'; the levels are off, warn, error")))))
+             ($call bad_levels (ls.tail))))
+  }.ret,
+  $case ls ""
+)
+
 // Every output joined, in order — what a target that wants a single artifact gets, and
 // what a driver writing to stdout prints. Every such driver goes through this rather
 // than reaching into the list, so a driver written before §9.1 answered a list keeps
