@@ -26,7 +26,7 @@ $decl names_go $func ($decl xs B.strs.node, $decl acc "") $match xs (
 $decl names $func ($decl xs B.strs.node) $call names_go (xs, "")
 
 $decl empty $func () $call eq_str ($call ($call B.project_of ($array "--x")).done (),
-    $call q ("{'roots':[],'map':{},'warnings':{},'targets':[]}"))
+    $call q ("{'roots':[],'map':{},'warnings':{},'cc':[],'targets':[]}"))
 
 $decl options $func () {
   $decl p   $call B.project_of ($array ("-Drelease", "-Dmode=fast", "-Doff=false", "-Dmode=slow"))
@@ -43,13 +43,14 @@ $decl whole $func () {
   $decl a   $call p.roots ($array "std")
   $decl b   $call p.import ("json", "std/json")
   $decl c   $call p.warning ("no-main", B.off)
+  $decl d   $call p.cc ($array "-g")
   $decl e   $call p.exe ("lsp", "lsp/main.mpl")
   $decl e1  $call e.roots ($array ("stage1", "lib"))
   $decl e2  $call e.cc ($array "-O2")
   $decl e3  $call e.import ("x", "y/x")
   $decl f   $call p.command ("fmt", $array ("zig", "fmt", "."))
   $decl ret $call eq_str ($call p.done (), $call q ($call concat (
-      "{'roots':['std'],'map':{'json':'std/json'},'warnings':{'no-main':'off'},'targets':[",
+      "{'roots':['std'],'map':{'json':'std/json'},'warnings':{'no-main':'off'},'cc':['-g'],'targets':[",
       $call concat (
       "{'kind':'exe','name':'lsp','entry':'lsp/main.mpl','argv':[],'roots':['stage1','lib'],",
       $call concat ("'map':{'x':'y/x'},'cc':['-O2']},",
@@ -82,7 +83,7 @@ $decl tests $func () {
   $decl p   $call B.project_of ($array "-Dx")
   $decl t   $call p.tests (dir, "_test.mpl")
   $decl ret $call eq_str ($call p.done (), $call q ($call concat (
-      "{'roots':[],'map':{},'warnings':{},'targets':[",
+      "{'roots':[],'map':{},'warnings':{},'cc':[],'targets':[",
       $call concat ("{'kind':'test','name':'/tmp/mpl_build_test/a_test',",
       $call concat ("'entry':'/tmp/mpl_build_test/a_test.mpl','argv':[],'roots':[],'map':{},'cc':[]},",
       $call concat ("{'kind':'test','name':'/tmp/mpl_build_test/c_test',",
@@ -99,7 +100,7 @@ $decl written $func () {
   $decl r   $call read_file (out)
   $decl ret $call C.and ($call eq_str (d, ""),
       $match r ($case {$prop tag "some"} $call eq_str (r.v,
-                    $call q ("{'roots':['std'],'map':{},'warnings':{},'targets':[]}")),
+                    $call q ("{'roots':['std'],'map':{},'warnings':{},'cc':[],'targets':[]}")),
                 $case r false))
 }.ret
 

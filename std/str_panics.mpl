@@ -1,7 +1,8 @@
 // std/str's panics, one per run since each aborts: the case is the first argument, and
-// `zig build test-std` checks the message and the abort. `clear` and `truncate` move a
-// text's generation on, so a view made before reads as stale (TEXT.md, T6); a text is
-// cut only where a code point starts (§3.1).
+// `zig build test-std` checks the message and the abort. Not a `_test.mpl`, which `mplc test`
+// would run with no case and expect to pass. `clear` and `truncate` move a text's generation
+// on, so a view made before reads as stale (TEXT.md, T6); a text is cut only where a code
+// point starts (§3.1).
 
 $decl S $import "std/str"
 

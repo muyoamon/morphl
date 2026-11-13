@@ -375,7 +375,7 @@ without a new form, and widening types belongs to a different design.
    block can hold neither a frame text (A0) nor an `$alloc`ed one its deferral could free.
    The builder stays for `std/json` and the language server until step 5e.
    `std/str_test.mpl` covers growth, a view across growth, `t.write (t.view ())`, code points,
-   `truncate` and `clear`, a heap text `$free`d and one in an arena; `std/str_panic_test.mpl`
+   `truncate` and `clear`, a heap text `$free`d and one in an arena; `std/str_panics.mpl`
    the stale views and a cut inside a code point, one run each; all run under ASan. Two
    compiler fixes came with it. A projection whose value is a function no longer releases its
    target's storage: `($call mk ()).m ()` released the constructed block before `m` ran,

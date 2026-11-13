@@ -1274,52 +1274,52 @@ pub fn build(b: *std.Build) void {
     // its C host, passed as `mplc`'s trailing `cc` arguments, one finds its modules
     // through §4.14's search roots (`-L`, `pre`) — and a program that does not link
     // must make `mplc` fail.
-    // The standard library (STDLIB.md): each module's test, compiled by `mplc` with the
-    // repository as its search root — `std/` modules import one another as "std/core",
-    // and §4.14's roots are how a program finds them — run plain and under ASan with
-    // UBSan. Compiled-only, since the library is outside stage 0's subset (STDLIB.md, P5).
-    // A test's `main` answers how many checks passed and a failing one panics, so the
-    // count is the verdict and a run that stopped early cannot match it.
+    // The standard library's tests and the language server are the repository's own
+    // `build.mpl` (BUILD.md's step 7), run by `mplc build` and `mplc test` from here:
+    // `morphl-lsp` from `lsp/morphl_lsp.mpl` with `stage1/` as a root, and a test per
+    // `std/*_test.mpl`, compiled-only since the library is outside stage 0's subset (STDLIB.md,
+    // P5). The three runs share `.morphl/` — its `project.json`, the build program, `bin/` —
+    // so they run in order: the server, then the tests plain, then under ASan with UBSan
+    // (`-Dasan`). A test's `main` answers how many checks passed, printed on stdout in the
+    // tests' order, and a failing one panics, so a run that stopped early cannot match.
     const std_step = b.step("test-std", "Build and run the standard library's tests");
-    for ([_]struct { src: []const u8, want: []const u8 }{
-        .{ .src = "std/core_test.mpl", .want = "17\n" },
-        .{ .src = "std/list_test.mpl", .want = "28\n" },
-        .{ .src = "std/seq_test.mpl", .want = "40\n" },
-        .{ .src = "std/str_test.mpl", .want = "49\n" },
-        .{ .src = "std/vec_test.mpl", .want = "32\n" },
-        .{ .src = "std/map_test.mpl", .want = "17\n" },
-        .{ .src = "std/fmt_test.mpl", .want = "35\n" },
-        .{ .src = "std/io_test.mpl", .want = "31\n" },
-        .{ .src = "std/mem_test.mpl", .want = "13\n" },
-        .{ .src = "std/result_test.mpl", .want = "10\n" },
-        .{ .src = "std/json_test.mpl", .want = "18\n" },
-        .{ .src = "std/build_test.mpl", .want = "6\n" },
-    }) |fx| {
+    const lsp_step = b.step("lsp", "Build the language server, zig-out/bin/morphl-lsp");
+    const lsp_test_step = b.step("test-lsp", "Play a recorded LSP session through morphl-lsp");
+    const lsp_build = std.Build.Step.Run.create(b, "mplc build morphl-lsp");
+    lsp_build.addFileArg(mplc_bin);
+    lsp_build.addArgs(&.{ "build", "morphl-lsp" });
+    lsp_build.setCwd(b.path("."));
+    lsp_build.has_side_effects = true;
+    lsp_build.addCheck(.{ .expect_stderr_match = "mplc build: morphl-lsp -> .morphl/bin/morphl-lsp (" });
+    lsp_build.addCheck(.{ .expect_term = .{ .exited = 0 } });
+    const lsp_bin = b.path(".morphl/bin/morphl-lsp");
+    {
+        var prev: *std.Build.Step = &lsp_build.step;
         for ([_]bool{ false, true }) |asan| {
-            const build_exe = std.Build.Step.Run.create(b, if (asan) "mplc std test (asan)" else "mplc std test");
-            build_exe.addFileArg(mplc_bin);
-            build_exe.addArgs(&.{ fx.src, "-L", ".", "-o" });
-            const exe_out = build_exe.addOutputFileArg("prog");
-            if (asan) build_exe.addArgs(&.{ "-fsanitize=address,undefined", "-fno-omit-frame-pointer" });
-            build_exe.setCwd(b.path("."));
-            build_exe.has_side_effects = true;
-            build_exe.expectExitCode(0);
-            const run_exe = std.Build.Step.Run.create(b, if (asan) "run std test (asan)" else "run std test");
-            run_exe.addFileArg(exe_out);
+            const r = std.Build.Step.Run.create(b, if (asan) "mplc test -Dasan" else "mplc test");
+            r.addFileArg(mplc_bin);
+            r.addArg("test");
+            if (asan) r.addArg("-Dasan");
+            r.setCwd(b.path("."));
             // The runtime never frees (BOOTSTRAP §3), so leak reports are noise.
-            if (asan) run_exe.setEnvironmentVariable("ASAN_OPTIONS", "detect_leaks=0:detect_stack_use_after_return=1");
-            run_exe.has_side_effects = true;
-            run_exe.expectStdOutEqual(fx.want);
-            std_step.dependOn(&run_exe.step);
-            test_step.dependOn(&run_exe.step);
+            if (asan) r.setEnvironmentVariable("ASAN_OPTIONS", "detect_leaks=0:detect_stack_use_after_return=1");
+            r.has_side_effects = true;
+            // build, core, fmt, io, json, list, map, mem, result, seq, str, vec.
+            r.addCheck(.{ .expect_stdout_exact = "6\n17\n35\n31\n18\n28\n17\n13\n10\n40\n49\n32\n" });
+            r.addCheck(.{ .expect_stderr_match = "mplc test: 12 passed, 0 failed\n" });
+            r.addCheck(.{ .expect_term = .{ .exited = 0 } });
+            r.step.dependOn(prev);
+            prev = &r.step;
+            std_step.dependOn(&r.step);
+            test_step.dependOn(&r.step);
         }
     }
     {
         // The runner's failure path: a failing test is named on stderr and the run aborts,
         // so a test file cannot pass by accident.
-        const build_exe = std.Build.Step.Run.create(b, "mplc std/test_test.mpl");
+        const build_exe = std.Build.Step.Run.create(b, "mplc std/test_fails.mpl");
         build_exe.addFileArg(mplc_bin);
-        build_exe.addArgs(&.{ "std/test_test.mpl", "-L", ".", "-o" });
+        build_exe.addArgs(&.{ "std/test_fails.mpl", "-L", ".", "-o" });
         const exe_out = build_exe.addOutputFileArg("prog");
         build_exe.setCwd(b.path("."));
         build_exe.has_side_effects = true;
@@ -1336,9 +1336,9 @@ pub fn build(b: *std.Build) void {
     {
         // std/str's panics (TEXT.md, T6): a view read after its text was cleared or
         // truncated, and a text cut inside a code point. Each aborts, so one run per case.
-        const build_exe = std.Build.Step.Run.create(b, "mplc std/str_panic_test.mpl");
+        const build_exe = std.Build.Step.Run.create(b, "mplc std/str_panics.mpl");
         build_exe.addFileArg(mplc_bin);
-        build_exe.addArgs(&.{ "std/str_panic_test.mpl", "-L", ".", "-o" });
+        build_exe.addArgs(&.{ "std/str_panics.mpl", "-L", ".", "-o" });
         const exe_out = build_exe.addOutputFileArg("prog");
         build_exe.setCwd(b.path("."));
         build_exe.has_side_effects = true;
@@ -1359,25 +1359,17 @@ pub fn build(b: *std.Build) void {
         }
     }
 
-    // The language server (lsp/morphl_lsp.mpl): `zig build lsp` installs `morphl-lsp`, built
-    // by `mplc` with the repository and `stage1/` as search roots — it imports the compiler
-    // as `compiler`, so the compiler's own imports resolve the same way in both passes.
-    // `test-lsp` plays a recorded session (`lsp/test/session.py` writes it) and the replies
-    // must equal `lsp/test/session.out` byte for byte. Each check runs the binary again as a
-    // child (`/proc/self/exe --check …`), so this tests the child too.
-    const lsp_step = b.step("lsp", "Build the language server, zig-out/bin/morphl-lsp");
-    const lsp_test_step = b.step("test-lsp", "Play a recorded LSP session through morphl-lsp");
+    // The language server: `zig build lsp` installs what `mplc build` made above. `test-lsp`
+    // plays a recorded session (`lsp/test/session.py` writes it) and the replies must equal
+    // `lsp/test/session.out` byte for byte. Each check runs the binary again as a child
+    // (`/proc/self/exe --check …`), so this tests the child too.
     {
-        const build_lsp = std.Build.Step.Run.create(b, "mplc lsp/morphl_lsp.mpl");
-        build_lsp.addFileArg(mplc_bin);
-        build_lsp.addArgs(&.{ "lsp/morphl_lsp.mpl", "-L", ".", "-L", "stage1", "-o" });
-        const lsp_bin = build_lsp.addOutputFileArg("morphl-lsp");
-        build_lsp.setCwd(b.path("."));
-        build_lsp.has_side_effects = true;
-        build_lsp.expectExitCode(0);
-        lsp_step.dependOn(&b.addInstallBinFile(lsp_bin, "morphl-lsp").step);
+        const install = b.addInstallBinFile(lsp_bin, "morphl-lsp");
+        install.step.dependOn(&lsp_build.step);
+        lsp_step.dependOn(&install.step);
         const session = std.Build.Step.Run.create(b, "an LSP session");
         session.addFileArg(lsp_bin);
+        session.step.dependOn(&lsp_build.step);
         session.setStdIn(.{ .lazy_path = b.path("lsp/test/session.in") });
         session.has_side_effects = true;
         session.expectExitCode(0);

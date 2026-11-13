@@ -1,6 +1,6 @@
 # The build program: design note
 
-Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), B6's warning levels (`mplc -W`), `std/build` and `mplc build`/`mplc test` (step 5), and B7's cached objects (step 6). SPEC §9 says what a build is — "the toolchain
+Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), B6's warning levels (`mplc -W`), `std/build` and `mplc build`/`mplc test` (step 5), B7's cached objects (step 6), and the repository's own `build.mpl` (step 7). SPEC §9 says what a build is — "the toolchain
 evaluates a designated file (`build`) as an ordinary program and reads the block it produces"
 — and §4.14 that the build supplies `$import`'s resolver. This note decides what neither
 says: how the program runs, what it returns, how a name resolves, and what the language
@@ -151,12 +151,12 @@ file, named by its path without `.mpl`) and `command (name, argv)` add records, 
 three answer handles. The JSON is
 
 ```
-{"roots":[…],"map":{name:path,…},"warnings":{code:level,…},
+{"roots":[…],"map":{name:path,…},"warnings":{code:level,…},"cc":[…],
  "targets":[{"kind":"exe","name":…,"entry":…,"argv":[],"roots":[…],"map":{…},"cc":[…]},…]}
 ```
 
-every list in the order written, the project's roots, map and warnings applying to each target
-before its own. `entries (dir)` and `files (dir, suffix)` split `list_dir`'s listing.
+every list in the order written, the project's roots, map, warnings and `cc` arguments applying
+to each target before its own. `entries (dir)` and `files (dir, suffix)` split `list_dir`'s listing.
 `std/build_test.mpl` (`test-std`) checks the text byte for byte.
 
 The language server reads the same file (`.morphl/project.json`) for its roots, map and
@@ -199,6 +199,16 @@ a passing test and a failing run, an unknown name, and a command target.
 
 `zig build` keeps stage 0, the bootstrap, regeneration and the compiler's differential tests.
 `std` and the language server move to `build.mpl` once B5 works.
+
+**Done** (step 7): the repository's `build.mpl` has the language server, `morphl-lsp` from
+`lsp/morphl_lsp.mpl` with `stage1/` as a root, and a test per `std/*_test.mpl`, all with the
+project root `.`; `-Dasan` adds `-fsanitize=address,undefined` to every target through the
+project's own `cc` (`std/build`'s `p.cc`, the JSON's `"cc"`, before a target's). `zig build`
+runs `mplc build morphl-lsp`, `mplc test` and `mplc test -Dasan` in that order, since they share
+`.morphl/`, and checks the tests' counts on stdout; `lsp` installs from `.morphl/bin/`. The
+two programs that must fail are not `_test.mpl` (`std/test_fails.mpl`, `std/str_panics.mpl`)
+and keep their own steps. Built as 22 objects, the server takes 72s cold, as one unit did,
+and 18s warm, which is the emit.
 
 ## B6. Warnings
 
@@ -308,5 +318,5 @@ only `std/build` and `mplc build` call does not, until `mplc.mpl` calls it.
 4. **Warning codes** (B6).
 5. **`std/build`** and **`mplc build`** (B4, B5), executables and command targets.
 6. **Objects cached** (B7), `link` over objects.
-7. **`mplc test`**, and `std` and the language server built by `build.mpl`.
+7. **`mplc test`**, and `std` and the language server built by `build.mpl`. **Done.**
 8. **Passes** (B8): the generated driver, cached; `fold.mpl` as the first pass.

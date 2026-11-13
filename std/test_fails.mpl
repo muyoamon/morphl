@@ -1,6 +1,7 @@
 // std/test's failure path: one test passes and one does not, so the run must report the
-// failure on stderr and abort (`zig build test-std` checks both). A runner whose failures
-// went unnoticed would make every other test file worthless.
+// failure on stderr and abort (`zig build test-std` checks both). A runner whose failures went
+// unnoticed would make every other test file worthless. Not a `_test.mpl`, which `mplc test`
+// would expect to pass.
 
 $decl T $import "std/test"
 

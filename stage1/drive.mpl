@@ -593,7 +593,8 @@ $decl build_one $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl t jv)
   $decl md    $call make_dir (bin)
   $decl exe   $call rooted (bin, $call file_name (nm))
   $decl k     $call compile_objs (entry, roots, lv, exe, $call rooted (r, ".morphl/obj"),
-                  $call strs_of ($call get (t, "cc")))
+                  $call append ($call strs_of ($call get (proj, "cc")),
+                                $call strs_of ($call get (t, "cc"))))
   $decl g     $if ($call eq_str (k.msg, "")) ()
       ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", k.msg)))))
   $decl say   $call eprint ($call concat ("mplc build: ", $call concat (nm,

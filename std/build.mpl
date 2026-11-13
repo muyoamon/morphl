@@ -5,6 +5,7 @@
 //     $decl p   $call B.project ()
 //     $decl rel $call p.flag ("release")                              // mplc build -Drelease
 //     $decl r   $call p.roots ($array ("std"))                        // every target's
+//     $decl s   $if ($call p.flag ("asan")) ($call p.cc ($array "-fsanitize=address")) ()
 //     $decl lsp $call p.exe ("morphl-lsp", "lsp/morphl_lsp.mpl")
 //     $decl l1  $call lsp.roots ($array ("stage1"))                    // this target's
 //     $decl l2  $call lsp.cc ($array ($if rel "-O2" "-O1"))
@@ -18,7 +19,7 @@
 // then prints. A target is a plain record — `{kind, name, entry, argv, roots, map, cc}` — in
 // the project's list; `exe`, `test` and `command` add one and answer a handle whose members
 // amend it: `roots`, `import (name, path)` for an entry of §4.14's map, `cc`. The project's
-// own `roots`, `import` and `warning`s are every target's, before its own.
+// own `roots`, `import`, `cc` and `warning`s are every target's, before its own.
 //
 // `-Dname=value` among the arguments is an option, `option (name, default)`, and `-Dname`
 // alone is `"true"`; `flag (name)` is whether it is set to anything but `false`.
@@ -208,6 +209,7 @@ $decl project_of $func ($decl argv $const ($call array (0, ""))) {
     $decl paths  $mut $alloc strs.node
     $decl codes  $mut $alloc strs.node
     $decl levels $mut $alloc strs.node
+    $decl ccs    $mut $alloc strs.node
     $prop option  $func ($decl nm "", $decl d "") $call option_in (p.av, nm, d)
     $prop flag    $func ($decl nm "")
       $call C.not ($call eq_str ($call option_in (p.av, nm, "false"), "false"))
@@ -216,6 +218,7 @@ $decl project_of $func ($decl argv $const ($call array (0, ""))) {
       $do ($call push (p.names, nm)) ($call push (p.paths, path))
     $prop warning $func ($decl code "", $decl level "")
       $do ($call push (p.codes, code)) ($call push (p.levels, level))
+    $prop cc      $func ($decl xs $const ($call array (0, ""))) $call push_all (p.ccs, xs)
     $prop exe     $func ($decl nm "", $decl entry "")
       $call add_target (p.ts, $call record ("exe", nm, entry, strs.nil))
     // A program whose exit status is the verdict, as `std/test` arranges.
@@ -230,13 +233,15 @@ $decl project_of $func ($decl argv $const ($call array (0, ""))) {
     $prop command $func ($decl nm "", $decl argv $const ($call array (0, "")))
       $call add_target (p.ts, $call record ("command", nm, "", $call cl.reverse (
           $call of_array (argv), strs.nil)))
-    // The project as JSON: its roots, map and warning levels, then the targets in order.
+    // The project as JSON: its roots, map, warning levels and `cc` arguments, then the
+    // targets in order.
     $prop json    $func () {
       $decl o   $call J.object ()
       $decl a   $call o.put ("roots", $call jstrs ($call cl.val (p.rs)))
       $decl b   $call o.put ("map", $call jpairs ($call cl.val (p.names), $call cl.val (p.paths)))
       $decl c   $call o.put ("warnings", $call jpairs ($call cl.val (p.codes),
                     $call cl.val (p.levels)))
+      $decl e   $call o.put ("cc", $call jstrs ($call cl.val (p.ccs)))
       $decl d   $call o.put ("targets", $call J.arr ($call jrecords ($call rl.val (p.ts),
                     J.values.nil)))
       $decl ret $call o.build ()

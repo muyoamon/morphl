@@ -15,7 +15,11 @@ says why it will not.
 ```
 zig build stage2 lsp        # zig-out/bin/mplc, then zig-out/bin/morphl-lsp
 zig build test-lsp          # a recorded session, replies compared byte for byte
+mplc build morphl-lsp       # from the repository's root: .morphl/bin/morphl-lsp
 ```
+
+The target is the repository's `build.mpl`'s, which `zig build lsp` runs `mplc build` on and
+installs from; a rebuild compiles only the objects whose C changed (BUILD.md's B7).
 
 Linux only: each check runs the server's own binary again through `/proc/self/exe`.
 
