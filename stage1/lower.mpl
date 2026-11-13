@@ -925,9 +925,8 @@ $decl find_mod_st $func ($decl st proto_lst, $decl i 0) $call mx_find ($call mx_
 // Enter a module for the duration of lowering one of its members, answering the
 // previous value so the caller can put it back. A module's members can load another
 // module, so these nest.
-// The module's short name — its file's basename without the extension, which is what
-// names its functions. Two modules with one basename would collide, and `cc` rejects
-// the duplicate definition rather than accepting it silently.
+// A file's basename without the extension: the entry file's name (`st.entry`). A module's
+// is `mod_name`'s, from its path under the entry's directory and the roots.
 $decl mod_short $func ($decl path "") {
   $decl sl $call P.last_slash (path, 0, -1)
   $decl b  $if ($call lt (sl, 0)) path
@@ -939,11 +938,22 @@ $decl mod_short $func ($decl path "") {
       b
 }.ret
 
+// A module's name (`Pa.mod_name`): a real `$import`'s path, ending `.mpl`, is named from
+// where it lies under the entry's directory and the roots; anything else is a key a
+// specialisation or a block literal was given, which is a name already.
+$decl mod_name $func ($decl st proto_lst, $decl path "") {
+  $decl n   $call len (path)
+  $decl src $if ($call lt (4, n)) ($call eq_str ($call slice (path, $call sub (n, 4), n), ".mpl"))
+                false
+  $decl ret $if src ($call Pa.mod_name (path, $call P.sval (st.base), $call strs.val (st.roots)))
+                path
+}.ret
+
 // A compile-time identity as inference mints it (`infer.mpl`'s `ct_id`): the
 // specialisation context, the short name of the file it is written in, a per-kind
 // tag, and the span. See `opaque_at`.
 $decl fshort $func ($decl st proto_lst, $decl fl "")
-  $if ($call eq_str (fl, "")) ($call P.sval (st.entry)) ($call mod_short (fl))
+  $if ($call eq_str (fl, "")) ($call P.sval (st.entry)) ($call mod_name (st, fl))
 
 $decl ct_hash $func ($decl ic "", $decl fs "", $decl tag 0, $decl n Pa.proto_node) {
   $decl sp  $call P.span_of (n)
@@ -1039,7 +1049,7 @@ $decl path_of $func ($decl xs mods_list.node, $decl fl "") $match xs (
     $decl n   $call len (pt)
     $decl src $if ($call lt (4, n)) ($call eq_str ($call slice (pt, $call sub (n, 4), n), ".mpl"))
                   false
-    $decl ret $if ($if src ($call eq_str ($call mod_short (pt), fl)) false) pt
+    $decl ret $if ($if src ($call eq_str (xs.head.file, fl)) false) pt
                   ($call path_of ($call mods_list.val (xs.tail), fl))
   }.ret,
   $case xs ""
@@ -1539,11 +1549,11 @@ $decl fresh_mod_in $func ($decl st proto_lst, $decl ps mprops.node, $decl en ben
                           $decl bs "", $decl pt "", $decl fl "")
   $call fresh_mod_ic (st, ps, en, bs, pt, fl, $call P.sval (st.isctx), $call P.sval (st.bfile))
 
-// A real `$import`: the module is its own file, so `mod_short (pt)` is both. Never in a
+// A real `$import`: the module is its own file, so `mod_name (st, pt)` is both. Never in a
 // specialisation, even when the first `$import` of it is reached from inside one.
 $decl fresh_mod_at $func ($decl st proto_lst, $decl ps mprops.node, $decl en benv.node,
                           $decl bs "", $decl pt "")
-  $call fresh_mod_ic (st, ps, en, bs, pt, $call mod_short (pt), "")
+  $call fresh_mod_ic (st, ps, en, bs, pt, $call mod_name (st, pt), "")
 
 $decl fresh_mod $func ($decl st proto_lst, $decl ps mprops.node, $decl en benv.node)
   $call fresh_mod_at (st, ps, en, "", "")
@@ -3663,9 +3673,9 @@ $decl spec_build_props $func ($decl st proto_lst, $decl e benv.node, $decl r pro
                         $decl args Pa.nodes.node, $decl keys IR.ints.node,
                         $decl n    Pa.proto_node) {
   $decl sk $call spec_key (st, r, keys)
-  // The key goes in as the module's `path`, which is what `mod_short` reads when a
-  // member of it is lowered — and `mod_short` is the identity on a name with no
-  // directory and no `.mpl`, so the members come out named from the specialisation.
+  // The key goes in as the module's `path`, which is what `mod_name` reads when a
+  // member of it is lowered — and `mod_name` is the identity on anything not ending
+  // `.mpl`, so the members come out named from the specialisation.
   $decl gm $call fresh_mod_gen (st, $call gen_props (r.generics, args, mprops.nil), e,
                sk, r.file)
   $decl be $call with_gens (r.env, $call strs.val (r.generics), gm)
@@ -4505,7 +4515,7 @@ $decl mod_effect $func ($decl st proto_lst, $decl mid 0, $decl pn Pa.proto_node,
         // `stage1/fixtures/effect.mpl` answers 4 instead of 46, which is exactly what
         // "dropped" looks like.
         $decl pe    $call benv.val (ms.head.penv)
-        $decl msave $call enter_mod_in (st, $call mod_short (ms.head.path), ms.head.file,
+        $decl msave $call enter_mod_in (st, $call mod_name (st, ms.head.path), ms.head.file,
             ms.head.isctx, ms.head.bfile)
         $decl ret2  $call lower_effect (st, pe, pn, $call isub (-1, pos))
         $decl mrest $call leave_mod (st, msave)
@@ -4650,7 +4660,7 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
               // The module is entered while its props' identities are minted, so
               // every value of one module has one type — `const_of` names an
               // opaque prop by `curmod`.
-              $decl msave $call enter_mod_in (st, $call mod_short (m.path), m.file, m.isctx,
+              $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx,
                               m.bfile)
               $decl a     $call rec_build (st, ds, ps, proto_racc)
               $decl reg   $call note_opaqs (st, mid, ps)
@@ -4714,7 +4724,8 @@ $decl load_module $func ($decl st proto_lst, $decl key "", $decl nm "", $decl n 
 $decl init_first $func ($decl st proto_lst, $decl key "", $decl r proto_lres) {
   $decl uid $call intern (st, T.t_unit)
   $decl ic  $call IR.e_call (uid, $call IR.e_prim ($call intern (st,
-                $call T.t_func (T.tys.nil, T.t_unit)), $call concat ("init:", $call mod_short (key))),
+                $call T.t_func (T.tys.nil, T.t_unit)),
+                $call concat ("init:", $call mod_name (st, key))),
                 IR.exprs.nil, false)
   $decl ret $call lres4 ($call IR.e_do ($call intern (st, r.ty), ic, r.ir), r.ty, r.mod, r.tmpl)
 }.ret
@@ -4736,7 +4747,20 @@ $decl lower_import $func ($decl st proto_lst, $decl n proto_form) {
       // same module." A cycle finds the entry too, because it is registered
       // before its members are lowered.
       $case {$prop tag "cons"} ($call mod_value (st, hit.head.id)),
-      $case hit ($call load_module (st, key, nm, n))
+      // Two files one name would share their functions' symbols, their output and every
+      // identity minted in them (`Pa.mod_name`), so the second is refused, naming both.
+      $case hit {
+        $decl mn    $call mod_name (st, key)
+        $decl other $call path_of ($call mods_list.val (st.mods), mn)
+        $decl clash $if ($call eq_str (other, ""))
+                        ($if ($call eq_str (mn, $call P.sval (st.entry))) "the entry file" "")
+                        ($call concat ("'", $call concat (other, "'")))
+        $decl msg   $call concat ("'", $call concat (key, $call concat ("' and ",
+                        $call concat (clash, $call concat (" are both named '", $call concat (mn,
+                        "' (BUILD.md's B1): rename one, or put it under a root of its own"))))))
+        $decl ret2  $if ($call eq_str (clash, "")) ($call load_module (st, key, nm, n))
+            ($call lres ($call IR.e_unit ($call err (st, msg, n)), T.t_bot))
+      }.ret2
     )
   $decl ret $call init_first (st, key, r)
 }.ret
@@ -6368,7 +6392,7 @@ $decl mod_key_x $func ($decl st proto_lst, $decl mid 0, $decl nm "")
     $decl ms   $call find_mod_st (st, mid)
     $decl ret  $match ms (
         $case {$prop tag "cons"}
-          ($call concat ($call mod_short (ms.head.path), $call concat (":", nm))),
+          ($call concat ($call mod_name (st, ms.head.path), $call concat (":", nm))),
         $case ms ""
       )
   }.ret
@@ -6429,7 +6453,7 @@ $decl knot_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "", $decl
 
 $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                              $decl pn Pa.proto_node, $decl n Pa.proto_node) {
-  $decl msave $call enter_mod_in (st, $call mod_short (m.path), m.file, m.isctx, m.bfile)
+  $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx, m.bfile)
   // §4.10: a constructor's block is its members' receiver, as inference claims it.
   $decl rse   $call recv_enter (st, nm, pn)
   $decl pe0   $call later_members (st, $call mprops.val (m.props), nm, false,
@@ -6456,7 +6480,7 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
   // §3.4: where a short call's omitted defaults are evaluated. Before the snapshot,
   // so a first pass that §5.5 rolls back does not take it with it.
   $decl fd    $call note_fdef (st, $call fdef_ent (idx, $call group_items ($call op (pn, 0)), pe,
-                  $call mod_short (m.path), m.file, m.isctx, nm, m.bfile))
+                  $call mod_name (st, m.path), m.file, m.isctx, nm, m.bfile))
   // A prop that names itself has to be lowered twice, and the reason is the
   // one place lowering feels the absence of §5.5's knot: it *derives* types,
   // so while the body is being lowered its own result is not known yet and a
@@ -6476,7 +6500,7 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
   // where `cc` refused the C it produced.
   // DEFER.md: what inference knows of this member and lowering's derived type does not —
   // the parameters it frees and whether its result is root storage (`with_facts`).
-  $decl mkey  $call concat ($call mod_short (m.path), $call concat (":", nm))
+  $decl mkey  $call concat ($call mod_name (st, m.path), $call concat (":", nm))
   $decl mfr   $call member_freed (st, mkey)
   $decl sn    $call take_snap (st)
   $decl er0   $call eval_diags (st.errs)
@@ -6598,7 +6622,7 @@ $decl no_caps_all $func ($decl st proto_lst, $decl pe benv.node, $decl xs Pa.nod
 
 $decl lower_prop_value $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                               $decl pn Pa.proto_node, $decl n Pa.proto_node) {
-  $decl msave $call enter_mod_in (st, $call mod_short (m.path), m.file, m.isctx, m.bfile)
+  $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx, m.bfile)
   $decl pe    $call benv.val (m.penv)
   $decl chk   $call no_caps_all (st, pe, $call prop_val_fns (pn, Pa.nodes.nil))
   $decl self  $call mem_str ($call free_names (pn, strs.nil), nm)
@@ -6637,7 +6661,7 @@ $decl lower_prop_tmpl $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
   $decl gs $call generic_names ($call op (pn, 0), strs.nil)
   // The template's stable key: the module it is written in, and its member name.
   $decl tid $call fresh_tmpl (st, gs, $call op (pn, 1), pe,
-                $call concat ($call mod_short (m.path), $call concat ("_", nm)), m.file, "", pn)
+                $call concat ($call mod_name (st, m.path), $call concat ("_", nm)), m.file, "", pn)
   $decl p1  $call note_prop (st, m.id, $call mdone (nm, "tmpl", 0, T.t_unit, -1, tid))
   $decl ret   $call lres4 ($call IR.e_block ($call intern (st, T.t_unit), IR.bslots.nil),
                 T.t_unit, -1, tid)
@@ -6668,7 +6692,7 @@ $decl thunk_body $func ($decl st proto_lst, $decl pe benv.node, $decl pn Pa.prot
 
 $decl lower_prop_thunk $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                               $decl pn Pa.proto_node, $decl n Pa.proto_node) {
-  $decl msave $call enter_mod_in (st, $call mod_short (m.path), m.file, m.isctx, m.bfile)
+  $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx, m.bfile)
   $decl pe   $call later_members (st, $call mprops.val (m.props), nm, false,
                  $call benv.val (m.penv))
   $decl chk $call no_caps (st, pe, pn)

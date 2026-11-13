@@ -1424,6 +1424,53 @@ $decl names_recv $func ($decl init proto_node, $decl rn "")
       ($if ($call mem_pstr ($call free_names (init, pstrs.nil), rn))
            ($call not ($call mem_pstr ($call bound_names (init, pstrs.nil), rn))) false)
 
+// A module's name, which names its C functions, its output and every compile-time identity
+// either pass mints in it (BUILD.md's B1): its path relative to the deepest of the entry's
+// directory and the search roots that holds it, without `.mpl`, and with every byte a C
+// identifier cannot hold made `_` — `rel_dir/rel_a.mpl` beside the entry is `rel_dir_rel_a`.
+// A module under none of them is named by its basename. It is a function of the path and
+// the resolver, never of who imported it, so a module's text is the same in every program
+// built with that resolver; lowering refuses two files that come out with one name.
+$decl name_under $func ($decl path "", $decl d "") {
+  $decl nd  $call norm_path (d)
+  $decl pre $if ($call eq_str (nd, "")) "" ($call concat (nd, "/"))
+  $decl ret $if ($call eq_str (pre, ""))
+      ($if ($call starts_with (path, "/")) -1
+           ($if ($call starts_with (path, "../")) -1 0))
+      ($if ($call starts_with (path, pre)) ($call len (pre)) -1)
+}.ret
+$decl deepest_under $func ($decl path "", $decl ds pstrs.node, $decl best -1) $match ds (
+  $case {$prop tag "cons"} {
+    $decl k   $if ($call lt ($call tab_in (ds.head, 0), 0)) ($call name_under (path, ds.head)) -1
+    $decl ret $call deepest_under (path, $call pstrs.val (ds.tail), $if ($call lt (best, k)) k best)
+  }.ret,
+  $case ds best
+)
+$decl ident_byte $func ($decl b 0)
+  $if ($if ($call lt (47, b)) ($call lt (b, 58)) false) true
+  ($if ($if ($call lt (64, b)) ($call lt (b, 91)) false) true
+  ($if ($if ($call lt (96, b)) ($call lt (b, 123)) false) true ($call eq_int (b, 95))))
+$decl ident_ok $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call ident_byte ($call byte (s, i))) ($call ident_ok (s, $call add (i, 1))) false)
+      true
+$decl ident_of $func ($decl s "", $decl i 0, $decl acc "")
+  $if ($call lt (i, $call len (s)))
+      ($call ident_of (s, $call add (i, 1), $call concat (acc,
+          $if ($call ident_byte ($call byte (s, i))) ($call slice (s, i, $call add (i, 1))) "_")))
+      acc
+$decl mod_name $func ($decl path "", $decl base "", $decl rs pstrs.node) {
+  $decl np   $call norm_path (path)
+  $decl n    $call len (np)
+  $decl stem $if ($if ($call lt (4, n)) ($call eq_str ($call slice (np, $call sub (n, 4), n),
+                 ".mpl")) false) ($call slice (np, 0, $call sub (n, 4))) np
+  $decl k    $call deepest_under (stem, $call pstrs.cons (base, rs), -1)
+  $decl sl   $call P.last_slash (stem, 0, -1)
+  $decl rel  $if ($call lt (k, 0)) ($call slice (stem, $call add (sl, 1), $call len (stem)))
+                 ($call slice (stem, k, $call len (stem)))
+  $decl ret  $if ($call ident_ok (rel, 0)) rel ($call ident_of (rel, 0, ""))
+}.ret
+
 // §8's `$array (e, …)` as what it means, which both passes type and lower rather than each
 // carrying a form of its own: `array (n, first)` and then a store per later item, left to
 // right (§7.1), so the first item decides the element type and a later one that is not a

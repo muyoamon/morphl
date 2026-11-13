@@ -2615,8 +2615,8 @@ $decl infer_mut $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form,
 }.ret
 
 // §4.4: writes *through* storage; the type is the written value's.
-// A file's short name: its basename without `.mpl`, the trade lowering's `mod_short`
-// makes too, so the two passes name a position the same way.
+// A file's basename without `.mpl`. `prelude` is recognised by it (`cacheable`); a module
+// is *named* by `key_name`, below, as lowering's `mod_name` names it.
 $decl short_of $func ($decl path "") {
   $decl sl $call P.last_slash (path, 0, -1)
   $decl b  $if ($call lt (sl, 0)) path
@@ -2627,6 +2627,12 @@ $decl short_of $func ($decl path "") {
            ($call slice (b, 0, $call sub (n, 4))) b)
       b
 }.ret
+// A module's name (`Pa.mod_name`): from its path under the entry's directory and the roots,
+// as lowering names it, so the two passes key a position the same way and mint one
+// identity for it. Two modules sharing a basename in different directories are two names.
+$decl key_name $func ($decl cx proto_ctx, $decl path "")
+  $call Pa.mod_name (path, $call sval (cx.base), $call strs.val (cx.roots))
+$decl file_name $func ($decl cx proto_ctx) $call key_name (cx, $call sval (cx.file))
 
 // §7.6: `$alloc` draws from the `allocator` in lexical scope. The root's needs nothing; any
 // other must have an `alloc` member taking a size and answering an address (§8's raw
@@ -2636,7 +2642,7 @@ $decl alloc_conforms $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_
   $decl ret $if ($call not (f.ok)) T.t_unit
       ($if ($call T.same (f.ty, T.ffi_alloc)) T.t_unit {
          $decl sp   $call P.span_of (n)
-         $decl key  $call concat ($call short_of ($call sval (cx.file)), $call concat (":",
+         $decl key  $call concat ($call file_name (cx), $call concat (":",
                         $call concat ($call int_to_str (sp.line), $call concat (":",
                         $call int_to_str (sp.col)))))
          $decl rec  $set cx.ualloc ($call strs.cons (key, $call strs.val (cx.ualloc)))
@@ -3579,7 +3585,7 @@ $fwd note_over
 $decl note_ctor $func ($decl cx proto_ctx, $decl n Pa.proto_node) {
   $decl sp  $call P.span_of (n)
   $decl key $call concat ("c:", $call concat ($call sval (cx.sctx), $call concat ("|",
-                $call concat ($call short_of ($call sval (cx.file)), $call concat (":",
+                $call concat ($call file_name (cx), $call concat (":",
                 $call concat ($call int_to_str (sp.line), $call concat (":",
                 $call int_to_str (sp.col))))))))
   $decl ret $set cx.ualloc ($call strs.cons (key, $call strs.val (cx.ualloc)))
@@ -4006,13 +4012,13 @@ $decl generic_names_list $func ($decl xs Pa.nodes.node, $decl acc strs.node) $ma
 // importer sat. The first cut of this did exactly that: the load-order dependency was
 // gone and a path-spelling one had replaced it.
 //
-// It collapses two modules that share a basename in different directories, which is
-// the trade lowering's `mod_short` already makes for the same reason.
+// It names a module as lowering does (`key_name`, `Pa.mod_name`): by its path under the
+// entry's directory and the roots, so two modules sharing a basename are two names.
 
 $decl ct_id $func ($decl cx proto_ctx, $decl tag 0, $decl n Pa.proto_node) {
   $decl sp $call P.span_of (n)
   $decl h0 $call T.hash_str ($call sval (cx.sctx), 0,
-               $call T.hash_str ($call short_of ($call sval (cx.file)), 0, tag))
+               $call T.hash_str ($call file_name (cx), 0, tag))
   $decl ret  $call T.hmix ($call T.hmix (h0, sp.line), sp.col)
 }.ret
 
@@ -4781,7 +4787,7 @@ $decl infer_apply $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
 $decl over_key $func ($decl cx proto_ctx, $decl n Pa.proto_node) {
   $decl sp  $call P.span_of (n)
   $decl ret $call concat ("o:", $call concat ($call sval (cx.sctx), $call concat ("|",
-                $call concat ($call short_of ($call sval (cx.file)), $call concat (":",
+                $call concat ($call file_name (cx), $call concat (":",
                 $call concat ($call int_to_str (sp.line), $call concat (":",
                 $call concat ($call int_to_str (sp.col), "="))))))))
 }.ret
@@ -4987,7 +4993,7 @@ $decl imports_of $func ($decl xs Pa.nodes.node, $decl acc strs.node) $match xs (
 // overwriting what another program still wants.
 $decl iface_file $func ($decl cx proto_ctx, $decl key "", $decl h 0)
   $call concat ($call sval (cx.cdir), $call concat ("/",
-      $call concat ($call short_of (key), $call concat (".",
+      $call concat ($call key_name (cx, key), $call concat (".",
       $call concat ($call int_to_str (h), ".iface")))))
 
 $decl iface_write $func ($decl cx proto_ctx, $decl key "", $decl h 0, $decl str "") {
@@ -5322,7 +5328,7 @@ $decl member_frees $func ($decl key "", $decl xs T.cints.node, $decl acc strs.no
 $decl member_facts $func ($decl cx proto_ctx, $decl nm "", $decl t T.proto_ty,
                           $decl acc strs.node) $match t (
   $case {$prop tag "func"} {
-    $decl key  $call concat ($call short_of ($call sval (cx.file)), $call concat (":", nm))
+    $decl key  $call concat ($call file_name (cx), $call concat (":", nm))
     $decl es   $call T.cints.val (t.esc)
     $decl a2   $call member_frees (key, es, acc)
     $decl r    $call T.tval (t.result)
@@ -6087,7 +6093,7 @@ $decl recv_props $func ($decl cx proto_ctx, $decl pe env.node, $decl items Pa.no
 $decl fwd_key $func ($decl cx proto_ctx, $decl n Pa.proto_node) {
   $decl sp  $call P.span_of (n)
   $decl ret $call concat ("f:", $call concat ($call sval (cx.sctx), $call concat ("|",
-                $call concat ($call short_of ($call sval (cx.file)), $call concat (":",
+                $call concat ($call file_name (cx), $call concat (":",
                 $call concat ($call int_to_str (sp.line), $call concat (":",
                 $call concat ($call int_to_str (sp.col), "="))))))))
 }.ret

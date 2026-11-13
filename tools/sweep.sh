@@ -90,6 +90,7 @@ declare -A refused=(
   [override2_diag]="test-reject: the same, two overrides down"
   [override2_dmid]="override2_diag's middle module"
   [override_diag_util]="override_diag's module, whose \$specialize specialises itself"
+  [name_clash]="test-reject: two files lowering would give one module name (BUILD.md's B1)"
 )
 # Programs the checker must refuse although stage 0 runs them, and the text its first
 # diagnostic carries: a rule only the checker has. A lifted copy looks up `<name>@lift`

@@ -166,6 +166,8 @@ pub fn build(b: *std.Build) void {
         // BUILD.md's B1: `./` and `../` from the importing file, a logical name from the
         // entry's directory, and the two spellings of one file one module.
         .{ .src = "stage1/fixtures/rel_import.mpl", .want = "47\n" },
+        // BUILD.md's B1: two modules with one basename in different directories, two names.
+        .{ .src = "stage1/fixtures/same_name.mpl", .want = "521431\n" },
         // BUILD.md's B2: `$array (e, …)`, typed at its first item and evaluated left to right,
         // made of the root's `array` and `at` whatever the scope calls them.
         .{ .src = "stage1/fixtures/array_lit.mpl", .want = "615136353911\n" },
@@ -726,6 +728,17 @@ pub fn build(b: *std.Build) void {
             .count = "errors: 2\n",
             .stage0 = null,
         },
+        // Two files `Pa.mod_name` names alike would share their symbols and identities, so
+        // lowering refuses the second. Stage 0 names nothing and runs it.
+        .{
+            .src = "stage1/fixtures/name_clash.mpl",
+            .stage1 = &.{
+                "name_clash.mpl:5:9: 'stage1/fixtures/sn_a_util.mpl' and 'stage1/fixtures/sn_a/util.mpl' are both named 'sn_a_util'",
+            },
+            .count = "check errors: 1\n",
+            .stage0 = null,
+            .driver = "stage1/lower_dump.mpl",
+        },
         // A specialisation's errors survive its file's retype for §5.3a's hints: the second
         // typing drops the memo entries the first made, so it types the body again.
         .{
@@ -1051,8 +1064,12 @@ pub fn build(b: *std.Build) void {
             // from both outputs.
             .{ .src = "stage1/fixtures/mu_group.mpl", .want = "2143\n", .mods = &.{"mu_group_util"} },
             // Modules from two directories, imported by `./` and `../` and by a logical name.
+            // Named from their paths under the entry's directory (`Pa.mod_name`).
             .{ .src = "stage1/fixtures/rel_import.mpl", .want = "47\n",
-               .mods = &.{ "rel_a", "rel_b", "rel_up" } },
+               .mods = &.{ "rel_dir_rel_a", "rel_dir_rel_b", "rel_up" } },
+            // Two modules with the basename `util`, two names and two outputs.
+            .{ .src = "stage1/fixtures/same_name.mpl", .want = "521431\n",
+               .mods = &.{ "sn_a_util", "sn_b_util" } },
             // A module's resource registered with the root's `defer_at` in its output and
             // freed from the entry's, through the side table only `main.c` defines.
             .{ .src = "stage1/fixtures/open_mod.mpl", .want = "52431\n", .mods = &.{"open_util"} },

@@ -45,9 +45,14 @@ entry's is null, a function's own while its body runs) and follows `./` and `../
 stage 1's alone, since stage 0 runs only stage 1's drivers and the fixtures. `rel_import.mpl`
 (47, also in `test-split`) and `lib/lr_mapped.mpl` (`test-link`, 11) are the tests.
 
-**Two modules with one basename in different directories still collide**, in lowering and
-emit, which name a module by its short name (`mod_short`): its functions' C names, its output
-file and `path_of`. `./` makes such a layout likelier; it is open, below.
+**A module is named by its path, not its basename** (`Pa.mod_name`, both passes): relative to
+the deepest of the entry's directory and the roots that holds it, without `.mpl`, every byte a
+C identifier cannot hold made `_` — `rel_dir/rel_a.mpl` is `rel_dir_rel_a`; one under none of
+them keeps its basename. The name is in its functions' C names, its output, `path_of` and every
+compile-time identity either pass mints, so it is a function of the path and the resolver alone,
+never of the importer: the compiler's own modules, under `stage1`, keep their names. Two
+files given one name (`sn_a/util.mpl`, `sn_a_util.mpl`) are refused by lowering, naming both.
+`same_name.mpl` (521431, also `test-split`) and `name_clash.mpl` (`test-reject`) are the tests.
 
 **SPEC §4.14** gains: "A name beginning `./` or `../` is relative to the file that imports
 it, and is not logical." §9.1's "`$import` resolves relative to the entry" becomes "…as
@@ -229,9 +234,6 @@ only `std/build` and `mplc build` call does not, until `mplc.mpl` calls it.
 
 ## Open
 
-- Modules sharing a basename in different directories (B1): lowering and emit name a module
-  by `mod_short`, so their functions, outputs and `path_of` collide. A module's name should
-  come from its path relative to the root it was found under.
 - Arrays over frame storage (B2): §3.5's kind on an array type, so `$array` in a loop is free
   and released with its scope.
 - `$alloc $array (…)`: elements from the allocator in scope, freed by `$free`.

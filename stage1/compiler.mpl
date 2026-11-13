@@ -269,7 +269,7 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
   // The entry file's name, so lowering identifies the entry file's function-valued
   // props exactly as inference does (`opaque_at`) — inference has the path, and a
   // parameter's type is inference's.
-  $decl named $set st.entry ($call L.mod_short (path))
+  $decl named $set st.entry ($call Pa.mod_name (path, base, roots))
   // §2's root block, straight from inference: a `binding` is `{name, ty}`,
   // which is a `T.field`, so one converter reads both (§5.1).
   $decl prims $call L.prims_from (I.root_env, L.benv.nil)
