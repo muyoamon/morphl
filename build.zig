@@ -1562,6 +1562,29 @@ pub fn build(b: *std.Build) void {
         fail.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
         s2_step.dependOn(&fail.step);
         test_step.dependOn(&fail.step);
+
+        // A `main` with parameters has nothing to be called with: an emit error, not C
+        // that `cc` refuses for calling it with too few arguments.
+        const mparams = std.Build.Step.Run.create(b, "mplc refuses a main with parameters");
+        mparams.addFileArg(mplc_bin);
+        mparams.addArg("stage1/fixtures/main_params.mpl");
+        mparams.setCwd(b.path("."));
+        mparams.has_side_effects = true;
+        mparams.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at stage1/fixtures/main_params.mpl: 'main' takes parameters; the entry point is called with none" });
+        mparams.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        s2_step.dependOn(&mparams.step);
+        test_step.dependOn(&mparams.step);
+
+        // A module's `main` is a member, not the entry point: the entry file has none.
+        const mmod = std.Build.Step.Run.create(b, "mplc takes main from the entry file alone");
+        mmod.addFileArg(mplc_bin);
+        mmod.addArg("stage1/fixtures/main_module.mpl");
+        mmod.setCwd(b.path("."));
+        mmod.has_side_effects = true;
+        mmod.addCheck(.{ .expect_stderr_exact = "stage1/fixtures/main_module.mpl: warning: no top-level $decl named 'main' [-W no-main]\n" });
+        mmod.addCheck(.{ .expect_term = .{ .exited = 0 } });
+        s2_step.dependOn(&mmod.step);
+        test_step.dependOn(&mmod.step);
     }
 
     // Every library module, emitted on its own as the entry file, is C that `cc` accepts.

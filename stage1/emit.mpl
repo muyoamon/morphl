@@ -5041,9 +5041,12 @@ $decl pub_count $func ($decl fs IR.fns.node, $decl acc 0) $match fs (
   $case fs acc
 )
 
+// The entry file's own `main` (`mod` ""): a module's member of that name is not the
+// program's entry point, and taking it made a library's `main` one with no note.
 $decl find_main $func ($decl fs IR.fns.node, $decl i 0) $match fs (
   $case {$prop tag "cons"}
-    $if ($call eq_str (fs.head.name, "main")) i
+    $if ($call and ($call eq_str (fs.head.name, "main"), $call eq_str (fs.head.mod, "")))
+        i
         ($call find_main ($call IR.fns.val (fs.tail), $call add (i, 1))),
   $case fs -1
 )
@@ -5475,6 +5478,10 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   // §9 leaves the entry point to the build program; this prints whichever of
   // `Int` or `Str` the entry returns, which is as far as a stand-in goes.
   $decl mt  $if ($call lt (mi, 0)) T.t_bot ($call type_at (ts, mfn.result))
+  // The entry point is called with no arguments, so a `main` taking any has nothing to
+  // be called with; the C it made `cc` refused, as "too few arguments".
+  $decl mp  $if ($call IR.ints.is_nil (mfn.params)) ()
+      ($call eerr (st, "'main' takes parameters; the entry point is called with none"))
   // Guarded on `mi`, and it did not need to be until names became a *lookup*.
   // §7.1 makes morphl strict, so this `$decl` is built on every emit including one
   // with no `main` — harmless while the name was `concat ("mpl_f", int_to_str (-1))`
