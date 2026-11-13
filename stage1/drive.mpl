@@ -9,7 +9,8 @@
 // .morphl/project.json` and the `-D`s, and the project it writes (`std/build`'s JSON) says what
 // to build: every `exe` target, or those named, each through the pipeline `mplc -o` takes with
 // the target's resolver (B1) — the project's roots and map, then its own, then each `-L` —
-// the project's warning levels (B6) and the target's `cc` flags, into `.morphl/bin/`. A
+// the project's warning levels (B6) and the target's `cc` flags, into `.morphl/bin/`, its
+// objects cached in `.morphl/obj/` (B7, "objects" below). A
 // `command` target runs its argv, from the working directory, only when it is named.
 //
 // `mplc test [target…]` builds every `test` target, or those named, and runs each; exit
@@ -21,6 +22,7 @@
 // into every build of it.
 
 $decl C  $import "compiler"
+$decl IR $import "ir"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
 $decl T  $import "types"
@@ -116,13 +118,6 @@ $decl link_to $func ($decl out C.proto_emitted, $decl exe "", $decl cc $call arr
   $decl nl  $call Pa.diags.length (ld, 0)
   $decl ret $if ($call lt (0, nl)) ($call first_msg (ld, "link", nl, path)) ""
 }.ret
-// `path` compiled to the executable `exe`: "" or what stopped it.
-$decl compile $func ($decl path "", $decl roots strs.node, $decl levels strs.node, $decl exe "",
-                     $decl cc $call array (0, "")) {
-  $decl e   $call emit_file (path, roots, levels)
-  $decl ret $if ($call eq_str (e.msg, "")) ($call link_to (e.out, exe, cc, path)) e.msg
-}.ret
-
 // ------------------------------------------------------------- the project's JSON
 
 // What `std/build` writes: objects, arrays and strings. Any other value is `other`.
@@ -454,6 +449,136 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
       $case rf ($call panic ($call concat ("mplc build: the build program wrote no ", out))))
 }.ret
 
+// ------------------------------------------------------------- objects (B7)
+//
+// A target is compiled one output at a time (§9.1 answers one per module), each with the
+// header `mpl.h` in front of it as `test-split` does with `-include`, and the objects are
+// linked. An object is kept in `.morphl/obj/` under the hash of its translation unit — a line
+// naming the flags, the header, the output — and its `.c` beside it, which a later build
+// compares with the text it has: so a hash collision costs a compile, never a wrong object.
+// A module's C depends on its own source (`zig build test-stable`), so an edit recompiles the
+// modules whose C it changed — and every one when it changes the header, which holds every
+// prototype and layout in the program. Nothing is ever removed from the directory.
+
+// `cc`'s arguments for compiling a unit: its flags, not the files to link or how to link
+// them (`-l`, `-L`, `-Wl,`), which only the link takes. A flag with a separate argument
+// (`-I dir`) is written joined (`-Idir`), or the argument is taken for a file.
+$decl is_cflag $func ($decl a "")
+  $if ($call starts_with (a, "-"))
+      ($if ($call starts_with (a, "-l")) false
+           ($if ($call starts_with (a, "-L")) false ($call P.not ($call starts_with (a, "-Wl,")))))
+      false
+$decl cflags $func ($decl xs strs.node, $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call cflags ($call strs.val (xs.tail),
+        $if ($call is_cflag (xs.head)) ($call strs.cons (xs.head, acc)) acc),
+  $case xs ($call strs.reverse (acc, strs.nil))
+)
+// The flags as the unit's first line names them, each after a space.
+$decl flag_text $func ($decl xs strs.node, $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call flag_text ($call strs.val (xs.tail),
+        $call strs.cons (xs.head, $call strs.cons (" ", acc))),
+  $case xs ($call P.join_chunks (acc))
+)
+
+// The objects so far, newest first; how many were compiled rather than found, of how many;
+// and "" or what stopped it.
+$decl objs_r $func ($decl o strs.node, $decl b 0, $decl n 0, $decl m "")
+  { $decl objs o  $decl built b  $decl total n  $decl msg m }
+$decl proto_objs $call objs_r (strs.nil, 0, 0, "")
+
+$decl same_text $func ($decl p "", $decl t "") {
+  $decl r   $call read_file (p)
+  $decl ret $match r ($case {$prop tag "some"} $call eq_str (r.v, t), $case r false)
+}.ret
+
+// What the units share, and the directory's listing as `list_dir` gave it.
+$decl unit_ctx $func ($decl d "", $decl l "", $decl h "", $decl hh 0, $decl f strs.node,
+                      $decl ln "")
+  { $decl dir d  $decl listing l  $decl hdr h  $decl hhash hh  $decl flags f  $decl line ln }
+$decl proto_unit $call unit_ctx ("", "", "", 0, strs.nil, "")
+
+// Unit `tu` written to `src` and compiled to `obj`.
+$decl obj_build $func ($decl u proto_unit, $decl src "", $decl obj "", $decl tu "",
+                       $decl k proto_objs) {
+  $decl w   $call write_file (src, tu)
+  $decl ret $match w (
+      $case {$prop tag "err"} ($call objs_r (k.objs, k.built, k.total,
+                                   $call concat ("cannot write ", src))),
+      $case w {
+        $decl st   $call status_of ($call strs.cons ("cc", $call strs.cons ("-O2",
+                       $call strs.cons ("-c", $call strs.cons ("-o", $call strs.cons (obj,
+                       $call strs.cons (src, u.flags)))))))
+        $decl ret2 $if ($call eq (st, 0))
+            ($call objs_r ($call strs.cons (obj, k.objs), $call add (k.built, 1),
+                           $call add (k.total, 1), ""))
+            ($call objs_r (k.objs, k.built, k.total, $call concat ("cc exited with status ",
+                $call concat ($call int_to_str (st), $call concat (" on ", src)))))
+      }.ret2)
+}.ret
+
+// Output `f` as an object in `u.dir`: the one there already, or compiled.
+$decl obj_one $func ($decl u proto_unit, $decl f IR.proto_ofile, $decl k proto_objs) {
+  $decl h   $call T.hash_str (f.text, 0, $call T.hash_str (u.line, 0, u.hhash))
+  $decl nm  $call int_to_str (h)
+  $decl src $call rooted (u.dir, $call concat (nm, ".c"))
+  $decl obj $call rooted (u.dir, $call concat (nm, ".o"))
+  $decl tu  $call P.join_strs ($call strs.cons (u.line, $call strs.cons (u.hdr,
+                $call strs.cons (f.text, strs.nil))))
+  $decl hit $if ($call has_go (u.listing, $call concat (nm, ".o"), 0, 0))
+                ($call same_text (src, tu)) false
+  $decl ret $if hit
+      ($call objs_r ($call strs.cons (obj, k.objs), k.built, $call add (k.total, 1), ""))
+      ($call obj_build (u, src, obj, tu, k))
+}.ret
+
+// Every output but the header, in order, until one fails.
+$decl objs_go $func ($decl u proto_unit, $decl fs IR.ofiles.node, $decl k proto_objs) $match fs (
+  $case {$prop tag "cons"}
+    $call objs_go (u, $call IR.ofiles.val (fs.tail),
+        $if ($call P.not ($call eq_str (k.msg, ""))) k
+            ($if ($call eq_str (fs.head.path, "mpl.h")) k ($call obj_one (u, fs.head, k)))),
+  $case fs k
+)
+$decl header_of $func ($decl fs IR.ofiles.node) $match fs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (fs.head.path, "mpl.h")) fs.head.text
+        ($call header_of ($call IR.ofiles.val (fs.tail))),
+  $case fs ""
+)
+
+// The outputs `out` as objects in `dir`, linked into `exe` with `cc` — the target's flags and
+// files — after them.
+$decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
+                     $decl cc strs.node) {
+  $decl md  $call make_dir (dir)
+  $decl l   $call list_dir (dir)
+  $decl ls  $match l ($case {$prop tag "some"} l.v, $case l "")
+  $decl fs  $call IR.ofiles.val (out.files)
+  $decl hdr $call header_of (fs)
+  $decl fl  $call cflags (cc, strs.nil)
+  $decl ln  $call concat ("/* cc -O2 -c", $call concat ($call flag_text (fl, strs.nil), " */\n"))
+  $decl u   $call unit_ctx (dir, ls, hdr, $call T.hash_str (hdr, 0, 0), fl, ln)
+  $decl k   $call objs_go (u, fs, proto_objs)
+  $decl ret $if ($call eq_str (k.msg, "")) {
+      $decl st   $call status_of ($call strs.cons ("cc", $call strs.cons ("-O2",
+                     $call strs.cons ("-o", $call strs.cons (exe,
+                     $call strs.reverse (k.objs, cc))))))
+      $decl ret2 $if ($call eq (st, 0)) k
+          ($call objs_r (k.objs, k.built, k.total, $call concat ("cc exited with status ",
+              $call concat ($call int_to_str (st), $call concat (" linking ", exe)))))
+    }.ret2 k
+}.ret
+
+// `path` compiled to `exe` through objects in `dir`.
+$decl compile_objs $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
+                          $decl exe "", $decl dir "", $decl cc strs.node) {
+  $decl e   $call emit_file (path, roots, levels)
+  $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc))
+                ($call objs_r (strs.nil, 0, 0, e.msg))
+}.ret
+
 // One target compiled into `.morphl/bin/`: its path there.
 $decl build_one $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl t jv) {
   $decl nm    $call str_of ($call get (t, "name"))
@@ -467,12 +592,14 @@ $decl build_one $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl t jv)
   $decl bin   $call rooted (r, ".morphl/bin")
   $decl md    $call make_dir (bin)
   $decl exe   $call rooted (bin, $call file_name (nm))
-  $decl cc    $call to_array ($call strs_of ($call get (t, "cc")))
-  $decl msg   $call compile (entry, roots, lv, exe, cc)
-  $decl g     $if ($call eq_str (msg, "")) ()
-      ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", msg)))))
+  $decl k     $call compile_objs (entry, roots, lv, exe, $call rooted (r, ".morphl/obj"),
+                  $call strs_of ($call get (t, "cc")))
+  $decl g     $if ($call eq_str (k.msg, "")) ()
+      ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", k.msg)))))
   $decl say   $call eprint ($call concat ("mplc build: ", $call concat (nm,
-                  $call concat (" -> ", $call concat (exe, "\n")))))
+                  $call concat (" -> ", $call concat (exe, $call concat (" (",
+                  $call concat ($call int_to_str (k.built), $call concat (" of ",
+                  $call concat ($call int_to_str (k.total), " objects compiled)\n")))))))))
   $decl ret   exe
 }.ret
 

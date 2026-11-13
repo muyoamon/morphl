@@ -1,6 +1,6 @@
 # The build program: design note
 
-Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), B6's warning levels (`mplc -W`), and `std/build` and `mplc build`/`mplc test` (step 5). SPEC §9 says what a build is — "the toolchain
+Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), B6's warning levels (`mplc -W`), `std/build` and `mplc build`/`mplc test` (step 5), and B7's cached objects (step 6). SPEC §9 says what a build is — "the toolchain
 evaluates a designated file (`build`) as an ordinary program and reads the block it produces"
 — and §4.14 that the build supplies `$import`'s resolver. This note decides what neither
 says: how the program runs, what it returns, how a name resolves, and what the language
@@ -181,9 +181,10 @@ warning levels, where it reads `initializationOptions` today.
 - The build program is cached by the hash of its **emitted C**, which covers everything it
   imports and the compiler that made it; a hit costs an emit (about a second) and skips `cc`.
   Its binary is `.morphl/build-<hash>`, run with `--out .morphl/project.json` and the `-D`s.
-- A target is compiled by the pipeline `mplc -o` takes (`D.compile`): its resolver is the
-  project's map, then its own, then the project's roots, its own and each `-L`; the project's
-  warning levels; its `cc` flags; into `.morphl/bin/<name>`, a `/` in the name made `-`.
+- A target is compiled by the pipeline `mplc -o` takes up to emit (`D.emit_file`), then
+  through cached objects (B7, `D.compile_objs`): its resolver is the project's map, then its
+  own, then the project's roots, its own and each `-L`; the project's warning levels; its `cc`
+  flags; into `.morphl/bin/<name>`, a `/` in the name made `-`.
   `mplc build` takes every `exe` target, or those named; a `command` target runs its argv from
   the working directory, and only when named. A name no target has is an error.
 - `mplc test` builds every `test` target, or those named, runs each — `PASS`/`FAIL` on
@@ -194,8 +195,7 @@ warning levels, where it reads `initializationOptions` today.
 
 `zig build test-build` (part of `test`) runs it over `stage1/fixtures/proj`: a build, its
 program's output, a second build that compiles nothing of the build program, a `-D` target,
-a passing test and a failing run, an unknown name, and a command target. Objects are not
-cached yet (B7): every target is compiled each time.
+a passing test and a failing run, an unknown name, and a command target.
 
 `zig build` keeps stage 0, the bootstrap, regeneration and the compiler's differential tests.
 `std` and the language server move to `build.mpl` once B5 works.
@@ -225,6 +225,22 @@ what changed. Lowering stays whole-program: PERF.md measured it super-additive, 
 lowering would not be cheaper anyway.
 
 `link` takes the objects rather than one `.c`, so §9.1's `link` grows a form over several.
+
+**Implemented** (step 6), in `drive.mpl` (`objects`), for `mplc build`'s targets; `mplc -o`
+and the build program still link one `.c`:
+
+- Each output but the header is a translation unit of its own: a line naming the flags
+  (`/* cc -O2 -c … */`), then `mpl.h`, then the output — what `test-split` compiles with
+  `-include`. Its hash names `.morphl/obj/<hash>.o`, and the `.c` is kept beside it and
+  compared on a hit, so a collision costs a compile and never a wrong object. Then
+  `cc -O2 -o <exe> <objects…> <cc…>`.
+- A target's `cc` list is split: the flags go to every unit, except `-l`, `-L` and `-Wl,`,
+  which with any file (a host `.c`) go only to the link. So a flag with a separate argument
+  is written joined (`-Idir`).
+- The header holds every prototype and layout in the program, so an edit that adds a
+  function or a type recompiles everything; one that changes a body recompiles its module.
+- `mplc build` reports `<name> -> <exe> (k of n objects compiled)`. Nothing is removed from
+  `.morphl/obj/`; deleting `.morphl/` is the clean.
 
 ## B8. Passes
 
@@ -267,7 +283,7 @@ the passes it names; "a pass runs in the *build*" stays true of the build as a w
 | file freshness | `read_file` | a hash in `std` (nothing new); a modification time is optional |
 | hand-over | `std/json`, `write_file`, `args` | nothing |
 | warning codes | a message and a span | **in**: `Pa.diag`'s `code`, `compiler.levelled`, `mplc -W` |
-| several objects | `link` writes one `.c`, runs `cc` once | `cc -c` per file, `link` over objects |
+| several objects | `link` writes one `.c`, runs `cc` once | **in**: `cc -c` per output, cached (B7) |
 | `mplc build` | `mplc <file> [-L] [-o]` | the subcommand, `-I`, `-W` |
 
 A builtin only the compiler's own source calls needs the two-step bootstrap (CLAUDE.md); one

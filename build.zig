@@ -1503,8 +1503,8 @@ pub fn build(b: *std.Build) void {
 
     // BUILD.md's B5: `mplc build` and `mplc test` over `stage1/fixtures/proj`, whose
     // `build.mpl` finds `std/build` through `-L`. In order, since they share its `.morphl/`:
-    // a build, the program it made, a second build that compiles nothing of the build
-    // program, a target only `-D` adds, a test passing and the whole run failing on the other,
+    // a build, the program it made, a second build that compiles nothing — of the build
+    // program, and of the target's three objects (B7) — a target only `-D` adds, a test passing and the whole run failing on the other,
     // a name no target has, and a command target.
     const build_step = b.step("test-build", "mplc build and mplc test over a project");
     {
@@ -1519,10 +1519,10 @@ pub fn build(b: *std.Build) void {
         const lib = "../../..";
         var prev: ?*std.Build.Step = null;
         for ([_]Case{
-            .{ .args = &.{ "build", "-L", lib }, .err_has = &.{"mplc build: hello -> .morphl/bin/hello\n"} },
+            .{ .args = &.{ "build", "-L", lib }, .err_has = &.{"mplc build: hello -> .morphl/bin/hello ("} },
             .{ .args = &.{".morphl/bin/hello"}, .out_is = "hello, build", .exe = true },
-            .{ .args = &.{ "build", "-L", lib }, .err_is = "mplc build: hello -> .morphl/bin/hello\n" },
-            .{ .args = &.{ "build", "extra", "-Dextra", "-L", lib }, .err_is = "mplc build: extra -> .morphl/bin/extra\n" },
+            .{ .args = &.{ "build", "-L", lib }, .err_is = "mplc build: hello -> .morphl/bin/hello (0 of 3 objects compiled)\n" },
+            .{ .args = &.{ "build", "extra", "-Dextra", "-L", lib }, .err_has = &.{"mplc build: extra -> .morphl/bin/extra ("} },
             .{ .args = &.{ "test", "tests/pass_test", "-L", lib }, .err_has = &.{
                 "mplc test: PASS tests/pass_test\n", "mplc test: 1 passed, 0 failed\n",
             } },
