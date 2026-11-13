@@ -243,6 +243,10 @@ pub fn build(b: *std.Build) void {
         // typed from its own arguments (STDLIB.md, P3). 5012.
         .{ .src = "stage1/fixtures/arrays_any.mpl", .want = "5012\n" },
         .{ .src = "stage1/fixtures/write.mpl", .want = "161\n" },
+        // BOOTSTRAP §2's `make_dir` and `$primitives.list_dir`: a tree made, listed sorted with its
+        // directory marked, and each way either answers `none` or `err`.
+        .{ .src = "stage1/fixtures/dirs.mpl",
+           .want = "ok ok alpha.txt|mid/|zeta.txt| x| none none none err err err" },
         // §8's `concat_all`: none, one and several pieces, multi-byte and empty ones, a million,
         // and the intrinsic as a value, aliased and passed (STRINGS.md).
         .{ .src = "stage1/fixtures/concat_all.mpl", .want = "[] [one] [a,b,c] [ü€😀] [xy] 3000000 abc|abc 6 a-b-c" },

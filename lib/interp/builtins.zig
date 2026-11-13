@@ -42,7 +42,7 @@ pub const primitives = [_][]const u8{
     "concat",    "concat_all", "to_str",    "int_to_str", "from_code", "read_file",
     "u8",        "to_u8",      "of_u8",     "view",       "str_ptr",   "str_from_ptr",
     "array_ptr", "box_ptr",    "unbox",     "raw_alloc",  "raw_free",  "array",
-    "size_of",   "array_view",
+    "size_of",   "array_view", "list_dir",
 };
 
 /// Build the root scope: the implicit block every program is wrapped in (§8).
@@ -515,6 +515,50 @@ fn writeFileFn(rt: *Runtime, args: []const Value, span: Span) Error!Value {
     return tagBlock(rt, "ok");
 }
 
+/// `$primitives.list_dir (path)` → `none` or `some` of one `Str`: each entry's name and a
+/// NUL after it, a directory's name with `/` before the NUL, sorted bytewise by name, `.`
+/// and `..` left out. A NUL is the one byte no name holds; a name that is not UTF-8 is left
+/// out, since §3.1 makes every `Str` UTF-8. One string rather than an array, so the result
+/// is an option of a `Str` as `read_file`'s is; `std` splits it.
+fn listDirFn(rt: *Runtime, args: []const Value, span: Span) Error!Value {
+    const path = try wantStr(rt, args, 0, "list_dir", span);
+    if (path.len == 0) return tagBlock(rt, "none");
+    const p = rt.platform orelse
+        return rt.fail(span, "list_dir is unavailable: no platform was configured", .{});
+    const got = p.listDir(rt.arena, path) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Failed => return tagBlock(rt, "none"),
+    };
+    const es = try rt.arena.dupe(value.Platform.DirEntry, got);
+    std.mem.sort(value.Platform.DirEntry, es, {}, struct {
+        fn lt(_: void, a: value.Platform.DirEntry, b: value.Platform.DirEntry) bool {
+            return std.mem.order(u8, a.name, b.name) == .lt;
+        }
+    }.lt);
+    var out: std.ArrayList(u8) = .empty;
+    for (es) |e| {
+        if (!std.unicode.utf8ValidateSlice(e.name)) continue;
+        try out.appendSlice(rt.arena, e.name);
+        if (e.dir) try out.append(rt.arena, '/');
+        try out.append(rt.arena, 0);
+    }
+    return some(rt, try value.strVal(rt.arena, out.items));
+}
+
+/// `make_dir (path)` → `{$prop tag "ok"} | err`: one directory, its parent already there.
+/// One that already exists as a directory is `ok`, so a build makes its own every time.
+fn makeDirFn(rt: *Runtime, args: []const Value, span: Span) Error!Value {
+    const path = try wantStr(rt, args, 0, "make_dir", span);
+    if (path.len == 0) return tagBlock(rt, "err");
+    const p = rt.platform orelse
+        return rt.fail(span, "make_dir is unavailable: no platform was configured", .{});
+    p.makeDir(path) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Failed => return tagBlock(rt, "err"),
+    };
+    return tagBlock(rt, "ok");
+}
+
 /// `args ()` → an array of `Str`.
 ///
 /// A zero-arity function rather than a value, so a program that never asks
@@ -612,6 +656,8 @@ const table = [_]value.Builtin{
     .{ .name = "eprint", .arity = 1, .func = eprintFn },
     .{ .name = "read_file", .arity = 1, .func = readFileFn },
     .{ .name = "write_file", .arity = 2, .func = writeFileFn },
+    .{ .name = "list_dir", .arity = 1, .func = listDirFn },
+    .{ .name = "make_dir", .arity = 1, .func = makeDirFn },
     .{ .name = "args", .arity = 0, .func = argsFn },
     .{ .name = "run", .arity = 1, .func = runFn },
     .{ .name = "errno", .arity = 0, .func = errnoFn },
@@ -645,7 +691,7 @@ test "the root block is complete per BOOTSTRAP 2" {
         "eq_int",     "eq_str",     "len", "slice", "byte",
         "str_to_int", "at",   "alen", "panic",
         // Shapes (§4.15) and platform.
-        "err",        "none",       "print", "eprint", "write_file", "args",
+        "err",        "none",       "print", "eprint", "write_file", "make_dir", "args",
         "run",        "errno",      "allocator",
     }) |name| {
         if (scope.findLocalText(name) == null) {

@@ -1,6 +1,6 @@
 # The build program: design note
 
-Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8). SPEC §9 says what a build is — "the toolchain
+Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), and step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`). SPEC §9 says what a build is — "the toolchain
 evaluates a designated file (`build`) as an ordinary program and reads the block it produces"
 — and §4.14 that the build supplies `$import`'s resolver. This note decides what neither
 says: how the program runs, what it returns, how a name resolves, and what the language
@@ -208,8 +208,8 @@ the passes it names; "a pass runs in the *build*" stays true of the build as a w
 |---|---|---|
 | B1's rule, one resolver | roots; two passes, two bases | the compiler, SPEC §4.14 |
 | `$array` | — | both stages' keyword tables, inference, lowering, emit; a two-step regeneration |
-| list a directory (`std/*_test.mpl`) | the language server runs `find` | a root-block builtin |
-| make a directory (`.morphl`) | — | a builtin, or `run ("mkdir", "-p", …)` |
+| list a directory (`std/*_test.mpl`) | the language server runs `find` | **in**: `$primitives.list_dir` |
+| make a directory (`.morphl`) | — | **in**: `make_dir` |
 | file freshness | `read_file` | a hash in `std` (nothing new); a modification time is optional |
 | hand-over | `std/json`, `write_file`, `args` | nothing |
 | warning codes | a message and a span | a field on `Pa.diag`, emit's notes, `mplc`'s levels |

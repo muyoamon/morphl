@@ -38,7 +38,6 @@ $decl c_getpid $extern "int getpid(void)" $func () 0
 $decl c_unlink $extern "int unlink(const char *)" $func ($decl p 0) 0
 $decl c_exit   $extern "void exit(int)" $func ($decl code 0) ()
 $decl c_getenv $extern "char *getenv(const char *)" $func ($decl name 0) 0
-$decl c_mkdir  $extern "int mkdir(const char *, int)" $func ($decl p 0, $decl mode 0) 0
 
 $decl argv   $call args ()
 $decl nargv  $call alen (argv)
@@ -59,7 +58,8 @@ $decl cache_in $func ($decl rt "") {
   $decl w1  $call t.write (rt)
   $decl w2  $call t.write ("/morphl-lsp-cache")
   $decl d   $call S.copy_out ($call t.view ())
-  $decl mk  $call c_mkdir ($call I.c_path (d), 448)
+  // `$XDG_RUNTIME_DIR` is the user's alone, so what is made inside it is too.
+  $decl mk  $call make_dir (d)
   $decl ret d
 }.ret
 $decl cache_dir $func () {

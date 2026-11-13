@@ -956,7 +956,7 @@ $decl catall_t $call T.t_func ($call T.tys.cons (arr_cstr, T.tys.nil), T.t_str)
 // which no source can write (§2.1: no identifier starts with `$`), so the keyword reaches
 // them and nothing else does — lowering, handed this environment, finds them the same way.
 $decl prim_env
-  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
+  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind (env.nil,
     "concat", ss_s), "concat_all", catall_t), "to_str", tostr), "int_to_str", i_s),
@@ -964,7 +964,8 @@ $decl prim_env
     "read_file", $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), opt_str)),
     "str_ptr", s_i), "str_from_ptr", strf_t), "array_ptr", T.ffi_aptr), "box_ptr", T.ffi_box),
     "unbox", T.ffi_unbox), "raw_alloc", ralloc_t), "raw_free", rfree_t), "array", T.ffi_array),
-    "size_of", T.ffi_size), "array_view", T.ffi_aview)
+    "size_of", T.ffi_size), "array_view", T.ffi_aview),
+    "list_dir", $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), opt_str))
 $decl prim_key $func ($decl n "") $call concat ("$p:", n)
 $decl hide_prims $func ($decl xs env.node, $decl acc env.node) $match xs (
   $case {$prop tag "cons"}
@@ -977,7 +978,7 @@ $decl hide_prims $func ($decl xs env.node, $decl acc env.node) $match xs (
 $decl hidden_at $call bind (env.nil, $call prim_key ("at"), T.ffi_at)
 
 $decl root_env
-  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
+  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
@@ -995,6 +996,7 @@ $decl root_env
     "panic", s_bot), "print", s_u), "eprint", s_u),
     "write_file", $call T.t_func ($call T.tys.cons (T.t_str, $call T.tys.cons (T.t_str, T.tys.nil)),
                                   $call T.union2 (t_ok, t_err))),
+    "make_dir", $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), $call T.union2 (t_ok, t_err))),
     "at", T.ffi_at), "alen", T.ffi_alen), "args", args_t),
     "err", t_err), "none", t_none)
 
@@ -1124,7 +1126,7 @@ $decl prim_members $call strs.cons ("concat", $call strs.cons ("concat_all",
     $call strs.cons ("str_from_ptr", $call strs.cons ("array_ptr", $call strs.cons ("box_ptr",
     $call strs.cons ("unbox", $call strs.cons ("raw_alloc", $call strs.cons ("raw_free",
     $call strs.cons ("array", $call strs.cons ("size_of", $call strs.cons ("array_view",
-    strs.nil))))))))))))))))))))
+    $call strs.cons ("list_dir", strs.nil)))))))))))))))))))))
 $decl prim_member $func ($decl xs strs.node, $decl n "") $match xs (
   $case {$prop tag "cons"} $if ($call eq_str (xs.head, n)) true ($call prim_member (xs.tail, n)),
   $case xs false

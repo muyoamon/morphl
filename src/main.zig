@@ -265,7 +265,7 @@ fn normalizePath(arena: Allocator, path: []const u8) Allocator.Error![]const u8 
     return joined;
 }
 
-/// The host behind `read_file`, `write_file` and `args`.
+/// The host behind `read_file`, `write_file`, `list_dir`, `make_dir` and `args`.
 ///
 /// §4.16 makes the platform library code over `$extern` in a per-target root
 /// block; stage 0 has no `$extern`, so the driver supplies this instead. It
@@ -324,6 +324,47 @@ const HostPlatform = struct {
         };
     }
 
+    fn listDir(
+        ctx: *const anyopaque,
+        arena: Allocator,
+        path: []const u8,
+    ) interp.Platform.PlatformError![]const interp.Platform.DirEntry {
+        const self: *const HostPlatform = @ptrCast(@alignCast(ctx));
+        var d = self.dir.openDir(self.io, path, .{ .iterate = true }) catch return error.Failed;
+        defer d.close(self.io);
+        var out: std.ArrayList(interp.Platform.DirEntry) = .empty;
+        var it = d.iterate();
+        while (it.next(self.io) catch return error.Failed) |e| {
+            if (std.mem.eql(u8, e.name, ".") or std.mem.eql(u8, e.name, "..")) continue;
+            // A link or an unknown kind is asked again with the link followed, as the
+            // compiled runtime's `stat` does.
+            const is_dir = switch (e.kind) {
+                .directory => true,
+                .sym_link, .unknown => blk: {
+                    const st = d.statFile(self.io, e.name, .{}) catch break :blk false;
+                    break :blk st.kind == .directory;
+                },
+                else => false,
+            };
+            try out.append(arena, .{ .name = try arena.dupe(u8, e.name), .dir = is_dir });
+        }
+        return out.items;
+    }
+
+    fn makeDir(
+        ctx: *const anyopaque,
+        path: []const u8,
+    ) interp.Platform.PlatformError!void {
+        const self: *const HostPlatform = @ptrCast(@alignCast(ctx));
+        self.dir.createDir(self.io, path, .default_dir) catch |e| switch (e) {
+            error.PathAlreadyExists => {
+                const st = self.dir.statFile(self.io, path, .{}) catch return error.Failed;
+                if (st.kind != .directory) return error.Failed;
+            },
+            else => return error.Failed,
+        };
+    }
+
     fn platform(self: *const HostPlatform) interp.Platform {
         return .{
             .ctx = self,
@@ -331,6 +372,8 @@ const HostPlatform = struct {
             .writeFileFn = writeFile,
             .argsFn = args,
             .runFn = run,
+            .listDirFn = listDir,
+            .makeDirFn = makeDir,
         };
     }
 };

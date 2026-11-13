@@ -22,6 +22,27 @@ pub const Platform = struct {
     /// standard streams, and answer its exit status — or 128 plus the signal that
     /// ended it. `Failed` when it could not be started.
     runFn: *const fn (ctx: *const anyopaque, arena: Allocator, argv: []const []const u8) PlatformError!i64,
+    /// BOOTSTRAP §2's `list_dir`: the entries of a directory, `.` and `..` left out, each a name
+    /// and whether it is a directory (a symbolic link followed). Any order; the builtin
+    /// sorts. `Failed` when it cannot be read as a directory. A host without one fails.
+    listDirFn: *const fn (ctx: *const anyopaque, arena: Allocator, path: []const u8) PlatformError![]const DirEntry = noListDir,
+    /// BOOTSTRAP §2's `make_dir`: one directory, its parent already there; one that exists
+    /// already as a directory is success.
+    makeDirFn: *const fn (ctx: *const anyopaque, path: []const u8) PlatformError!void = noMakeDir,
+
+    pub const DirEntry = struct { name: []const u8, dir: bool };
+
+    fn noListDir(ctx: *const anyopaque, arena: Allocator, path: []const u8) PlatformError![]const DirEntry {
+        _ = ctx;
+        _ = arena;
+        _ = path;
+        return error.Failed;
+    }
+    fn noMakeDir(ctx: *const anyopaque, path: []const u8) PlatformError!void {
+        _ = ctx;
+        _ = path;
+        return error.Failed;
+    }
 
     /// `Failed` covers every reason the host gave up. The intrinsics turn it
     /// into a morphl value (`none`/`err`), never a compiler error: §8 requires
@@ -38,6 +59,14 @@ pub const Platform = struct {
 
     pub fn args(self: Platform, arena: Allocator) PlatformError![]const []const u8 {
         return self.argsFn(self.ctx, arena);
+    }
+
+    pub fn listDir(self: Platform, arena: Allocator, path: []const u8) PlatformError![]const DirEntry {
+        return self.listDirFn(self.ctx, arena, path);
+    }
+
+    pub fn makeDir(self: Platform, path: []const u8) PlatformError!void {
+        return self.makeDirFn(self.ctx, path);
     }
 
     pub fn run(self: Platform, arena: Allocator, argv: []const []const u8) PlatformError!i64 {
