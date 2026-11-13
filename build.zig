@@ -1293,6 +1293,7 @@ pub fn build(b: *std.Build) void {
         .{ .src = "std/mem_test.mpl", .want = "13\n" },
         .{ .src = "std/result_test.mpl", .want = "10\n" },
         .{ .src = "std/json_test.mpl", .want = "18\n" },
+        .{ .src = "std/build_test.mpl", .want = "6\n" },
     }) |fx| {
         for ([_]bool{ false, true }) |asan| {
             const build_exe = std.Build.Step.Run.create(b, if (asan) "mplc std test (asan)" else "mplc std test");
@@ -1526,6 +1527,7 @@ pub fn build(b: *std.Build) void {
         "stage1/prelude.mpl", "stage1/lexer.mpl", "stage1/parser.mpl", "stage1/types.mpl",
         "stage1/tyio.mpl",    "stage1/ir.mpl",    "stage1/infer.mpl",  "stage1/verify.mpl",
         "stage1/lower.mpl",   "stage1/emit.mpl",  "stage1/compiler.mpl",
+        "std/build.mpl",
         "std/core.mpl",       "std/fmt.mpl",      "std/io.mpl",        "std/json.mpl",
         "std/list.mpl",       "std/map.mpl",      "std/mem.mpl",       "std/result.mpl",
         "std/seq.mpl",        "std/str.mpl",      "std/test.mpl",      "std/vec.mpl",

@@ -234,6 +234,7 @@ Proposed modules, in the order they can be written:
 | `std/test` | a runner for §9's test interface | — |
 | `std/result` | `result (T, E)`: `ok`/`err` with `is_ok`, `value_or`, `unwrap` and the rest as methods; `map`, `map_err` | P15 |
 | `std/json` | JSON text read into a value (`parse`, answering `{tag err, msg, pos}` on malformed text) and written back (`text`, or `write` into a `std/str` text); `get`/`at`/`str_or`/`int_or`/`bool_or` read a member as `null` or a default when it is absent or of another kind; `object`/`array_of` builders. A number keeps its text | — |
+| `std/build` | what a build program describes (BUILD.md's B4): `project ()` reads `-D` options and `--out`; `roots`, `import`, `warning`, and `exe`/`test`/`tests`/`command` targets whose handles amend them; `done` hands the project over as JSON; `entries`/`files` split `list_dir`'s listing | — |
 
 Names are reached through the module's binding (`L.map`, `S.split`), so nothing in `std/`
 is global and nothing shadows a root name. A module is a block (§4.14), so this is the

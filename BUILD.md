@@ -1,6 +1,6 @@
 # The build program: design note
 
-Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), and B6's warning levels (`mplc -W`). SPEC §9 says what a build is — "the toolchain
+Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), B6's warning levels (`mplc -W`), and `std/build` (step 5a). SPEC §9 says what a build is — "the toolchain
 evaluates a designated file (`build`) as an ordinary program and reads the block it produces"
 — and §4.14 that the build supplies `$import`'s resolver. This note decides what neither
 says: how the program runs, what it returns, how a name resolves, and what the language
@@ -125,12 +125,12 @@ $decl B $import "std/build"
 
 $decl main $func () {
   $decl p   $call B.project ()
-  $decl rel $call p.option ("release", false)                  // mplc build -Drelease
+  $decl rel $call p.flag ("release")                           // mplc build -Drelease
   $decl r   $call p.roots ($array ("std"))                     // every target's
   $decl lsp $call p.exe ("morphl-lsp", "lsp/morphl_lsp.mpl")
   $decl l1  $call lsp.roots ($array ("stage1"))                 // this target's
   $decl l2  $call lsp.cc ($array ($if rel "-O2" "-O1"))
-  $decl t   $call p.tests ("std", "std", "_test.mpl")          // each std/*_test.mpl, exit 0
+  $decl t   $call p.tests ("std", "_test.mpl")                 // each std/*_test.mpl, exit 0
   $decl w   $call p.warning ("group-first-item", B.off)
   $decl ret $call p.done ()
 }.ret
@@ -141,6 +141,23 @@ roots, map, cc, argv}` — not trait objects, which §5.3a keeps out of a vec's 
 storage when they refer to frame storage. `exe` answers a handle whose members amend its
 record: `roots`, `import (name, path)` for a map entry, `cc`. A `command` target runs an argv,
 for anything the toolchain does not know.
+
+**`std/build` is in** (step 5a). `project ()` reads the build program's arguments: `-Dname`
+(`"true"`) and `-Dname=value` are options, `option (name, default)` and `flag (name)`, the
+last for a name winning, and `--out <path>` is where `done` writes; with none `done` answers
+the text, which `main` prints. A target's record is `{kind, name, entry, argv, roots, map,
+cc}` with its lists in `$mut $alloc` cells; `exe`, `test`, `tests (dir, suffix)` (one test per
+file, named by its path without `.mpl`) and `command (name, argv)` add records, and the first
+three answer handles. The JSON is
+
+```
+{"roots":[…],"map":{name:path,…},"warnings":{code:level,…},
+ "targets":[{"kind":"exe","name":…,"entry":…,"argv":[],"roots":[…],"map":{…},"cc":[…]},…]}
+```
+
+every list in the order written, the project's roots, map and warnings applying to each target
+before its own. `entries (dir)` and `files (dir, suffix)` split `list_dir`'s listing.
+`std/build_test.mpl` (`test-std`) checks the text byte for byte.
 
 The language server reads the same file (`.morphl/project.json`) for its roots, map and
 warning levels, where it reads `initializationOptions` today.
