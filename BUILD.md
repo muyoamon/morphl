@@ -247,8 +247,16 @@ and the build program still link one `.c`:
 - A target's `cc` list is split: the flags go to every unit, except `-l`, `-L` and `-Wl,`,
   which with any file (a host `.c`) go only to the link. So a flag with a separate argument
   is written joined (`-Idir`).
-- The header holds every prototype and layout in the program, so an edit that adds a
-  function or a type recompiles everything; one that changes a body recompiles its module.
+- **An output carries the declarations it names, and `mpl.h` is the runtime alone.** The
+  header used to hold every layout, prototype, static and capture struct, so an edit adding
+  a function or a type — a local `{ … }.ret` is one — changed every unit: 22 of the language
+  server's 22 objects for four of five ordinary edits. Emit now cuts each declaration as a
+  chunk (`mark`) and puts in front of each output the chunks whose `mpl_` names it holds,
+  transitively, in their original order, each guarded (`#ifndef MPLH_<key>`) so the outputs
+  still concatenate; `sole_text` drops the repeats. Two names that counted program-wide went
+  with it: a frame `$new`'s C local is numbered within its function, and a capture struct is
+  named by its function's key. The same five edits recompile 1 object each. A cold build is
+  unchanged (73s), since `cc`'s time is the large modules' bodies.
 - `mplc build` reports `<name> -> <exe> (k of n objects compiled)`. Nothing is removed from
   `.morphl/obj/`; deleting `.morphl/` is the clean.
 

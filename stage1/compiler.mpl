@@ -182,8 +182,53 @@ $decl file_texts $func ($decl fs IR.ofiles.node, $decl acc E.strs.node) $match f
   $case fs acc
 )
 
-$decl sole_text $func ($decl e proto_emitted)
-  $call P.join_chunks ($call file_texts ($call IR.ofiles.val (e.files), E.strs.nil))
+// Each output starts with the declarations it names, each guarded (`E.with_decls`), so the
+// outputs joined are one valid unit already; but every module repeats what it shares with
+// the others, so a repeat is dropped here: a `#ifndef MPLH_<key>` line, its block through
+// `#endif /* MPLH */`, when that key was seen before. The guards stay on what is kept.
+$decl guard_open "#ifndef MPLH_"
+$decl guard_end  "#endif /* MPLH */\n"
+$decl at_line $func ($decl s "", $decl i 0)
+  $if ($call eq_int (i, 0)) true ($call eq_int ($call byte (s, $call sub (i, 1)), 10))
+$decl has_at $func ($decl s "", $decl i 0, $decl w "")
+  $if ($call lt ($call len (s), $call add (i, $call len (w)))) false
+      ($call eq_str ($call slice (s, i, $call add (i, $call len (w))), w))
+// Where the line from `i` ends: at its newline, or the text's end.
+$decl line_end $func ($decl s "", $decl n 0, $decl i 0)
+  $if ($call lt (i, n))
+      ($if ($call eq_int ($call byte (s, i), 10)) i ($call line_end (s, n, $call add (i, 1))))
+      n
+// Past the `#endif /* MPLH */` line ending the block that starts before `i`.
+$decl block_end $func ($decl s "", $decl n 0, $decl i 0)
+  $if ($call lt (i, n))
+      ($if ($call P.and ($call eq_int ($call byte (s, i), 35), $call at_line (s, i)))
+           ($if ($call has_at (s, i, guard_end)) ($call add (i, $call len (guard_end)))
+                ($call block_end (s, n, $call add (i, 1))))
+           ($call block_end (s, n, $call add (i, 1))))
+      n
+// Text `s` from `i` on, the pieces kept newest first onto `acc`, a piece starting at `from`.
+$decl dedup_go $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
+                      $decl acc E.strs.node)
+  $if ($call lt (i, n))
+      ($if ($call P.and ($call eq_int ($call byte (s, i), 35), $call at_line (s, i))) {
+         $decl ret2 $if ($call has_at (s, i, guard_open)) {
+             $decl le   $call line_end (s, n, i)
+             $decl key  $call slice (s, $call add (i, $call len (guard_open)), le)
+             $decl be   $call block_end (s, n, le)
+             $decl dup  $call lt (-1, ($call E.nm_get (seen, key)).idx)
+             $decl ret3 $if dup
+                 ($call dedup_go (s, n, be, be, seen,
+                      $call E.strs.cons ($call slice (s, from, i), acc)))
+                 ($call dedup_go (s, n, be, from, $call E.nm_add (seen, key, 0), acc))
+           }.ret3
+           ($call dedup_go (s, n, $call add (i, 1), from, seen, acc))
+       }.ret2
+           ($call dedup_go (s, n, $call add (i, 1), from, seen, acc)))
+      ($call E.strs.cons ($call slice (s, from, n), acc))
+$decl sole_text $func ($decl e proto_emitted) {
+  $decl t   $call P.join_chunks ($call file_texts ($call IR.ofiles.val (e.files), E.strs.nil))
+  $decl ret $call P.join_chunks ($call dedup_go (t, $call len (t), 0, 0, E.dt_nil, E.strs.nil))
+}.ret
 
 $decl artifact $func ($decl p "", $decl d Pa.diags.node)
   { $decl path p  $decl diagnostics d }

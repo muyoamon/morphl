@@ -456,9 +456,9 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
 // linked. An object is kept in `.morphl/obj/` under the hash of its translation unit — a line
 // naming the flags, the header, the output — and its `.c` beside it, which a later build
 // compares with the text it has: so a hash collision costs a compile, never a wrong object.
-// A module's C depends on its own source (`zig build test-stable`), so an edit recompiles the
-// modules whose C it changed — and every one when it changes the header, which holds every
-// prototype and layout in the program. Nothing is ever removed from the directory.
+// A module's C depends on its own source (`zig build test-stable`) and carries only the
+// declarations it names (emit's `with_decls`; `mpl.h` is the runtime alone), so an edit
+// recompiles the modules whose C it changed. Nothing is ever removed from the directory.
 
 // `cc`'s arguments for compiling a unit: its flags, not the files to link or how to link
 // them (`-l`, `-L`, `-Wl,`), which only the link takes. A flag with a separate argument
