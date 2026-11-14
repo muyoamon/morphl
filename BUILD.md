@@ -259,6 +259,17 @@ and the build program still link one `.c`:
   unchanged (73s), since `cc`'s time is the large modules' bodies.
 - `mplc build` reports `<name> -> <exe> (k of n objects compiled)`. Nothing is removed from
   `.morphl/obj/`; deleting `.morphl/` is the clean.
+- **Inference reads unchanged modules' interfaces** (§9's cache, `C.cached`), in
+  `.morphl/iface/<n>`, `n` a checksum of the compiler's own binary (`/proc/$PPID/exe`), so a
+  rebuilt compiler never reads another's. `check` used to leave the cache off because
+  lowering needs more than a module's type: the keys its typing records (`ualloc`'s
+  overload choices, constructor notes, allocator sites, member facts). Those are stored beside
+  the interface and replayed on a hit, and a specialisation's keys are kept by its memo key
+  and handed on at every memo hit, so what a module stores holds every key its typing reached
+  whichever module typed a body first. A rebuild of the language server went from 11.5s to
+  6.8s, the same after a comment in the entry file or in `std/json`; the C is byte-identical
+  with the cache off, cold or warm. `test-build`'s second build compiles nothing for `open`,
+  whose module's member facts it has to replay — emptying them fails its check.
 
 ## B8. Passes
 

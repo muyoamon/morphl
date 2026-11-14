@@ -92,21 +92,24 @@ $decl verify_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels st
                 ($call emit_go (path, ckd, levels))
 }.ret
 // `src`, the text of `path`, checked, verified and emitted, its `-L`/`-I` resolver `roots` and
-// its warning levels `levels` (`code=level`, B6).
-$decl emit_src $func ($decl src "", $decl path "", $decl roots strs.node, $decl levels strs.node) {
-  $decl ckd $call C.check ($call C.parse (src, path, roots))
+// its warning levels `levels` (`code=level`, B6); `cache` is §9's interface cache, a directory
+// or "" for none (`C.cached`).
+$decl emit_src $func ($decl src "", $decl path "", $decl roots strs.node, $decl levels strs.node,
+                      $decl cache "") {
+  $decl ckd $call C.check ($call C.cached ($call C.parse (src, path, roots), cache))
   $decl cd  $call Pa.diags.val (ckd.diagnostics)
   $decl nc  $call Pa.diags.length (cd, 0)
   $decl ret $if ($call lt (0, nc))
                 ($call emitted_r ($call first_msg (cd, "check", nc, path), C.proto_emitted))
                 ($call verify_go (path, ckd, levels))
 }.ret
-$decl emit_file $func ($decl path "", $decl roots strs.node, $decl levels strs.node) {
+$decl emit_file $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
+                       $decl cache "") {
   $decl lb  $call C.bad_levels (levels)
   $decl rf  $call read_file (path)
   $decl ret $if ($call P.not ($call eq_str (lb, ""))) ($call emitted_r (lb, C.proto_emitted))
       ($match rf (
-         $case {$prop tag "some"} $call emit_src (rf.v, path, roots, levels),
+         $case {$prop tag "some"} $call emit_src (rf.v, path, roots, levels, cache),
          $case rf ($call emitted_r ($call concat ("cannot read ", path), C.proto_emitted))))
 }.ret
 
@@ -417,13 +420,36 @@ $decl mem $func ($decl xs strs.node, $decl x "") $match xs (
   $case xs false
 )
 
+// Where §9's interface cache is kept for this compiler: `.morphl/iface/<n>`, `n` from a
+// checksum of the running compiler's binary, so a rebuilt compiler — whose inference may
+// type or record a module differently — never reads what another stored. Linux's `/proc`
+// names the binary (the language server's children find themselves the same way); where
+// that fails the cache is off, "".
+$decl iface_dir $func ($decl r "") {
+  $decl top $call rooted (r, ".morphl/iface")
+  $decl md  $call make_dir (top)
+  $decl ck  $call concat (top, "/self")
+  $decl st  $call status_of ($call strs.cons ("sh", $call strs.cons ("-c",
+                $call strs.cons ($call concat ("cksum < /proc/$PPID/exe > '",
+                    $call concat (ck, "'")), strs.nil))))
+  $decl rf  $if ($call eq (st, 0)) ($call read_file (ck)) ($call read_file (""))
+  $decl ret $match rf (
+      $case {$prop tag "some"} {
+        $decl d    $call concat (top, $call concat ("/",
+                       $call int_to_str ($call T.hash_str (rf.v, 0, 0))))
+        $decl m2   $call make_dir (d)
+        $decl ret2 d
+      }.ret2,
+      $case rf "")
+}.ret
+
 // The build program compiled, unless its C is what made the binary already, and run.
 $decl run_program $func ($decl r "", $decl c proto_cmd) {
   $decl path $call rooted (r, "build.mpl")
   $decl dot  $call rooted (r, ".morphl")
   $decl md   $call make_dir (dot)
   $decl e    $call emit_file (path, $call strs.cons ($if ($call eq_str (r, "")) "." r, c.libs),
-                 strs.nil)
+                 strs.nil, $call iface_dir (r))
   $decl g1   $if ($call eq_str (e.msg, "")) () ($call panic ($call concat ("mplc build: ", e.msg)))
   $decl h    $call T.hash_str ($call C.sole_text (e.out), 0, 0)
   $decl nm   $call concat ("build-", $call int_to_str (h))
@@ -573,8 +599,8 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
 
 // `path` compiled to `exe` through objects in `dir`.
 $decl compile_objs $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
-                          $decl exe "", $decl dir "", $decl cc strs.node) {
-  $decl e   $call emit_file (path, roots, levels)
+                          $decl exe "", $decl dir "", $decl cc strs.node, $decl cache "") {
+  $decl e   $call emit_file (path, roots, levels, cache)
   $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc))
                 ($call objs_r (strs.nil, 0, 0, e.msg))
 }.ret
@@ -594,7 +620,7 @@ $decl build_one $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl t jv)
   $decl exe   $call rooted (bin, $call file_name (nm))
   $decl k     $call compile_objs (entry, roots, lv, exe, $call rooted (r, ".morphl/obj"),
                   $call append ($call strs_of ($call get (proj, "cc")),
-                                $call strs_of ($call get (t, "cc"))))
+                                $call strs_of ($call get (t, "cc"))), $call iface_dir (r))
   $decl g     $if ($call eq_str (k.msg, "")) ()
       ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", k.msg)))))
   $decl say   $call eprint ($call concat ("mplc build: ", $call concat (nm,

@@ -211,6 +211,22 @@ $decl memo_ent   $func ($decl k "", $decl t T.proto_ty) { $decl key k  $decl ty 
 $decl proto_memo $call memo_ent ("", T.t_bot)
 $decl memo_list  $specialize P.list proto_memo
 
+// The keys typing a specialisation's body handed lowering (`ualloc`), by its memo key. A
+// memo hit hands them on again while the interface cache is on (`skey_hit`), so what a
+// module records (`load_go`) holds every key its typing reached, whichever module typed the
+// body first — a stored module's keys must not depend on what was memoised before it.
+$decl skey_ent  $func ($decl k "", $decl ks strs.node) { $decl key k  $decl keys $alloc ks }
+$decl skey_list $specialize P.list ($call skey_ent ("", strs.nil))
+$decl skey_find $func ($decl xs skey_list.node, $decl k "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (xs.head.key, k)) ($call strs.val (xs.head.keys))
+        ($call skey_find (xs.tail, k)),
+  $case xs strs.nil
+)
+// `xs` in front of `ys`.
+$decl keys_cat $func ($decl xs strs.node, $decl ys strs.node)
+  $call strs.reverse ($call strs.reverse (xs, strs.nil), ys)
+
 // TRAITS.md, design point 7, through §4.9: a `$traitsof` of a specialisation still being
 // typed (`$traitsof ($specialize seq T)` inside `seq`) is answered by the trait placeholder
 // `rt`, recorded against the memo's placeholder `ph`; `specialize_at` closes it.
@@ -521,6 +537,8 @@ $decl ctx $func () {
   // lowering, whose entry-file globals are bound up front and so could not decide it the
   // same way (`lower_ok`).
   $decl ualloc   $mut $alloc strs.node
+  // What typing each specialisation added to `ualloc` (`skey_ent`).
+  $decl skeys    $mut $alloc skey_list.node
   // §6's coercion of a value — not a reference — to a trait parameter: the object refers to
   // the argument's own storage, a name's slot or fresh frame storage, rather than to a
   // place the argument holds. By position, for `owns_arg`.
@@ -4590,6 +4608,12 @@ $decl check_bounds $func ($decl cx proto_ctx, $decl benv env.node, $decl gs strs
   $case gs true
 )
 
+// A memo hit's keys again, where a module's are being recorded for the cache.
+$decl skey_hit $func ($decl cx proto_ctx, $decl key "")
+  $if ($call eq_str ($call sval (cx.cdir), "")) ()
+      ($do ($set cx.ualloc ($call keys_cat ($call skey_find ($call skey_list.val (cx.skeys), key),
+           $call strs.val (cx.ualloc)))) ())
+
 // The first `k` of `xs`, in order, and `xs` in front of `ys`.
 $decl diags_take $func ($decl xs Pa.diags.node, $decl k 0, $decl acc Pa.diags.node)
   $if ($call lt (0, k)) ($match xs (
@@ -4621,7 +4645,7 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
         $decl ret2 $if hit.ok
             ($do ($set cx.sreach ($if ($call is_var_ty (hit.ty))
                       ($call add ($call ival (cx.sreach), 1)) ($call ival (cx.sreach))))
-                 hit.ty)
+                 ($do ($call skey_hit (cx, key)) hit.ty))
             ($if deep
             ($call err (cx, "$specialize: the instantiation depth limit (64) is exceeded — a chain of distinct argument types (§4.9)", n)) {
               $decl din  $set cx.sdepth ($call add ($call ival (cx.sdepth), 1))
@@ -4640,6 +4664,9 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
               $decl ph $call T.t_var ($call fresh (cx))
               $decl m0 $set cx.memo ($call memo_list.cons ($call memo_ent (key, ph),
                   $call eval_memo (cx.memo)))
+              // What the body adds to `ualloc` is collected apart, for `skeys`.
+              $decl ua0 $call strs.val (cx.ualloc)
+              $decl uz  $set cx.ualloc strs.nil
               $decl r0 $call ival (cx.sreach)
               // A value, not the cell: `$decl` keeps a reference (§5.4), and
               // restoring the cell to itself would keep the first pass's errors.
@@ -4670,6 +4697,10 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
               $decl sleft $set cx.sctx souter
               $decl m1    $set cx.memo ($call memo_list.cons ($call memo_ent (key, ty),
                   $call eval_memo (cx.memo)))
+              $decl uk    $call strs.val (cx.ualloc)
+              $decl sk    $set cx.skeys ($call skey_list.cons ($call skey_ent (key, uk),
+                              $call skey_list.val (cx.skeys)))
+              $decl ub    $set cx.ualloc ($call keys_cat (uk, ua0))
               $decl dout $set cx.sdepth ($call sub ($call ival (cx.sdepth), 1))
               $decl ret3 ty
             }.ret3)
@@ -4995,7 +5026,32 @@ $decl iface_file $func ($decl cx proto_ctx, $decl key "", $decl h 0)
       $call concat ($call key_name (cx, key), $call concat (".",
       $call concat ($call int_to_str (h), ".iface")))))
 
-$decl iface_write $func ($decl cx proto_ctx, $decl key "", $decl h 0, $decl str "") {
+// A module's keys on disk beside its interface, each as its length, `:`, and itself: a
+// key may hold any byte a rendered type can (a prop's string value), so no separator is
+// safe. Newest first, as `ualloc` holds them.
+$decl keys_file $func ($decl cx proto_ctx, $decl key "", $decl h 0)
+  $call concat ($call iface_file (cx, key, h), ".keys")
+$decl keys_enc $func ($decl xs strs.node, $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call keys_enc (xs.tail, $call strs.cons (xs.head, $call strs.cons (":",
+        $call strs.cons ($call int_to_str ($call len (xs.head)), acc)))),
+  $case xs ($call P.join_chunks (acc))
+)
+$decl keys_dec $func ($decl s "", $decl i 0, $decl n 0, $decl acc strs.node)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq_int ($call byte (s, i), 58))
+           ($call keys_dec (s, $call add ($call add (i, 1), n), 0,
+               $call strs.cons ($call slice (s, $call add (i, 1), $call add ($call add (i, 1), n)),
+                   acc)))
+           ($call keys_dec (s, $call add (i, 1),
+               $call add ($call mul (n, 10), $call sub ($call byte (s, i), 48)), acc)))
+      ($call strs.reverse (acc, strs.nil))
+
+$decl iface_write $func ($decl cx proto_ctx, $decl key "", $decl h 0, $decl str "",
+                         $decl ks strs.node) {
+  // The keys first: an interface without them is not a hit, so a write cut short between
+  // the two leaves a miss rather than a module whose keys are lost.
+  $decl wk $call write_file ($call keys_file (cx, key, h), $call keys_enc (ks, strs.nil))
   $decl w $call write_file ($call iface_file (cx, key, h), str)
   // A failed write is not an error: the cache is an optimisation, and a build that
   // cannot write one must still compile.
@@ -5007,16 +5063,25 @@ $decl iface_write $func ($decl cx proto_ctx, $decl key "", $decl h 0, $decl str 
 // on a hit the string was just read, on a miss it was just written. Re-serialising to
 // get the hash instead cost a `show_ty` per module per run and took the warm whole-
 // closure run from 8.5s to 24.1s, which is the entire saving.
+// `keys` are what typing the module added to `ualloc`, which lowering needs: a hit
+// replays them, since it types nothing.
+$decl ires_k $func ($decl t T.proto_ty, $decl h 0, $decl ok P.boolean, $decl ks strs.node)
+  { $decl ty t  $decl ifh h  $decl hit ok  $decl keys $alloc ks }
 $decl ires $func ($decl t T.proto_ty, $decl h 0, $decl ok P.boolean)
-  { $decl ty t  $decl ifh h  $decl hit ok }
+  $call ires_k (t, h, ok, strs.nil)
 $decl proto_ires $call ires (T.t_bot, 0, false)
 
+// A hit needs both files: an interface stored without its keys (by a compiler before they
+// were kept) is typed again.
 $decl iface_read $func ($decl cx proto_ctx, $decl key "", $decl h 0) {
   $decl rf $call read_file ($call iface_file (cx, key, h))
+  $decl rk $call read_file ($call keys_file (cx, key, h))
   $decl ret $match rf (
-      $case {$prop tag "some"}
-        ($call ires ($call T.tval (($call Y.read_ty (rf.v, 0)).val),
-             $call T.hash_str (rf.v, 0, 19), true)),
+      $case {$prop tag "some"} $match rk (
+        $case {$prop tag "some"}
+          ($call ires_k ($call T.tval (($call Y.read_ty (rf.v, 0)).val),
+               $call T.hash_str (rf.v, 0, 19), true, $call keys_dec (rk.v, 0, 0, strs.nil))),
+        $case rk proto_ires),
       $case rf proto_ires
     )
 }.ret
@@ -5139,13 +5204,22 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
           $decl got $if ok ($call iface_read (cx, key, ih)) proto_ires
           $decl cnt $if got.hit ($set cx.nhit ($call add ($call ival (cx.nhit), 1)))
                         ($if ok ($set cx.nmiss ($call add ($call ival (cx.nmiss), 1))) 0)
-          // A hit types nothing, so the index's sites for `M.f` are read off the syntax.
+          // A hit types nothing, so the index's sites for `M.f` are read off the syntax, and
+          // the keys its typing gave lowering are replayed.
           $decl syn $if got.hit ($call note_members_syn (cx, key, $call Pa.nodes.val (p.exprs))) ()
+          $decl rk  $if got.hit ($set cx.ualloc ($call keys_cat ($call strs.val (got.keys),
+                        $call strs.val (cx.ualloc)))) ($call strs.val (cx.ualloc))
           $decl res $if got.hit got {
             $decl ne0     $call Pa.diags.length (cx.errs, 0)
             $decl outer   $call sval (cx.file)
             $decl entered $set cx.file key
+            // What typing it adds to `ualloc`, collected apart to be stored beside it. Its
+            // imports are loaded already (`key_imports`), so their keys are not among them.
+            $decl ua0     $call strs.val (cx.ualloc)
+            $decl uz      $set cx.ualloc strs.nil
             $decl t       $call infer_block (cx, root_env, p.exprs, P.proto_span)
+            $decl uk      $call strs.val (cx.ualloc)
+            $decl ub      $set cx.ualloc ($call keys_cat (uk, ua0))
             $decl left    $set cx.file outer
             // Only a module that typed clean is stored: a hit loads the type alone, so a
             // stored module's errors would never be reported again.
@@ -5157,7 +5231,7 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
             // conservative — a comment in `prelude` invalidates everything —
             // and right, since §10.7 makes a prelude change whole-program.
             $decl str   $if ok ($call Y.show_ty (t)) ""
-            $decl wrote $if ($if ok clean false) ($call iface_write (cx, key, ih, str)) 0
+            $decl wrote $if ($if ok clean false) ($call iface_write (cx, key, ih, str, uk)) 0
             $decl h       $if ok ($call T.hash_str (str, 0, 19))
                               ($call T.hash_str (src, 0, 23))
             $decl ret4       $call ires (t, h, false)

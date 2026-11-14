@@ -91,8 +91,10 @@ exit gives all of it back.
 whose source and imports have not changed since a check stored it is read rather than typed.
 A check of `lsp/morphl_lsp.mpl`, which imports the compiler, takes 0.75s warm against 4.8s
 cold; of `stage1/lower.mpl`, whose own 9,000 lines are most of the work, 2.3s against 2.9s.
-Only a module that typed with no diagnostic is stored, since a stored module's errors would
-not be reported again; nor one with a `$template` or an `$override` in it, whose body is part
+Beside each interface are the keys its typing recorded for lowering, which inference reads
+too (a member that frees its parameter, for `$free`'s check), replayed on a hit; an interface
+without them is typed again. Only a module that typed with no diagnostic is stored, since a
+stored module's errors would not be reported again; nor one with a `$template` or an `$override` in it, whose body is part
 of its interface (§10.7). Without `$XDG_RUNTIME_DIR` there is no cache: `/tmp` is shared, and
 a stored interface is trusted as the module's type. The server itself keeps the documents' latest text.
 

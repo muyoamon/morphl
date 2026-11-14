@@ -7,6 +7,9 @@ $decl main $func () {
   $decl r   $call p.roots ($array "lib")
   $decl h   $call p.exe ("hello", "src/hello.mpl")
   $decl c   $call h.cc ($array "-O1")
+  // A module whose typing records what lowering needs (`open_util`'s member facts), so a
+  // second build reading its interface from the cache has to replay them to compile nothing.
+  $decl o   $call p.exe ("open", "../open_mod.mpl")
   // A target there only under `-Dextra`.
   $decl x   $if ($call p.flag ("extra")) ($call p.exe ("extra", "src/extra.mpl")) ()
   $decl t   $call p.tests ("tests", "_test.mpl")

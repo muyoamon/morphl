@@ -3180,3 +3180,16 @@ against a bound-name list. An index over the environment has to survive `solve_e
 `env_take`, which rebuilds entries in place. And `check` does not use the interface cache
 (`infer_ok`'s `dir` is ""), since lowering needs what typing a module records — its
 `ualloc` keys — so every build types the whole closure again.
+
+## `check` through the interface cache: 11.5s → 6.8s (2026-11-14)
+
+A rebuild of the language server with every object cached, after the indexing above: 11.5s,
+of which inference was 5.2s typing every module again. With §9's cache on in `check`, a
+module whose interface is stored for its source and its imports' interfaces is read, and the
+keys its typing gave lowering are replayed (BUILD.md, B7). 6.6–6.8s with nothing changed, a
+comment added to `lsp/morphl_lsp.mpl`, or one added to `std/json.mpl` (its interface hash
+does not move, so its importers hit). The emitted C was compared byte for byte with the cache
+off, cold and warm, for `lsp/morphl_lsp.mpl` and `stage1/mplc.mpl` — the second warm from
+interfaces the first stored, in a different load order.
+
+What is left of a rebuild: lowering (3.6s, whole-program, super-additive) and emit (1.7s).

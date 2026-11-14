@@ -67,8 +67,9 @@ $decl proto_parsed $call parsed (Pa.nodes.nil, "", "", Pa.diags.nil, I.strs.nil)
 
 // `p` with inference reading and writing module interfaces in `dir` (§9): a module whose
 // stored interface matches its source and its imports' is read rather than typed, and
-// only a module that typed with no diagnostic is stored. For `infer` and the language
-// server's two; `check` ignores it, since lowering needs what typing a module records.
+// only a module that typed with no diagnostic is stored. For `infer`, the language
+// server's, and `check`: what typing a module hands lowering (`ualloc`'s keys) is stored
+// beside its interface and replayed on a hit (`infer.mpl`'s `load_go`).
 $decl cached $func ($decl p proto_parsed, $decl dir "")
   $call parsed_c (p.ast, p.path, p.base, p.diagnostics, p.roots, dir)
 
@@ -323,8 +324,8 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
 }.ret
 
 $decl check_ok $func ($decl items Pa.nodes.node, $decl base "", $decl path "",
-                      $decl roots I.strs.node) {
-  $decl r   $call infer_ok (items, base, path, roots, "")
+                      $decl roots I.strs.node, $decl dir "") {
+  $decl r   $call infer_ok (items, base, path, roots, dir)
   $decl ret $if ($call Pa.diags.is_nil ($call Pa.diags.val (r.diagnostics)))
       ($call lower_ok (items, r.ty, base, path, $call I.strs.val (r.ualloc), roots))
       ($call checked (empty_program, $call Pa.diags.val (r.diagnostics)))
@@ -332,7 +333,8 @@ $decl check_ok $func ($decl items Pa.nodes.node, $decl base "", $decl path "",
 
 $decl check $func ($decl p proto_parsed)
   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics)))
-      ($call check_ok ($call Pa.nodes.val (p.ast), p.base, p.path, $call I.strs.val (p.roots)))
+      ($call check_ok ($call Pa.nodes.val (p.ast), p.base, p.path, $call I.strs.val (p.roots),
+          p.cache))
       ($call checked (empty_program, $call Pa.diags.val (p.diagnostics)))
 
 // ------------------------------------------------------------------ verify
