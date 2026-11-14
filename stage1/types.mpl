@@ -228,6 +228,25 @@ $decl hash_str $func ($decl s "", $decl i 0, $decl acc 0)
       ($call hash_str (s, $call add (i, 1), $call hmix (acc, $call byte (s, i))))
       acc
 
+// `hash_str (a, 0, hash_str (b, 0, tag))`, remembering the last answer: a compile-time
+// identity (`infer.mpl`'s `ct_id`, lowering's `ct_hash`) hashes the specialisation context
+// and the file's short name at every one, and the context — a rendered memo key — is long
+// and the same for every identity in one body. Comparing is far cheaper than hashing again:
+// hashing them was 7% of building the language server.
+$decl ival_h $func ($decl n 0) n
+$decl hc_a $mut $alloc ""
+$decl hc_b $mut $alloc ""
+$decl hc_t $mut $alloc 0
+$decl hc_h $mut $alloc 0
+$decl hash_ctx $func ($decl a "", $decl b "", $decl tag 0)
+  $if ($if ($call eq_int (tag, hc_t)) ($if ($call eq_str (b, hc_b)) ($call eq_str (a, hc_a)) false)
+           false)
+      ($call ival_h (hc_h)) {
+    $decl h   $call hash_str (a, 0, $call hash_str (b, 0, tag))
+    $decl w   $do ($set hc_a a) ($do ($set hc_b b) ($do ($set hc_t tag) ($set hc_h h)))
+    $decl ret h
+  }.ret
+
 $decl t_var $func ($decl i 0) { $prop tag "var" $decl id i  $decl h $call hmix (10, i) }
 
 // A bound recursion variable, as a de Bruijn index: `bnd 0` is the innermost
@@ -2362,6 +2381,47 @@ $decl close_var $func ($decl t proto_ty, $decl i 0)
 // pays for the walk, and a miss already rebuilds the whole body.
 $fwd occurs_all
 
+// A class-keyed table of types (`cid` to type), shared by `unroll` here and `canon` below.
+$decl cnent       $func ($decl c 0, $decl t proto_ty) { $decl cid c  $decl ty t }
+$decl proto_cnent $call cnent (0, t_bot)
+$decl cnents      $specialize P.list proto_cnent
+$decl cntrie $union (
+  { $prop tag "leaf"   $decl items $alloc cnents.node },
+  { $prop tag "branch" $decl lo $alloc cntrie  $decl hi $alloc cntrie }
+)
+$decl cn_leaf   $func ($decl xs cnents.node) { $prop tag "leaf" $decl items $alloc xs }
+$decl cn_branch $func ($decl l cntrie, $decl h cntrie) {
+  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+}
+$decl cn_val   $func ($decl x cntrie) x
+$decl cn_items $func ($decl tr cntrie)
+    $match tr ($case {$prop tag "leaf"} ($call cnents.val (tr.items)), $case tr cnents.nil)
+$decl cn_scan $func ($decl xs cnents.node, $decl c 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_int (xs.head.cid, c)) xs ($call cn_scan ($call cnents.val (xs.tail), c)),
+  $case xs xs
+)
+$decl cn_find $func ($decl tr cntrie, $decl b 0, $decl c 0) $match tr (
+  $case {$prop tag "branch"}
+    $if ($call eq_int ($call mod (b, 2), 0))
+        ($call cn_find ($call cn_val (tr.lo), $call div (b, 2), c))
+        ($call cn_find ($call cn_val (tr.hi), $call div (b, 2), c)),
+  $case tr ($call cn_scan ($call cn_items (tr), c))
+)
+$decl cn_nil $call cn_leaf (cnents.nil)
+$decl cn_kid $func ($decl tr cntrie, $decl hi P.boolean) $match tr (
+  $case {$prop tag "branch"} ($call cn_val ($if hi tr.hi tr.lo)),
+  $case tr cn_nil
+)
+$decl cn_add $func ($decl tr cntrie, $decl b 0, $decl d 0, $decl e proto_cnent)
+  $if ($call not ($call lt (d, 14))) ($call cn_leaf ($call cnents.cons (e, $call cn_items (tr)))) {
+    $decl lo  $call cn_kid (tr, false)
+    $decl hi  $call cn_kid (tr, true)
+    $decl ret $if ($call eq_int ($call mod (b, 2), 0))
+        ($call cn_branch ($call cn_add (lo, $call div (b, 2), $call add (d, 1), e), hi))
+        ($call cn_branch (lo, $call cn_add (hi, $call div (b, 2), $call add (d, 1), e)))
+  }.ret
+
 $decl unroll_ent   $func ($decl k proto_ty, $decl v proto_ty) { $decl key k  $decl val v }
 $decl proto_unroll_ent $call unroll_ent (t_bot, t_bot)
 $decl unrolls      $specialize P.list proto_unroll_ent
@@ -2377,8 +2437,26 @@ $decl unroll_find $func ($decl xs unrolls.node, $decl k proto_ty) $match xs (
   $case xs ($call unroll_hit (($union (false, true)), t_bot))
 )
 
+// A `rec` with a class is found by it (`untable`): `same` is `cid == cid` when both have
+// one, so this is the list's answer, and the scan with `same` was 11% of building the
+// language server. One without (built outside the constructors) still goes through the list.
+$decl untable $mut $alloc cntrie
+$decl unroll_cid $func ($decl t proto_ty, $decl u0 proto_ty, $decl c 0) {
+  $decl b   $call mod ($call div (c, 4), 16381)
+  $decl f   $call cn_find ($call cn_val (untable), b, c)
+  $decl ret $match f (
+      $case {$prop tag "cons"} ($call tval (f.head.ty)),
+      $case f {
+        $decl u    $call subst_bnd (u0, 0, t)
+        $decl put  $set untable ($if ($call occurs_all (t, -1)) ($call cn_val (untable))
+                       ($call cn_add ($call cn_val (untable), b, 0, $call cnent (c, u))))
+        $decl ret2 u
+      }.ret2)
+}.ret
+
 $decl unroll $func ($decl t proto_ty) $match t (
-  $case {$prop tag "rec"} {
+  $case {$prop tag "rec"} $if ($call lt (-1, $call cid_of (t)))
+    ($call unroll_cid (t, $call tval (t.body), $call cid_of (t))) {
     $decl f $call unroll_find (unroll_cache, t)
     $decl ret $if f.hit ($call tval (f.val)) {
       $decl u $call subst_bnd (t.body, 0, t)
@@ -3578,45 +3656,6 @@ $decl canon_fields $func ($decl xs fields.node, $decl ctx vsubs.node, $decl acc 
 // and over — `proto_ty` in `types.mpl` — and rebuilding each was a fifth of a self-emit.
 // Only a type with no placeholder anywhere is kept, as `unroll_cache` keeps only those:
 // `same` ignores a prop's type, and one still mid-knot must not be handed a settled one's.
-$decl cnent       $func ($decl c 0, $decl t proto_ty) { $decl cid c  $decl ty t }
-$decl proto_cnent $call cnent (0, t_bot)
-$decl cnents      $specialize P.list proto_cnent
-$decl cntrie $union (
-  { $prop tag "leaf"   $decl items $alloc cnents.node },
-  { $prop tag "branch" $decl lo $alloc cntrie  $decl hi $alloc cntrie }
-)
-$decl cn_leaf   $func ($decl xs cnents.node) { $prop tag "leaf" $decl items $alloc xs }
-$decl cn_branch $func ($decl l cntrie, $decl h cntrie) {
-  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
-}
-$decl cn_val   $func ($decl x cntrie) x
-$decl cn_items $func ($decl tr cntrie)
-    $match tr ($case {$prop tag "leaf"} ($call cnents.val (tr.items)), $case tr cnents.nil)
-$decl cn_scan $func ($decl xs cnents.node, $decl c 0) $match xs (
-  $case {$prop tag "cons"}
-    $if ($call eq_int (xs.head.cid, c)) xs ($call cn_scan ($call cnents.val (xs.tail), c)),
-  $case xs xs
-)
-$decl cn_find $func ($decl tr cntrie, $decl b 0, $decl c 0) $match tr (
-  $case {$prop tag "branch"}
-    $if ($call eq_int ($call mod (b, 2), 0))
-        ($call cn_find ($call cn_val (tr.lo), $call div (b, 2), c))
-        ($call cn_find ($call cn_val (tr.hi), $call div (b, 2), c)),
-  $case tr ($call cn_scan ($call cn_items (tr), c))
-)
-$decl cn_nil $call cn_leaf (cnents.nil)
-$decl cn_kid $func ($decl tr cntrie, $decl hi P.boolean) $match tr (
-  $case {$prop tag "branch"} ($call cn_val ($if hi tr.hi tr.lo)),
-  $case tr cn_nil
-)
-$decl cn_add $func ($decl tr cntrie, $decl b 0, $decl d 0, $decl e proto_cnent)
-  $if ($call not ($call lt (d, 14))) ($call cn_leaf ($call cnents.cons (e, $call cn_items (tr)))) {
-    $decl lo  $call cn_kid (tr, false)
-    $decl hi  $call cn_kid (tr, true)
-    $decl ret $if ($call eq_int ($call mod (b, 2), 0))
-        ($call cn_branch ($call cn_add (lo, $call div (b, 2), $call add (d, 1), e), hi))
-        ($call cn_branch (lo, $call cn_add (hi, $call div (b, 2), $call add (d, 1), e)))
-  }.ret
 $decl cntable $mut $alloc cntrie
 
 $fwd canon_node

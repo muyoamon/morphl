@@ -658,6 +658,35 @@ $decl find_ty_at $func ($decl xs T.tys.node, $decl t T.proto_ty, $decl i 0) $mat
 
 $decl find_ty $func ($decl ts T.tys.node, $decl t T.proto_ty) $call find_ty_at (ts, t, 0)
 
+// The same table by **content**, as lowering's `tytrie` files it: emit asks `find_ty` at
+// every argument, field and C type it writes, and the scan from the head was 10% of building
+// the language server. `hx_find` answers what `find_ty` does on a hit — the first index
+// holding the type, which interning makes the only one — and a miss falls back to the scan,
+// whose `id` a caller may read.
+// A whole table's worth of entries, so the recursion stays a tail call (§7.7).
+$decl hx_put $func ($decl tr proto_trie, $decl i 0, $decl t T.proto_ty)
+  $call trie_add (tr, $call bucket_of ($call T.hash_of (t)), 0, $call tyent (i, t))
+$decl hx_fill $func ($decl tr proto_trie, $decl xs T.tys.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $call hx_fill ($call hx_put (tr, i, $call T.tval (xs.head)), $call T.tys.val (xs.tail),
+        $call add (i, 1)),
+  $case xs tr
+)
+$decl hx_of $func ($decl xs T.tys.node) $call hx_fill (trie_empty, xs, 0)
+$decl hx_scan $func ($decl xs tyents.node, $decl t T.proto_ty, $decl ok P.boolean, $decl best 0)
+  $match xs (
+    $case {$prop tag "cons"}
+      $if ($if ($call T.same ($call T.tval (xs.head.ty), t))
+               ($if ok ($call lt (xs.head.idx, best)) true) false)
+          ($call hx_scan ($call tyents.val (xs.tail), t, true, xs.head.idx))
+          ($call hx_scan ($call tyents.val (xs.tail), t, ok, best)),
+    $case xs ($call found (ok, best))
+  )
+$decl hx_find $func ($decl tr proto_trie, $decl ts T.tys.node, $decl t T.proto_ty) {
+  $decl r   $call hx_scan ($call ix_leaf (tr, $call bucket_of ($call T.hash_of (t))), t, false, 0)
+  $decl ret $if r.hit r ($call find_ty (ts, t))
+}.ret
+
 // ------------------------------------------------------------------ printing
 //
 // Enough to diff two lowerings and to read one by eye; the backend's own output

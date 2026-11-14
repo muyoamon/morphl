@@ -4017,8 +4017,7 @@ $decl generic_names_list $func ($decl xs Pa.nodes.node, $decl acc strs.node) $ma
 
 $decl ct_id $func ($decl cx proto_ctx, $decl tag 0, $decl n Pa.proto_node) {
   $decl sp $call P.span_of (n)
-  $decl h0 $call T.hash_str ($call sval (cx.sctx), 0,
-               $call T.hash_str ($call file_name (cx), 0, tag))
+  $decl h0 $call T.hash_ctx ($call sval (cx.sctx), $call file_name (cx), tag)
   $decl ret  $call T.hmix ($call T.hmix (h0, sp.line), sp.col)
 }.ret
 

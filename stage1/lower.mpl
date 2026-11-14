@@ -307,7 +307,7 @@ $decl dx_empty $call dx_leaf (mdones.nil)
 $decl mod_ent_g $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
                        $decl en benv.node, $decl bs "", $decl pt "", $decl pe benv.node,
                        $decl fl "", $decl rc no_mrec, $decl ic "", $decl dx dxtrie,
-                       $decl bf "") {
+                       $decl bf "", $decl sh pbinds.node, $decl mp ptrie) {
   $decl id   i  $decl props $alloc ps  $decl done $alloc ds  $decl env $alloc en
   $decl base bs  $decl path pt  $decl file fl  $decl isctx ic
   // Where a spliced template's base was written (`lstate`'s `bfile`), so a prop of the
@@ -317,13 +317,18 @@ $decl mod_ent_g $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
   $decl penv $alloc pe
   $decl rec  $alloc rc
   $decl dix  $alloc dx
+  // The `$decl` members whose names the root also binds (`shadows_of`), each with its
+  // position among the members as its `slot`, which are all `later_members` has to look at
+  // (`"$all"` when the root was not known yet); and every member's position by name.
+  $decl shadow $alloc sh
+  $decl mpos   $alloc mp
 }
 
 
 $decl mod_ent_f $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
                        $decl en benv.node, $decl bs "", $decl pt "", $decl pe benv.node,
                        $decl fl "")
-  $call mod_ent_g (i, ps, ds, en, bs, pt, pe, fl, no_mrec, "", dx_empty)
+  $call mod_ent_g (i, ps, ds, en, bs, pt, pe, fl, no_mrec, "", dx_empty, "", pbinds.nil, pt_empty)
 
 $decl mod_ent $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
                      $decl en benv.node, $decl bs "", $decl pt "", $decl pe benv.node)
@@ -957,7 +962,7 @@ $decl fshort $func ($decl st proto_lst, $decl fl "")
 
 $decl ct_hash $func ($decl ic "", $decl fs "", $decl tag 0, $decl n Pa.proto_node) {
   $decl sp  $call P.span_of (n)
-  $decl h0  $call T.hash_str (ic, 0, $call T.hash_str (fs, 0, tag))
+  $decl h0  $call T.hash_ctx (ic, fs, tag)
   $decl ret $call T.hmix ($call T.hmix (h0, sp.line), sp.col)
 }.ret
 
@@ -1514,6 +1519,41 @@ $decl add_spec $func ($decl st proto_lst, $decl sp proto_spec) {
 
 $decl eval_benv $func ($decl x benv.node) x
 
+// The members of `ps` that are neither a `$prop` nor an effect and whose names the root
+// also binds — the only ones `later_members` changes anything for — found once per module,
+// each with its position among the members as its `slot`, in source order. Before the root
+// is recorded (`lower_file`), every member might be, which a lone `"$all"` says.
+$decl shadow_add $func ($decl st proto_lst, $decl m proto_mprop, $decl i 0, $decl acc pbinds.node)
+  $if ($if ($call eq_str (m.kind, "prop")) false ($call not ($call eq_str (m.kind, "effect"))))
+      ($if ($call lookup ($call benv.val (st.rootenv), m.name)).hit
+           ($call pbinds.cons ($call pbind (m.name, m.kind, i, T.t_bot, -1, -1), acc)) acc)
+      acc
+$decl shadows_go $func ($decl st proto_lst, $decl xs mprops.node, $decl i 0,
+                        $decl acc pbinds.node) $match xs (
+  $case {$prop tag "cons"}
+    $call shadows_go (st, $call mprops.val (xs.tail), $call add (i, 1),
+        $call shadow_add (st, xs.head, i, acc)),
+  $case xs ($call pbinds.reverse (acc, pbinds.nil))
+)
+$decl shadows_of $func ($decl st proto_lst, $decl ps mprops.node)
+  $if ($call benv.is_nil ($call benv.val (st.rootenv)))
+      ($call pbinds.cons ($call pbind ("$all", "", 0, T.t_bot, -1, -1), pbinds.nil))
+      ($call shadows_go (st, ps, 0, pbinds.nil))
+// Each member's position by name, for a module `later_members` has work in: the first
+// member of a name, as its walk stops at the first.
+$decl mpos_add $func ($decl tr ptrie, $decl nm "", $decl i 0)
+  $if ($call eq_str (nm, "")) tr
+      ($if ($call pt_find (tr, $call pt_key (nm), nm)).hit tr
+           ($call pt_add (tr, $call pt_key (nm), 0, $call pbind (nm, "", i, T.t_bot, -1, -1))))
+$decl mpos_go $func ($decl tr ptrie, $decl xs mprops.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $call mpos_go ($call mpos_add (tr, xs.head.name, i), $call mprops.val (xs.tail),
+        $call add (i, 1)),
+  $case xs tr
+)
+$decl mpos_of $func ($decl sh pbinds.node, $decl ps mprops.node)
+  $if ($call pbinds.is_nil (sh)) pt_empty ($call mpos_go (pt_empty, ps, 0))
+
 $decl fresh_mod_ic $func ($decl st proto_lst, $decl ps mprops.node, $decl en benv.node,
                           $decl bs "", $decl pt "", $decl fl "", $decl ic "", $decl bf "") {
   $decl i $call P.ival (st.nmods)
@@ -1521,7 +1561,9 @@ $decl fresh_mod_ic $func ($decl st proto_lst, $decl ps mprops.node, $decl en ben
   // The prop environment is a function of the module alone, so it is built
   // here and never again.
   $decl pe  $call with_index ($call with_props (en, ps, i))
-  $decl me  $call mod_ent_g (i, ps, mdones.nil, en, bs, pt, pe, fl, no_mrec, ic, dx_empty, bf)
+  $decl sh  $call shadows_of (st, ps)
+  $decl me  $call mod_ent_g (i, ps, mdones.nil, en, bs, pt, pe, fl, no_mrec, ic, dx_empty, bf,
+                sh, $call mpos_of (sh, ps))
   $decl m   $set st.mods ($call mods_list.cons (me, $call eval_mods (st.mods)))
   $decl x   $set st.modix ($call mx_put ($call mx_val (st.modix), i, 0, me))
   $decl ret i
@@ -1538,7 +1580,8 @@ $decl fresh_mod_gen $func ($decl st proto_lst, $decl ps mprops.node, $decl en be
   $decl i $call P.ival (st.nmods)
   $decl n $set st.nmods ($call add (i, 1))
   $decl me $call mod_ent_g (i, ps, mdones.nil, en, "", pt, $call with_index (en), fl, no_mrec,
-               $call P.sval (st.isctx), dx_empty, $call P.sval (st.bfile))
+               $call P.sval (st.isctx), dx_empty, $call P.sval (st.bfile),
+               $call shadows_of (st, ps), pt_empty)
   $decl m   $set st.mods ($call mods_list.cons (me, $call eval_mods (st.mods)))
   $decl x   $set st.modix ($call mx_put ($call mx_val (st.modix), i, 0, me))
   $decl ret i
@@ -4674,7 +4717,8 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
               $decl kept $if a.settled
                   ($call save_mod (st, $call mod_ent_g (m.id, ps, ds, $call benv.val (m.env),
                        m.base, m.path, $call benv.val (m.penv), m.file,
-                       $call mrec (true, t, id, fs), m.isctx, $call dx_val (m.dix), m.bfile)))
+                       $call mrec (true, t, id, fs), m.isctx, $call dx_val (m.dix), m.bfile,
+                       $call pbinds.val (m.shadow), $call pt_val (m.mpos))))
                   0
               $decl ret3  $call lres3 ($call IR.e_block (id,
                            $call IR.bslots.reverse ($call IR.bslots.val (a.slots),
@@ -6170,8 +6214,13 @@ $decl fn_ty_c $func ($decl st proto_lst, $decl f IR.proto_fn) {
 // one shadows a root name the body reads the root's — `with_props` would hand it the
 // later member. Any other later name is unknown to the checker, and a prop is visible
 // throughout its block (§4.10), so only later `$decl`s that the root also binds change.
-$decl later_members $func ($decl st proto_lst, $decl xs mprops.node, $decl nm "",
-                           $decl seen P.boolean, $decl e benv.node) $match xs (
+//
+// Only a member in `sh`, the module's `shadow`, can be one, so `later_members` reads those
+// alone, against `nm`'s position (`mp`, the module's `mpos`); one with none answers `e` at
+// once. Walking every member and looking each later one up in the root was 11% of building
+// the language server. `later_go` is that walk, for a module registered before the root was.
+$decl later_go $func ($decl st proto_lst, $decl xs mprops.node, $decl nm "",
+                      $decl seen P.boolean, $decl e benv.node) $match xs (
   $case {$prop tag "cons"} {
     $decl k    xs.head.kind
     $decl live $if seen ($if ($call eq_str (k, "prop")) false
@@ -6182,10 +6231,35 @@ $decl later_members $func ($decl st proto_lst, $decl xs mprops.node, $decl nm ""
                                 f.bnd.kind, f.bnd.slot, f.bnd.ty, f.bnd.mod, f.bnd.tmpl), e)) e
                }.ret2 e
     $decl sn   $if seen true ($call eq_str (xs.head.name, nm))
-    $decl ret  $call later_members (st, $call mprops.val (xs.tail), nm, sn, e2)
+    $decl ret  $call later_go (st, $call mprops.val (xs.tail), nm, sn, e2)
   }.ret,
   $case xs e
 )
+// The shadowing members after the one at `at.bnd.slot` (none when `nm` is no member, as the
+// walk found none), each bound as the root binds it, the latest first.
+$decl later_one $func ($decl st proto_lst, $decl nm "", $decl e benv.node) {
+  $decl f   $call lookup ($call benv.val (st.rootenv), nm)
+  $decl ret $if f.hit ($call benv.cons ($call bind_ent6 (f.bnd.name, f.bnd.kind, f.bnd.slot,
+                f.bnd.ty, f.bnd.mod, f.bnd.tmpl), e)) e
+}.ret
+$decl later_sh $func ($decl st proto_lst, $decl sh pbinds.node,
+                      $decl at $call found (false, proto_pbind), $decl e benv.node)
+  $match sh (
+    $case {$prop tag "cons"}
+      $call later_sh (st, $call pbinds.val (sh.tail), at,
+          $if ($if at.hit ($call lt (at.bnd.slot, sh.head.slot)) false)
+              ($call later_one (st, sh.head.name, e)) e),
+    $case sh e
+  )
+$decl later_members $func ($decl st proto_lst, $decl xs mprops.node, $decl nm "",
+                           $decl seen P.boolean, $decl e benv.node, $decl sh pbinds.node,
+                           $decl mp ptrie)
+  $match sh (
+    $case {$prop tag "cons"}
+      $if ($call eq_str (sh.head.name, "$all")) ($call later_go (st, xs, nm, seen, e))
+          ($call later_sh (st, sh, $call pt_find (mp, $call pt_key (nm), nm), e)),
+    $case sh e
+  )
 
 
 // A function-valued prop lifts like any other `$func` (§7.3) — except that a
@@ -6227,7 +6301,8 @@ $decl note_prop $func ($decl st proto_lst, $decl mid 0, $decl d proto_mdone) {
             $call benv.val (ms.head.env), ms.head.base, ms.head.path,
             $call benv.val (ms.head.penv), ms.head.file, $call mrec_val (ms.head.rec),
             ms.head.isctx, $call dx_add ($call dx_val (ms.head.dix), $call dx_key (d.name), 0,
-                d), ms.head.bfile))),
+                d), ms.head.bfile, $call pbinds.val (ms.head.shadow),
+            $call pt_val (ms.head.mpos)))),
       $case ms 0
     )
 }.ret
@@ -6457,7 +6532,8 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
   // §4.10: a constructor's block is its members' receiver, as inference claims it.
   $decl rse   $call recv_enter (st, nm, pn)
   $decl pe0   $call later_members (st, $call mprops.val (m.props), nm, false,
-                  $call benv.val (m.penv))
+                  $call benv.val (m.penv), $call pbinds.val (m.shadow),
+                  $call pt_val (m.mpos))
   $decl chk   $call no_caps (st, pe0, pn)
   // §4.10: a member that names its receiver captures it — capture 0, at the type the
   // module recorded — and a projection onto it is a closure over the target (`recv_wrap`).
@@ -6694,7 +6770,8 @@ $decl lower_prop_thunk $func ($decl st proto_lst, $decl m proto_mod, $decl nm ""
                               $decl pn Pa.proto_node, $decl n Pa.proto_node) {
   $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx, m.bfile)
   $decl pe   $call later_members (st, $call mprops.val (m.props), nm, false,
-                 $call benv.val (m.penv))
+                 $call benv.val (m.penv), $call pbinds.val (m.shadow),
+                  $call pt_val (m.mpos))
   $decl chk $call no_caps (st, pe, pn)
   $decl idx $call reserve_lifted (st)
   // §5.5 again, and for the same reason as a `$prop`: a module's members are

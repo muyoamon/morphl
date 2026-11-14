@@ -3139,3 +3139,44 @@ self-emit has come down by about a third.
 A joiner must not answer through `P.list`'s `nth`: its `panic` arm leaves a set-but-unused
 temporary, which the fixtures' `-Werror` without `-Wno-unused-but-set-variable` refuses, and
 every program importing the prelude pulls it in. `join_chunks` matches the head instead.
+
+## A rebuild of the language server: 16.7s → 10.7s (2026-11-13)
+
+`mplc build morphl-lsp` with every object cached still took 17s, because parse, check, verify
+and emit run before the cache is asked. Timed by phase with a driver stopping after each
+(`C.parse`, `C.infer`, `C.check`, `C.verify`, `C.emit`) on `lsp/morphl_lsp.mpl`, which imports
+the whole compiler, and profiled with `perf` on a frame-pointer build of the emitted C
+(`-fno-omit-frame-pointer -fno-optimize-sibling-calls`, run with an unlimited stack) for
+callers:
+
+| phase | before | after |
+|---|---|---|
+| inference | 5.9s | 5.2s |
+| lowering | 6.3s | 3.6s |
+| verify | 0.5s | ~0 |
+| emit | 4.7s | 1.7s |
+| `mplc lsp/morphl_lsp.mpl`, whole | 16.7s | **10.7s** |
+
+Each was a lookup scanning what an index answers, and none changed the emitted C (the
+language server's 7.4 MB of it compared byte for byte, old compiler against new on the same
+sources):
+
+- **`later_members`** walked a module's members and looked every later one up in the root,
+  per member lowered: quadratic in a module, 11%. A module records once which members shadow
+  a root name and where each member is (`mod_ent_g`'s `shadow` and `mpos`), so a call reads
+  only those.
+- **Emit's `find_ty`** scanned the type table from the head at every argument, field and C
+  type: 10%. `IR.hx_of` files the table by content as lowering's `tytrie` does.
+- **`unroll`'s memo** was a list scanned with `same`: 11%. A `rec` with a class is found by
+  `cid` (`untable`); one without still uses the list.
+- **`verify`** asked `nth` of the function list at every call and closure: 5%. `vcx.ftab` is
+  the table as an array.
+- **`ct_id`/`ct_hash`** hashed the specialisation context, a rendered memo key, byte by byte
+  at every compile-time identity: 7%. `T.hash_ctx` remembers the last one.
+
+What is left is inference, now half of it: its environment is a list (`lookup` 12%,
+`is_glob`'s `def_named` 4%), and `prop_cap_name`'s `mem_pstr` (4%) is a free-name list
+against a bound-name list. An index over the environment has to survive `solve_early`'s
+`env_take`, which rebuilds entries in place. And `check` does not use the interface cache
+(`infer_ok`'s `dir` is ""), since lowering needs what typing a module records — its
+`ualloc` keys — so every build types the whole closure again.

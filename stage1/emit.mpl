@@ -349,6 +349,11 @@ $decl ft_fill $func ($decl tr ftrie, $decl fs IR.fns.node, $decl ks strs.node,
 
 $decl em_fnix $mut $alloc ftrie
 $decl em_tyix $mut $alloc IR.proto_trie
+$decl em_tyhx $mut $alloc IR.proto_trie
+// `IR.find_ty` through `em_tyhx`, the table by content, right inside an `emit_program` call
+// as `type_at` is.
+$decl find_ty $func ($decl ts T.tys.node, $decl t T.proto_ty)
+  $call IR.hx_find ($call IR.tval_trie (em_tyhx), ts, t)
 $decl em_at   $func ($decl i 0) $call ft_find ($call ft_val (em_fnix), $call mod (i, 1021), i)
 
 $decl key_at $func ($decl st proto_est, $decl i 0) ($call em_at (i)).key
@@ -460,7 +465,7 @@ $decl c_type $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
       $case {$prop tag "trait"} "mpl_tobj",
       // §4.12: props have no layout, so a `with` is laid out as its base.
       $case {$prop tag "with"} {
-        $decl f    $call IR.find_ty (ts, t.base)
+        $decl f    $call find_ty (ts, t.base)
         $decl ret2 $if f.hit ($call c_type (st, ts, f.id)) {
           $decl e    $call eerr (st, "an $impl's base type that was never interned")
           $decl ret3 "int64_t"
@@ -469,12 +474,12 @@ $decl c_type $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
       // §8's `const [T]` is laid out as `[T]`, and named as it, so the one coerces to the
       // other as the same C type (`emit_inject`'s `same_c`); lowering interned it beside.
       $case {$prop tag "array"} $if ($call eq_str (t.qual, "")) ($call ty_name (ts, i)) {
-        $decl f    $call IR.find_ty (ts, $call T.t_array ($call T.tval (t.elem)))
+        $decl f    $call find_ty (ts, $call T.t_array ($call T.tval (t.elem)))
         $decl ret2 $if f.hit ($call ty_name (ts, f.id)) ($call ty_name (ts, i))
       }.ret2,
       // §7.4: `&T` and `&mut T` are thin pointers.
       $case {$prop tag "ref"} {
-        $decl f $call IR.find_ty (ts, t.inner)
+        $decl f $call find_ty (ts, t.inner)
         $decl ret2 $if f.hit ($call concat ($call c_type (st, ts, f.id), " *")) {
           $decl e    $call eerr (st, "a reference to a type that was never interned")
           $decl ret3 "int64_t *"
@@ -567,7 +572,7 @@ $decl prim_wrap $func ($decl n "", $decl k "") {
 $decl emit_fields $func ($decl st proto_est, $decl ts T.tys.node, $decl fs T.fields.node,
                          $decl i 0) $match fs (
   $case {$prop tag "cons"} {
-    $decl f $call IR.find_ty (ts, fs.head.ty)
+    $decl f $call find_ty (ts, fs.head.ty)
     $decl d $call say (st, $call concat (" ",
         $call concat ($if f.hit ($call c_type (st, ts, f.id)) ($call miss_ctype (st, fs.head.ty)),
         $call concat (" f", $call concat ($call int_to_str (i), ";")))))
@@ -579,7 +584,7 @@ $decl emit_fields $func ($decl st proto_est, $decl ts T.tys.node, $decl fs T.fie
 $decl emit_members $func ($decl st proto_est, $decl ts T.tys.node, $decl ms T.tys.node,
                           $decl i 0) $match ms (
   $case {$prop tag "cons"} {
-    $decl f $call IR.find_ty (ts, ms.head)
+    $decl f $call find_ty (ts, ms.head)
     $decl d $call say (st, $call concat (" ",
         $call concat ($if f.hit ($call c_type (st, ts, f.id)) ($call miss_ctype (st, ms.head)),
         $call concat (" m", $call concat ($call int_to_str (i), ";")))))
@@ -723,7 +728,7 @@ $fwd emit_struct_at
 $decl emit_dep_tys $func ($decl st proto_est, $decl all T.tys.node, $decl xs T.tys.node)
   $match xs (
     $case {$prop tag "cons"} {
-      $decl f   $call IR.find_ty (all, xs.head)
+      $decl f   $call find_ty (all, xs.head)
       $decl d   $if f.hit ($call emit_struct_at (st, all, f.id)) 0
       $decl ret $call emit_dep_tys (st, all, $call T.tys.val (xs.tail))
     }.ret,
@@ -733,7 +738,7 @@ $decl emit_dep_tys $func ($decl st proto_est, $decl all T.tys.node, $decl xs T.t
 $decl emit_dep_flds $func ($decl st proto_est, $decl all T.tys.node, $decl xs T.fields.node)
   $match xs (
     $case {$prop tag "cons"} {
-      $decl f   $call IR.find_ty (all, xs.head.ty)
+      $decl f   $call find_ty (all, xs.head.ty)
       $decl d   $if f.hit ($call emit_struct_at (st, all, f.id)) 0
       $decl ret $call emit_dep_flds (st, all, $call T.fields.val (xs.tail))
     }.ret,
@@ -743,7 +748,7 @@ $decl emit_dep_flds $func ($decl st proto_est, $decl all T.tys.node, $decl xs T.
 $decl emit_gfields $func ($decl st proto_est, $decl ts T.tys.node, $decl xs T.tys.node,
                           $decl i 0) $match xs (
   $case {$prop tag "cons"} {
-    $decl f $call IR.find_ty (ts, xs.head)
+    $decl f $call find_ty (ts, xs.head)
     $decl d $call say (st, $call concat (" ",
         $call concat ($if f.hit ($call c_type (st, ts, f.id)) ($call miss_ctype (st, xs.head)),
         $call concat (" f", $call concat ($call int_to_str (i), ";")))))
@@ -789,7 +794,7 @@ $decl emit_union_struct $func ($decl st proto_est, $decl all T.tys.node,
 // only the element's forward declaration, which `emit_fwds` has already made.
 $decl emit_array_struct $func ($decl st proto_est, $decl all T.tys.node,
                                $decl el T.proto_ty, $decl i 0) {
-  $decl f  $call IR.find_ty (all, el)
+  $decl f  $call find_ty (all, el)
   $decl et $if f.hit ($call c_type (st, all, f.id)) ($call miss_ctype (st, el))
   $decl ret  $call say (st, $call concat ("struct ", $call concat ($call ty_name (all, i),
                $call concat (" { ", $call concat (et, " *p; int64_t n; };\n")))))
@@ -1015,7 +1020,7 @@ $decl union_members $func ($decl t0 T.proto_ty) {
 $decl sig_params $func ($decl st proto_est, $decl ts T.tys.node, $decl ps T.tys.node,
                         $decl acc "") $match ps (
   $case {$prop tag "cons"} {
-    $decl f $call IR.find_ty (ts, ps.head)
+    $decl f $call find_ty (ts, ps.head)
     $decl ret $call sig_params (st, ts, $call T.tys.val (ps.tail),
                 $call concat (acc, $call concat (", ",
                     $if f.hit ($call c_type (st, ts, f.id)) ($call miss_ctype (st, ps.head)))))
@@ -1027,7 +1032,7 @@ $decl fn_sig $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
   $decl t $call type_at (ts, i)
   $decl ret $match t (
       $case {$prop tag "func"} {
-        $decl rf $call IR.find_ty (ts, t.result)
+        $decl rf $call find_ty (ts, t.result)
         $decl ret2  $call concat ("(", $call concat (
             $if rf.hit ($call c_type (st, ts, rf.id)) ($call miss_ctype (st, t.result)),
             $call concat ("(*)(void *",
@@ -1083,8 +1088,8 @@ $decl emit_retag_arms $func ($decl st proto_est, $decl ts T.tys.node, $decl dest
           // can be a §5.1 prefix of the source's — which is §7.4's copy, not
           // an assignment. Going through `emit_inject` costs nothing when
           // the two are the same type, since that is its free case.
-          $decl fi0 $call IR.find_ty (ts, fs.head)
-          $decl wi0 $call IR.find_ty (ts, $call T.tys.nth (ws, k))
+          $decl fi0 $call find_ty (ts, fs.head)
+          $decl wi0 $call find_ty (ts, $call T.tys.nth (ws, k))
           $decl b $if boolish 0
               ($if ($call and (fi0.hit, wi0.hit))
                   ($call emit_inject (st, ts, $call concat (dest,
@@ -1119,7 +1124,7 @@ $decl emit_retag $func ($decl st proto_est, $decl ts T.tys.node, $decl dest "",
 
 // A type's interned index, or -1.
 $decl ty_id $func ($decl ts T.tys.node, $decl t T.proto_ty) {
-  $decl f   $call IR.find_ty (ts, t)
+  $decl f   $call find_ty (ts, t)
   $decl ret $if f.hit f.id -1
 }.ret
 
@@ -1254,7 +1259,7 @@ $decl layout_id $func ($decl ts T.tys.node, $decl i 0) {
   $decl t   $call T.unroll ($call type_at (ts, i))
   $decl ret $match t (
       $case {$prop tag "with"} {
-        $decl f    $call IR.find_ty (ts, $call T.tval (t.base))
+        $decl f    $call find_ty (ts, $call T.tval (t.base))
         $decl ret2 $if f.hit f.id i
       }.ret2,
       $case t i
@@ -1392,8 +1397,8 @@ $decl tys_free $func ($decl st proto_est, $decl ts T.tys.node, $decl as T.tys.no
                       $decl bs T.tys.node, $decl d 0) $match as (
   $case {$prop tag "cons"} $match bs (
       $case {$prop tag "cons"} {
-        $decl fa  $call IR.find_ty (ts, as.head)
-        $decl fb  $call IR.find_ty (ts, bs.head)
+        $decl fa  $call find_ty (ts, as.head)
+        $decl fb  $call find_ty (ts, bs.head)
         $decl ret $if ($call and (fa.hit, fb.hit))
             ($if ($call comp_free (st, ts, fa.id, fb.id, d))
                  ($call tys_free (st, ts, $call T.tys.val (as.tail), $call T.tys.val (bs.tail), d))
@@ -1413,8 +1418,8 @@ $decl fn_free $func ($decl st proto_est, $decl ts T.tys.node, $decl from 0, $dec
   $decl ret $match a (
       $case {$prop tag "func"} $match b (
           $case {$prop tag "func"} {
-            $decl ra   $call IR.find_ty (ts, a.result)
-            $decl rb   $call IR.find_ty (ts, b.result)
+            $decl ra   $call find_ty (ts, a.result)
+            $decl rb   $call find_ty (ts, b.result)
             $decl ret2 $if ($call lt (16, d)) false
                 ($if ($call and (ra.hit, rb.hit))
                      ($if ($call comp_free (st, ts, ra.id, rb.id, $call add (d, 1)))
@@ -1719,7 +1724,7 @@ $decl emit_inject $func ($decl st proto_est, $decl ts T.tys.node, $decl dest "",
         // can be a §5.1 prefix of what is being injected — and §7.4 makes
         // that a copy. Guarded on the two being different types, which is
         // also what stops this recurring on itself.
-        $decl wk $call IR.find_ty (ts, $call T.tys.nth (ws, k))
+        $decl wk $call find_ty (ts, $call T.tys.nth (ws, k))
         $decl ret2  $if ($call and (wk.hit, $call not ($call eq_int (wk.id, from))))
             ($call emit_inject (st, ts, $call concat (dest,
                  $call concat (".u.m", $call int_to_str (k))), src, from, wk.id))
@@ -1766,7 +1771,7 @@ $decl pointee_of $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
   $decl t $call T.unroll ($call type_at (ts, i))
   $decl ret $match t (
       $case {$prop tag "ref"} {
-        $decl f    $call IR.find_ty (ts, t.inner)
+        $decl f    $call find_ty (ts, t.inner)
         $decl ret2 $if f.hit f.id -1
       }.ret2,
       $case t -1
@@ -1804,7 +1809,7 @@ $decl emit_args $func ($decl st proto_est, $decl fi 0, $decl xs IR.exprs.node,
   $case {$prop tag "cons"} {
     $decl want $match ps (
         $case {$prop tag "cons"} {
-          $decl f    $call IR.find_ty (ts, ps.head)
+          $decl f    $call find_ty (ts, ps.head)
           $decl ret2 $if f.hit f.id xs.head.ty
         }.ret2,
         $case ps xs.head.ty
@@ -2104,7 +2109,7 @@ $decl c_type_ffi $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
 $decl ffi_params $func ($decl st proto_est, $decl ts T.tys.node, $decl ps T.tys.node,
                         $decl acc "", $decl first P.boolean) $match ps (
   $case {$prop tag "cons"} {
-    $decl f $call IR.find_ty (ts, ps.head)
+    $decl f $call find_ty (ts, ps.head)
     $decl ret $call ffi_params (st, ts, ps.tail,
                 $call concat (acc, $call concat ($if first "" ", ",
                     $if f.hit ($call c_type_ffi (st, ts, f.id)) "int64_t")), false)
@@ -2116,7 +2121,7 @@ $decl ffi_params $func ($decl st proto_est, $decl ts T.tys.node, $decl ps T.tys.
 // that has run out — §3.4 fixes a parameter's type, not its presence.
 $decl ps_id $func ($decl ts T.tys.node, $decl ps T.tys.node) $match ps (
   $case {$prop tag "cons"} {
-    $decl f   $call IR.find_ty (ts, ps.head)
+    $decl f   $call find_ty (ts, ps.head)
     $decl ret $if f.hit f.id -1
   }.ret,
   $case ps -1
@@ -2414,7 +2419,7 @@ $decl xt_sym $func ($decl st proto_est, $decl y "")
 $decl xt_params $func ($decl st proto_est, $decl ts T.tys.node, $decl xs T.tys.node,
                        $decl acc "", $decl first P.boolean) $match xs (
   $case {$prop tag "cons"} {
-    $decl f $call IR.find_ty (ts, xs.head)
+    $decl f $call find_ty (ts, xs.head)
     $decl ret $call xt_params (st, ts, xs.tail,
                 $call concat (acc, $call concat ($if first "" ", ",
                     $if f.hit ($call c_type_ffi (st, ts, f.id)) "int64_t")), false)
@@ -2426,7 +2431,7 @@ $decl xt_params $func ($decl st proto_est, $decl ts T.tys.node, $decl xs T.tys.n
 $decl xt_wparams $func ($decl st proto_est, $decl ts T.tys.node, $decl xs T.tys.node,
                         $decl k 0, $decl acc "") $match xs (
   $case {$prop tag "cons"} {
-    $decl f $call IR.find_ty (ts, xs.head)
+    $decl f $call find_ty (ts, xs.head)
     $decl ret $call xt_wparams (st, ts, xs.tail, $call add (k, 1),
                 $call concat (acc, $call concat (", ",
                     $call concat ($if f.hit ($call c_type (st, ts, f.id)) "int64_t",
@@ -2530,7 +2535,7 @@ $fwd emit_fp
 $decl emit_fp_ps $func ($decl st proto_est, $decl ts T.tys.node, $decl ps T.tys.node)
   $match ps (
     $case {$prop tag "cons"} {
-      $decl f   $call IR.find_ty (ts, ps.head)
+      $decl f   $call find_ty (ts, ps.head)
       $decl d   $if f.hit ($call emit_fp (st, ts, f.id)) ()
       $decl ret $call emit_fp_ps (st, ts, $call T.tys.val (ps.tail))
     }.ret,
@@ -2545,7 +2550,7 @@ $decl emit_fp $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0)
           $decl m  $set st.fps ($call IR.ints.cons (i, st.fps))
           $decl ps $call T.tys.val (t.params)
           $decl np $call T.tys.length (ps, 0)
-          $decl rf $call IR.find_ty (ts, t.result)
+          $decl rf $call find_ty (ts, t.result)
           $decl d0 $if rf.hit ($call emit_fp (st, ts, rf.id)) ()
           $decl d1 $call emit_fp_ps (st, ts, ps)
           $decl d2 $call say (st, $call concat ("typedef ",
@@ -2579,7 +2584,7 @@ $decl emit_xt $func ($decl st proto_est, $decl ts T.tys.node, $decl x proto_xt) 
         // The prototype verbatim, then the wrapper a value of the symbol points at.
         $decl ps   $call T.tys.val (t.params)
         $decl np   $call T.tys.length (ps, 0)
-        $decl rf   $call IR.find_ty (ts, t.result)
+        $decl rf   $call find_ty (ts, t.result)
         $decl ri   $if rf.hit rf.id -1
         $decl c0   $call xt_chk (st, x.sym, np)
         $decl d0   $call say (st, $call xt_decl (x.sym))
@@ -2596,7 +2601,7 @@ $decl emit_xt $func ($decl st proto_est, $decl ts T.tys.node, $decl x proto_xt) 
       }.ret3 {
         $decl ps $call T.tys.val (t.params)
         $decl np $call T.tys.length (ps, 0)
-        $decl rf $call IR.find_ty (ts, t.result)
+        $decl rf $call find_ty (ts, t.result)
         // The typedefs first: they are what `c_type_ffi` names below, and a
         // typedef name has no forward declaration in C.
         $decl c0 $call chk_ffi_ps (st, ts, ps, x.sym, 0)
@@ -2861,7 +2866,7 @@ $decl closure_fn $func ($decl c IR.proto_expr) $match c ($case {$prop tag "closu
 $decl tcargs_fields $func ($decl st proto_est, $decl ts T.tys.node, $decl xs T.tys.node,
                            $decl k 0, $decl acc "") $match xs (
   $case {$prop tag "cons"} {
-    $decl f $call IR.find_ty (ts, xs.head)
+    $decl f $call find_ty (ts, xs.head)
     $decl ret $call tcargs_fields (st, ts, xs.tail, $call add (k, 1),
                 $call concat (acc, $call concat (" ",
                 $call concat ($if f.hit ($call c_type (st, ts, f.id)) "int64_t",
@@ -2904,7 +2909,7 @@ $decl tcdrive_case $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
   $decl t $call type_at (ts, i)
   $decl ret $match t (
       $case {$prop tag "func"} {
-        $decl rf $call IR.find_ty (ts, t.result)
+        $decl rf $call find_ty (ts, t.result)
         $decl rc $if rf.hit ($call c_type (st, ts, rf.id)) "int64_t"
         $decl np $call T.tys.length ($call T.tys.val (t.params), 0)
         $decl m  $call concat ("a.s", $call int_to_str (i))
@@ -2979,7 +2984,7 @@ $decl opt_payload_c $func ($decl st proto_est, $decl ts T.tys.node, $decl m T.pr
   $decl fs $call block_fields (m)
   $decl ret  $match fs (
       $case {$prop tag "cons"} {
-        $decl f    $call IR.find_ty (ts, fs.head.ty)
+        $decl f    $call find_ty (ts, fs.head.ty)
         $decl ret2 $if f.hit ($call c_type (st, ts, f.id)) "int64_t"
       }.ret2,
       $case fs "int64_t"
@@ -3125,7 +3130,7 @@ $decl emit_arr_prim $func ($decl st proto_est, $decl ts T.tys.node, $decl nm "",
   ($if ($call eq_str (nm, "array_view")) {
     $decl at0 $call type_at (ts, ty)
     $decl el  $match at0 ($case {$prop tag "array"} ($call T.tval (at0.elem)), $case at0 T.t_bot)
-    $decl f   $call IR.find_ty (ts, el)
+    $decl f   $call find_ty (ts, el)
     $decl et  $if f.hit ($call c_type (st, ts, f.id)) "int64_t"
     $decl n   $call strs.nth (as, 1)
     $decl v   $call say (st, $call concat ("  (void)", $call concat ($call strs.nth (as, 2), ";\n")))
@@ -3149,7 +3154,7 @@ $decl emit_arr_prim $func ($decl st proto_est, $decl ts T.tys.node, $decl nm "",
     // panics — again matching stage 0.
     $decl at0 $call type_at (ts, ty)
     $decl el  $match at0 ($case {$prop tag "array"} ($call T.tval (at0.elem)), $case at0 T.t_bot)
-    $decl f   $call IR.find_ty (ts, el)
+    $decl f   $call find_ty (ts, el)
     $decl et  $if f.hit ($call c_type (st, ts, f.id)) "int64_t"
     $decl n   $call strs.nth (as, 0)
     $decl v   $call strs.nth (as, 1)
@@ -4270,8 +4275,8 @@ $decl emit_expr $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
     $decl ms $match ($call T.with_base (vt)) (
         $case {$prop tag "union"} ($call T.match_members (vt)),
         $case vt T.tys.nil)
-    $decl mf $call IR.find_ty (ts, $call T.tys.nth (ms, e.disc))
-    $decl rf $call IR.find_ty (ts, $call type_at (ts, e.ty))
+    $decl mf $call find_ty (ts, $call T.tys.nth (ms, e.disc))
+    $decl rf $call find_ty (ts, $call type_at (ts, e.ty))
     $decl d0 $call say (st, $call concat ("  if ((int)", $call concat (tv,
                  $call concat (".tag == ", $call concat ($call int_to_str (e.disc), ") {\n")))))
     $decl dp $call emit_pre (st, fi, $call IR.exprs.val (e.pre), ts)
@@ -4868,7 +4873,7 @@ $decl emit_mod_init_decls $func ($decl st proto_est, $decl ms strs.node) $match 
 $decl ad_params $func ($decl st proto_est, $decl ts T.tys.node, $decl ps T.tys.node,
                          $decl i 0, $decl acc "") $match ps (
   $case {$prop tag "cons"} {
-    $decl f   $call IR.find_ty (ts, ps.head)
+    $decl f   $call find_ty (ts, ps.head)
     $decl ret $call ad_params (st, ts, $call T.tys.val (ps.tail), $call add (i, 1),
                 $call concat (acc, $call concat (", ", $call concat (
                     $if f.hit ($call c_type (st, ts, f.id)) "int64_t",
@@ -5647,6 +5652,7 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl fx $set em_fnix ($call ft_fill ($call ft_leaf (fents.nil), fs, $call strs.val (st.fnames),
       0))
   $decl tx $set em_tyix ($call IR.ix_of (ts))
+  $decl hx $set em_tyhx ($call IR.hx_of (ts))
   $decl ex $do ($set em_envin IR.ints.nil) ($set em_envout IR.ints.nil)
   $decl tk $set st.thunks ($call thunk_ids (fs, 0, IR.ints.nil))
   // Before anything is emitted: `res_fn` is asked at every global callee.
