@@ -31,6 +31,7 @@ $decl Y  $import "tyio"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
 $decl read_file  $primitives.read_file
+$decl array      $primitives.array
 
 $decl not P.not
 $decl and P.and
@@ -101,8 +102,7 @@ $decl pt_kid $func ($decl tr ptrie, $decl hi P.boolean) $match tr (
   $case tr pt_empty
 )
 $decl pt_depth 10
-$decl pt_key   $func ($decl nm "") $call mod ($call add ($call mod ($call T.hash_str (nm, 0, 0),
-    1021), 1021), 1021)
+$decl pt_key   $func ($decl nm "") $call mod ($call T.key_hash (nm), 1021)
 $decl pt_add $func ($decl tr ptrie, $decl k 0, $decl d 0, $decl b proto_pbind)
   $if ($call not ($call lt (d, pt_depth))) ($call pt_leaf ($call pbinds.cons (b,
       $call pt_items (tr)))) {
@@ -214,6 +214,65 @@ $decl mprop $func ($decl nm "", $decl n Pa.proto_node, $decl k "")
 $decl proto_mprop $call mprop ("", Pa.proto_node, "")
 $decl mprops      $specialize P.list proto_mprop
 
+// A module's members by name (`mod_ent_g`'s `mix`): the first member of each name, its
+// position among them, and the member list from it on — what `find_mprop` and `prop_rank`
+// scanned the list for at every member lowered.
+$decl mpent  $func ($decl n "", $decl p 0, $decl r mprops.node)
+  { $decl name n  $decl pos p  $decl rest $alloc r }
+$decl proto_mpent $call mpent ("", -1, mprops.nil)
+$decl mpents $specialize P.list proto_mpent
+$decl mptrie $union (
+  { $prop tag "leaf"   $decl items $alloc mpents.node },
+  { $prop tag "branch" $decl lo $alloc mptrie  $decl hi $alloc mptrie }
+)
+$decl mp_leaf   $func ($decl xs mpents.node) { $prop tag "leaf" $decl items $alloc xs }
+$decl mp_branch $func ($decl l mptrie, $decl h mptrie) {
+  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+}
+$decl mp_val   $func ($decl x mptrie) x
+$decl mp_items $func ($decl tr mptrie)
+    $match tr ($case {$prop tag "leaf"} ($call mpents.val (tr.items)), $case tr mpents.nil)
+$decl mp_nil $call mp_leaf (mpents.nil)
+$decl mp_kid $func ($decl tr mptrie, $decl hi P.boolean) $match tr (
+  $case {$prop tag "branch"} ($call mp_val ($if hi tr.hi tr.lo)),
+  $case tr mp_nil
+)
+$decl mp_add $func ($decl tr mptrie, $decl k 0, $decl d 0, $decl e proto_mpent)
+  $if ($call not ($call lt (d, pt_depth))) ($call mp_leaf ($call mpents.cons (e,
+      $call mp_items (tr)))) {
+    $decl lo  $call mp_kid (tr, false)
+    $decl hi  $call mp_kid (tr, true)
+    $decl ret $if ($call eq_int ($call mod (k, 2), 0))
+        ($call mp_branch ($call mp_add (lo, $call div (k, 2), $call add (d, 1), e), hi))
+        ($call mp_branch (lo, $call mp_add (hi, $call div (k, 2), $call add (d, 1), e)))
+  }.ret
+$decl mp_scan $func ($decl xs mpents.node, $decl n "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (xs.head.name, n)) xs.head ($call mp_scan ($call mpents.val (xs.tail), n)),
+  $case xs proto_mpent
+)
+$decl mp_go $func ($decl tr mptrie, $decl k 0, $decl n "") $match tr (
+  $case {$prop tag "branch"}
+    $if ($call eq_int ($call mod (k, 2), 0))
+        ($call mp_go ($call mp_val (tr.lo), $call div (k, 2), n))
+        ($call mp_go ($call mp_val (tr.hi), $call div (k, 2), n)),
+  $case tr ($call mp_scan ($call mp_items (tr), n))
+)
+$decl mp_find $func ($decl tr mptrie, $decl n "") $call mp_go (tr, $call pt_key (n), n)
+$decl mix_add $func ($decl tr mptrie, $decl xs mprops.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($if ($call eq_str (xs.head.name, "")) true
+             ($call lt (-1, ($call mp_find (tr, xs.head.name)).pos)))
+        tr ($call mp_add (tr, $call pt_key (xs.head.name), 0, $call mpent (xs.head.name, i, xs))),
+  $case xs tr
+)
+$decl mix_go $func ($decl tr mptrie, $decl xs mprops.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $call mix_go ($call mix_add (tr, xs, i), $call mprops.val (xs.tail), $call add (i, 1)),
+  $case xs tr
+)
+$decl mix_of $func ($decl ps mprops.node) $call mix_go (mp_nil, ps, 0)
+
 // A prop already lowered. `kind` is "global" for a function — lifted once, and
 // every projection onto it is a fresh reference to the same index — or "pend"
 // while its body is being lowered, which is what makes a prop that calls
@@ -277,8 +336,7 @@ $decl dx_kid $func ($decl tr dxtrie, $decl hi P.boolean) $match tr (
   $case tr dx_nil
 )
 $decl dx_depth 10
-$decl dx_key   $func ($decl nm "") $call mod ($call add ($call mod ($call T.hash_str (nm, 0, 0),
-    1021), 1021), 1021)
+$decl dx_key   $func ($decl nm "") $call mod ($call T.key_hash (nm), 1021)
 $decl dx_scan $func ($decl xs mdones.node, $decl nm "") $match xs (
   $case {$prop tag "cons"}
     $if ($call eq_str (xs.head.name, nm)) xs
@@ -307,7 +365,7 @@ $decl dx_empty $call dx_leaf (mdones.nil)
 $decl mod_ent_g $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
                        $decl en benv.node, $decl bs "", $decl pt "", $decl pe benv.node,
                        $decl fl "", $decl rc no_mrec, $decl ic "", $decl dx dxtrie,
-                       $decl bf "", $decl sh pbinds.node, $decl mp ptrie) {
+                       $decl bf "", $decl sh pbinds.node, $decl mp mptrie) {
   $decl id   i  $decl props $alloc ps  $decl done $alloc ds  $decl env $alloc en
   $decl base bs  $decl path pt  $decl file fl  $decl isctx ic
   // Where a spliced template's base was written (`lstate`'s `bfile`), so a prop of the
@@ -319,16 +377,17 @@ $decl mod_ent_g $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
   $decl dix  $alloc dx
   // The `$decl` members whose names the root also binds (`shadows_of`), each with its
   // position among the members as its `slot`, which are all `later_members` has to look at
-  // (`"$all"` when the root was not known yet); and every member's position by name.
+  // (`"$all"` when the root was not known yet); and its members by name (`mptrie`).
   $decl shadow $alloc sh
-  $decl mpos   $alloc mp
+  $decl mix    $alloc mp
 }
 
 
 $decl mod_ent_f $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
                        $decl en benv.node, $decl bs "", $decl pt "", $decl pe benv.node,
                        $decl fl "")
-  $call mod_ent_g (i, ps, ds, en, bs, pt, pe, fl, no_mrec, "", dx_empty, "", pbinds.nil, pt_empty)
+  $call mod_ent_g (i, ps, ds, en, bs, pt, pe, fl, no_mrec, "", dx_empty, "", pbinds.nil,
+      $call mix_of (ps))
 
 $decl mod_ent $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
                      $decl en benv.node, $decl bs "", $decl pt "", $decl pe benv.node)
@@ -1539,21 +1598,6 @@ $decl shadows_of $func ($decl st proto_lst, $decl ps mprops.node)
   $if ($call benv.is_nil ($call benv.val (st.rootenv)))
       ($call pbinds.cons ($call pbind ("$all", "", 0, T.t_bot, -1, -1), pbinds.nil))
       ($call shadows_go (st, ps, 0, pbinds.nil))
-// Each member's position by name, for a module `later_members` has work in: the first
-// member of a name, as its walk stops at the first.
-$decl mpos_add $func ($decl tr ptrie, $decl nm "", $decl i 0)
-  $if ($call eq_str (nm, "")) tr
-      ($if ($call pt_find (tr, $call pt_key (nm), nm)).hit tr
-           ($call pt_add (tr, $call pt_key (nm), 0, $call pbind (nm, "", i, T.t_bot, -1, -1))))
-$decl mpos_go $func ($decl tr ptrie, $decl xs mprops.node, $decl i 0) $match xs (
-  $case {$prop tag "cons"}
-    $call mpos_go ($call mpos_add (tr, xs.head.name, i), $call mprops.val (xs.tail),
-        $call add (i, 1)),
-  $case xs tr
-)
-$decl mpos_of $func ($decl sh pbinds.node, $decl ps mprops.node)
-  $if ($call pbinds.is_nil (sh)) pt_empty ($call mpos_go (pt_empty, ps, 0))
-
 $decl fresh_mod_ic $func ($decl st proto_lst, $decl ps mprops.node, $decl en benv.node,
                           $decl bs "", $decl pt "", $decl fl "", $decl ic "", $decl bf "") {
   $decl i $call P.ival (st.nmods)
@@ -1563,7 +1607,7 @@ $decl fresh_mod_ic $func ($decl st proto_lst, $decl ps mprops.node, $decl en ben
   $decl pe  $call with_index ($call with_props (en, ps, i))
   $decl sh  $call shadows_of (st, ps)
   $decl me  $call mod_ent_g (i, ps, mdones.nil, en, bs, pt, pe, fl, no_mrec, ic, dx_empty, bf,
-                sh, $call mpos_of (sh, ps))
+                sh, $call mix_of (ps))
   $decl m   $set st.mods ($call mods_list.cons (me, $call eval_mods (st.mods)))
   $decl x   $set st.modix ($call mx_put ($call mx_val (st.modix), i, 0, me))
   $decl ret i
@@ -1581,7 +1625,7 @@ $decl fresh_mod_gen $func ($decl st proto_lst, $decl ps mprops.node, $decl en be
   $decl n $set st.nmods ($call add (i, 1))
   $decl me $call mod_ent_g (i, ps, mdones.nil, en, "", pt, $call with_index (en), fl, no_mrec,
                $call P.sval (st.isctx), dx_empty, $call P.sval (st.bfile),
-               $call shadows_of (st, ps), pt_empty)
+               $call shadows_of (st, ps), $call mix_of (ps))
   $decl m   $set st.mods ($call mods_list.cons (me, $call eval_mods (st.mods)))
   $decl x   $set st.modix ($call mx_put ($call mx_val (st.modix), i, 0, me))
   $decl ret i
@@ -3024,7 +3068,7 @@ $decl mod_has $func ($decl st proto_lst, $decl mid 0, $decl nm "") {
   $decl ms $call find_mod_st (st, mid)
   $decl ret $match ms (
       $case {$prop tag "cons"}
-        ($if ($call mprops.is_nil ($call find_mprop (ms.head.props, nm)))
+        ($if ($call mprops.is_nil ($call mprops.val (($call mp_find (ms.head.mix, nm)).rest)))
              ($call not ($call mdones.is_nil ($call find_mdone_m (ms.head, nm))))
              true),
       $case ms false
@@ -4718,7 +4762,7 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
                   ($call save_mod (st, $call mod_ent_g (m.id, ps, ds, $call benv.val (m.env),
                        m.base, m.path, $call benv.val (m.penv), m.file,
                        $call mrec (true, t, id, fs), m.isctx, $call dx_val (m.dix), m.bfile,
-                       $call pbinds.val (m.shadow), $call pt_val (m.mpos))))
+                       $call pbinds.val (m.shadow), $call mp_val (m.mix))))
                   0
               $decl ret3  $call lres3 ($call IR.e_block (id,
                            $call IR.bslots.reverse ($call IR.bslots.val (a.slots),
@@ -6216,7 +6260,7 @@ $decl fn_ty_c $func ($decl st proto_lst, $decl f IR.proto_fn) {
 // throughout its block (§4.10), so only later `$decl`s that the root also binds change.
 //
 // Only a member in `sh`, the module's `shadow`, can be one, so `later_members` reads those
-// alone, against `nm`'s position (`mp`, the module's `mpos`); one with none answers `e` at
+// alone, against `nm`'s position (`mp`, the module's `mix`); one with none answers `e` at
 // once. Walking every member and looking each later one up in the root was 11% of building
 // the language server. `later_go` is that walk, for a module registered before the root was.
 $decl later_go $func ($decl st proto_lst, $decl xs mprops.node, $decl nm "",
@@ -6235,29 +6279,28 @@ $decl later_go $func ($decl st proto_lst, $decl xs mprops.node, $decl nm "",
   }.ret,
   $case xs e
 )
-// The shadowing members after the one at `at.bnd.slot` (none when `nm` is no member, as the
+// The shadowing members after the one at position `at` (none when `nm` is no member, as the
 // walk found none), each bound as the root binds it, the latest first.
 $decl later_one $func ($decl st proto_lst, $decl nm "", $decl e benv.node) {
   $decl f   $call lookup ($call benv.val (st.rootenv), nm)
   $decl ret $if f.hit ($call benv.cons ($call bind_ent6 (f.bnd.name, f.bnd.kind, f.bnd.slot,
                 f.bnd.ty, f.bnd.mod, f.bnd.tmpl), e)) e
 }.ret
-$decl later_sh $func ($decl st proto_lst, $decl sh pbinds.node,
-                      $decl at $call found (false, proto_pbind), $decl e benv.node)
+$decl later_sh $func ($decl st proto_lst, $decl sh pbinds.node, $decl at 0, $decl e benv.node)
   $match sh (
     $case {$prop tag "cons"}
       $call later_sh (st, $call pbinds.val (sh.tail), at,
-          $if ($if at.hit ($call lt (at.bnd.slot, sh.head.slot)) false)
+          $if ($if ($call lt (-1, at)) ($call lt (at, sh.head.slot)) false)
               ($call later_one (st, sh.head.name, e)) e),
     $case sh e
   )
 $decl later_members $func ($decl st proto_lst, $decl xs mprops.node, $decl nm "",
                            $decl seen P.boolean, $decl e benv.node, $decl sh pbinds.node,
-                           $decl mp ptrie)
+                           $decl mp mptrie)
   $match sh (
     $case {$prop tag "cons"}
       $if ($call eq_str (sh.head.name, "$all")) ($call later_go (st, xs, nm, seen, e))
-          ($call later_sh (st, sh, $call pt_find (mp, $call pt_key (nm), nm), e)),
+          ($call later_sh (st, sh, ($call mp_find (mp, nm)).pos, e)),
     $case sh e
   )
 
@@ -6302,7 +6345,7 @@ $decl note_prop $func ($decl st proto_lst, $decl mid 0, $decl d proto_mdone) {
             $call benv.val (ms.head.penv), ms.head.file, $call mrec_val (ms.head.rec),
             ms.head.isctx, $call dx_add ($call dx_val (ms.head.dix), $call dx_key (d.name), 0,
                 d), ms.head.bfile, $call pbinds.val (ms.head.shadow),
-            $call pt_val (ms.head.mpos)))),
+            $call mp_val (ms.head.mix)))),
       $case ms 0
     )
 }.ret
@@ -6364,12 +6407,8 @@ $fwd lower_prop_new
 //
 // A member not found takes -1, which cannot collide with an index and shows up in the
 // C as a name rather than passing silently.
-$decl prop_rank $func ($decl ps mprops.node, $decl nm "", $decl i 0) $match ps (
-  $case {$prop tag "cons"}
-    $if ($call eq_str (ps.head.name, nm)) i
-        ($call prop_rank ($call mprops.val (ps.tail), nm, $call add (i, 1))),
-  $case ps -1
-)
+// Read off the module's `mix`, as `find_mprop`'s answers are.
+$decl prop_rank $func ($decl m proto_mod, $decl nm "") ($call mp_find (m.mix, nm)).pos
 
 // §4.10: the receiver a `$decl`'s initializer gives the block it is, recorded around the
 // lowering of that initializer — exactly as inference does — so `lower_block` can claim it.
@@ -6507,7 +6546,7 @@ $decl knot_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "", $decl
     $decl ph   $call T.t_func_x ($call T.tys.val (fty.params), $call T.t_var (pv), fty.frame,
                    fty.rmut, $call T.cints.val (fty.esc), $call T.cints.val (fty.marks))
     $decl p0   $call note_prop (st, m.id, $call mdone (nm, "global", idx, ph, -1, -1))
-    $decl lk   $call lower_prop_body (st, pe, nm, pn, T.t_bot, $call prop_rank (m.props, nm, 0),
+    $decl lk   $call lower_prop_body (st, pe, nm, pn, T.t_bot, $call prop_rank (m, nm),
                    ets, dpe)
     // Read before the rollback, which `fn_ty`'s interned indices do not survive.
     $decl fk   $call with_facts (st, $call fn_ty_c (st, lk), mkey)
@@ -6533,7 +6572,7 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
   $decl rse   $call recv_enter (st, nm, pn)
   $decl pe0   $call later_members (st, $call mprops.val (m.props), nm, false,
                   $call benv.val (m.penv), $call pbinds.val (m.shadow),
-                  $call pt_val (m.mpos))
+                  $call mp_val (m.mix))
   $decl chk   $call no_caps (st, pe0, pn)
   // §4.10: a member that names its receiver captures it — capture 0, at the type the
   // module recorded — and a projection onto it is a closure over the target (`recv_wrap`).
@@ -6589,7 +6628,7 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
   $decl om    $call P.ival (st.minread)
   $decl mr0   $set st.minread 1000000000
   $decl u0    $call P.ival (st.nunk)
-  $decl lf0   $call lower_prop_body (st, pe, nm, pn, T.t_bot, $call prop_rank (m.props, nm, 0), ets,
+  $decl lf0   $call lower_prop_body (st, pe, nm, pn, T.t_bot, $call prop_rank (m, nm), ets,
                   dpe)
   $decl mr1   $call P.ival (st.minread)
   // Lowered again when this member itself was read unsettled — a descendant read has been
@@ -6630,7 +6669,7 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                 ($call note_prop (st, m.id, $call mdone (nm, "global", idx, fty1, -1, -1)))
   $decl mf1 $set st.mfree mfr
   $decl lf  $if again
-      ($call lower_prop_body (st, pe, nm, pn, fty1, $call prop_rank (m.props, nm, 0), ets, dpe))
+      ($call lower_prop_body (st, pe, nm, pn, fty1, $call prop_rank (m, nm), ets, dpe))
       lf0
   $decl cg  $call ctor_reg (st, idx)
   $decl mf2 $set st.mfree strs.nil
@@ -6771,7 +6810,7 @@ $decl lower_prop_thunk $func ($decl st proto_lst, $decl m proto_mod, $decl nm ""
   $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx, m.bfile)
   $decl pe   $call later_members (st, $call mprops.val (m.props), nm, false,
                  $call benv.val (m.penv), $call pbinds.val (m.shadow),
-                  $call pt_val (m.mpos))
+                  $call mp_val (m.mix))
   $decl chk $call no_caps (st, pe, pn)
   $decl idx $call reserve_lifted (st)
   // §5.5 again, and for the same reason as a `$prop`: a module's members are
@@ -6808,7 +6847,7 @@ $decl lower_prop_thunk $func ($decl st proto_lst, $decl m proto_mod, $decl nm ""
   // A member, so exported (§4.14): an importer projects it and reads its static.
   $decl f    $call IR.fn_p (nm, IR.ints.nil, vty, $call IR.ints.val (bd.slots), bd.val.ir,
                   false, true, IR.ints.nil, $call P.sval (st.curfile),
-                  $call prop_rank (m.props, nm, 0), true, $call P.sval (st.curmod))
+                  $call prop_rank (m, nm), true, $call P.sval (st.curmod))
   $decl put   $call put_lifted (st, idx, f)
   $decl cg    $call ctor_alias (st, idx, bd.val.ir, t)
   $decl ret   $call lres4 ($call IR.e_global (vty, idx), t, bd.val.mod, bd.val.tmpl)
@@ -6824,7 +6863,7 @@ $decl lower_prop_ast $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
 
 $decl lower_prop_new $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                             $decl n Pa.proto_node) {
-  $decl f $call find_mprop (m.props, nm)
+  $decl f $call mprops.val (($call mp_find (m.mix, nm)).rest)
   $decl ret $match f (
       $case {$prop tag "cons"} ($call lower_prop_ast (st, m, nm, f.head.node, n, f.head.kind)),
       $case f ($call lres ($call IR.e_unit ($call err (st, $call concat ("no field '",
@@ -6869,7 +6908,7 @@ $decl replay_union $func ($decl st proto_lst, $decl m proto_mod,
 // `$decl`s take slots in *this* frame and so cannot be copied from another.
 $decl lower_prop_replay $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                                $decl n Pa.proto_node, $decl d proto_mdone) {
-  $decl f $call find_mprop (m.props, nm)
+  $decl f $call mprops.val (($call mp_find (m.mix, nm)).rest)
   $decl ret $match f (
       $case {$prop tag "cons"}
         ($if ($call is_form (f.head.node, "union"))
@@ -9220,72 +9259,100 @@ $decl collect_edges $func ($decl fs IR.fns.node, $decl i 0, $decl acc edges.node
   $case fs acc
 )
 
-// The tail-call graph with every edge turned around. Mutual reachability is an
-// *intersection* — `j` is in `i`'s component exactly when `i` reaches `j` and `j`
-// reaches `i` — and reaching `i` backwards is reaching it forwards along these.
-// One list, built once, and the backward search is then the same code as the
-// forward one.
-$decl rev_edges $func ($decl es edges.node, $decl acc edges.node) $match es (
+// The tail-call graph as arrays: entry `i` of `out` is the targets of `i`'s tail calls, and
+// of `inn` the functions tail-calling `i`. Mutual reachability is an *intersection* — `j` is
+// in `i`'s component exactly when `i` reaches `j` and `j` reaches `i` — and reaching `i`
+// backwards is reaching it forwards along `inn`.
+$decl adj_fill $func ($decl a $call array (0, IR.ints.node), $decl es edges.node,
+                      $decl back P.boolean)
+  $match es (
+    $case {$prop tag "cons"}
+      ($do {
+         $decl k   $if back es.head.to es.head.from
+         $decl c   $call at (a, k)
+         $decl w   $set c ($call IR.ints.cons ($if back es.head.from es.head.to,
+                       $call IR.ints.val (c)))
+         $decl ret ()
+       }.ret ($call adj_fill (a, es.tail, back))),
+    $case es a
+  )
+$decl adj_of $func ($decl es edges.node, $decl n 0, $decl back P.boolean)
+  $call adj_fill ($call array (n, IR.ints.node), es, back)
+$decl adj_at $func ($decl a $call array (0, IR.ints.node), $decl i 0)
+  $call IR.ints.val ($call at (a, i))
+
+$decl ints_cat $func ($decl xs IR.ints.node, $decl ys IR.ints.node) $match xs (
   $case {$prop tag "cons"}
-    $call rev_edges (es.tail, $call edges.cons ($call edge (es.head.to, es.head.from), acc)),
-  $case es acc
+    $call ints_cat ($call IR.ints.val (xs.tail), $call IR.ints.cons (xs.head, ys)),
+  $case xs ys
 )
 
-$fwd reach_add
-
-// Depth first, accumulating the visited set rather than answering one question
-// about it. `acc` is the termination argument: the graph is finite and it only
-// grows. A node lands in its own set exactly when a cycle returns to it, which is
-// what makes the intersection below mean what it should.
-$decl reach_edges $func ($decl es edges.node, $decl all edges.node, $decl a 0,
-                         $decl acc IR.ints.node) $match es (
+// Depth first from `stack`, marking each node reached with `k` in `seen` and collecting it.
+// A node lands in its own set exactly when a cycle returns to it, which is what makes the
+// intersection mean what it should. `seen` is marked with the search's own `k`, so one
+// array serves every search without being cleared.
+$decl dfs $func ($decl adj $call array (0, IR.ints.node), $decl seen $call array (0, 0),
+                 $decl k 0, $decl stack IR.ints.node, $decl acc IR.ints.node) $match stack (
   $case {$prop tag "cons"}
-    $if ($call eq_int (es.head.from, a))
-        ($call reach_edges (es.tail, all, a, $call reach_add (all, es.head.to, acc)))
-        ($call reach_edges (es.tail, all, a, acc)),
-  $case es acc
+    $if ($call eq_int ($call P.ival ($call at (seen, stack.head)), k))
+        ($call dfs (adj, seen, k, $call IR.ints.val (stack.tail), acc))
+        ($do {
+           $decl c   $call at (seen, stack.head)
+           $decl w   $set c k
+           $decl ret ()
+         }.ret ($call dfs (adj, seen, k, $call ints_cat ($call adj_at (adj, stack.head),
+                    $call IR.ints.val (stack.tail)), $call IR.ints.cons (stack.head, acc)))),
+  $case stack acc
 )
 
-$decl reach_add $func ($decl all edges.node, $decl b 0, $decl acc IR.ints.node)
-  $if ($call mem_int (acc, b)) acc
-      ($call reach_edges (all, all, b, $call IR.ints.cons (b, acc)))
+// `x` into the ascending `xs`.
+$decl ins_int $func ($decl xs IR.ints.node, $decl x 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lt (x, xs.head)) ($call IR.ints.cons (x, xs))
+        ($if ($call eq_int (x, xs.head)) xs
+             ($call IR.ints.cons (xs.head, $call ins_int ($call IR.ints.val (xs.tail), x)))),
+  $case xs ($call IR.ints.cons (x, IR.ints.nil))
+)
 
-$decl reach_from $func ($decl es edges.node, $decl a 0)
-  $call reach_edges (es, es, a, IR.ints.nil)
+// The members of `fw` that the backward search from `i` also marked, `i` itself apart, in
+// ascending order — and whether any is below `i`, whose component was recorded already.
+$decl scc_r $func ($decl ms IR.ints.node, $decl low P.boolean) { $decl mem ms  $decl below low }
+$decl scc_of $func ($decl fw IR.ints.node, $decl bseen $call array (0, 0), $decl i 0,
+                    $decl acc IR.ints.node, $decl low P.boolean) $match fw (
+  $case {$prop tag "cons"}
+    $if ($if ($call eq_int (fw.head, i)) false
+             ($call eq_int ($call P.ival ($call at (bseen, fw.head)), i)))
+        ($call scc_of ($call IR.ints.val (fw.tail), bseen, i, $call ins_int (acc, fw.head),
+             $if low true ($call lt (fw.head, i))))
+        ($call scc_of ($call IR.ints.val (fw.tail), bseen, i, acc, low)),
+  $case fw ($call scc_r (acc, low))
+)
 
-// Everything mutually reachable with `i`, itself included, in ascending order —
-// `find_groups` needs the order, because it keeps a component only at its lowest
-// member. `fw` and `bw` are computed once per `i` by the caller; this used to run
-// two whole depth-first searches *per pair*, which is 2n² of them over the table
-// against 2n now, each one scanning the entire edge list.
-$decl scc_of $func ($decl fw IR.ints.node, $decl bw IR.ints.node, $decl i 0, $decl j 0,
-                    $decl n 0, $decl acc IR.ints.node)
-  $if ($call not ($call lt (j, n))) ($call IR.ints.reverse (acc, IR.ints.nil))
-      ($call scc_of (fw, bw, i, $call add (j, 1), n,
-          $if ($call eq_int (i, j)) ($call IR.ints.cons (j, acc))
-              ($if ($call and ($call mem_int (fw, j), $call mem_int (bw, j)))
-                   ($call IR.ints.cons (j, acc)) acc)))
-
-// One entry per component, recorded against its lowest member so a component
-// is not emitted once per member.
-$decl find_groups $func ($decl es edges.node, $decl rev edges.node, $decl i 0, $decl n 0,
-                         $decl acc IR.groups.node)
-  $if ($call not ($call lt (i, n))) ($call IR.groups.reverse (acc, IR.groups.nil)) {
-    $decl g $call scc_of ($call reach_from (es, i), $call reach_from (rev, i),
-                i, 0, n, IR.ints.nil)
-    $decl keep $match g (
-        $case {$prop tag "cons"}
-          // More than one member, and this is the lowest of them.
-          $if ($call eq_int (g.head, i)) {
-            $decl rest $call IR.ints.val (g.tail)
-            $decl ret2 $match rest ($case {$prop tag "cons"} true, $case rest false)
-          }.ret2
-              false,
-        $case g false
-      )
-    $decl ret $call find_groups (es, rev, $call add (i, 1), n,
-                $if keep ($call IR.groups.cons ($call IR.group_of (g), acc)) acc)
-  }.ret
+// `i`'s component, from its two searches, when `i` is its lowest member.
+$decl group_at $func ($decl out $call array (0, IR.ints.node),
+                      $decl inn $call array (0, IR.ints.node),
+                      $decl fseen $call array (0, 0), $decl bseen $call array (0, 0), $decl i 0,
+                      $decl acc IR.groups.node) {
+  $decl fw  $call dfs (out, fseen, i, $call adj_at (out, i), IR.ints.nil)
+  $decl bw  $call dfs (inn, bseen, i, $call adj_at (inn, i), IR.ints.nil)
+  $decl r   $call scc_of (fw, bseen, i, IR.ints.nil, false)
+  $decl ret $if ($if r.below true ($call IR.ints.is_nil ($call IR.ints.val (r.mem)))) acc
+                ($call IR.groups.cons ($call IR.group_of ($call IR.ints.cons (i,
+                    $call IR.ints.val (r.mem))), acc))
+}.ret
+// One entry per component, recorded against its lowest member so a component is not
+// emitted once per member. A function with no tail call out, or none in, is in none, and
+// is not searched from. This used to run, per function, two searches each rescanning the
+// whole edge list at every node and testing membership in a list: 12% of lowering.
+$decl find_groups $func ($decl out $call array (0, IR.ints.node),
+                         $decl inn $call array (0, IR.ints.node),
+                         $decl fseen $call array (0, 0), $decl bseen $call array (0, 0),
+                         $decl i 0, $decl n 0, $decl acc IR.groups.node)
+  $if ($call not ($call lt (i, n))) ($call IR.groups.reverse (acc, IR.groups.nil))
+      ($call find_groups (out, inn, fseen, bseen, $call add (i, 1), n,
+          $if ($if ($call IR.ints.is_nil ($call adj_at (out, i))) true
+                   ($call IR.ints.is_nil ($call adj_at (inn, i))))
+              acc ($call group_at (out, inn, fseen, bseen, i, acc))))
 
 $decl append_fns $func ($decl xs IR.fns.node, $decl ys IR.fns.node) $match xs (
   $case {$prop tag "cons"}
@@ -9796,8 +9863,9 @@ $decl lower_file $func ($decl st proto_lst, $decl items Pa.nodes.node, $decl fty
                  $call IR.fns.reverse ($call IR.fns.val (st.lifted), IR.fns.nil))
   $decl all $call mark_self ($call drop_records (st, all0), 0, IR.fns.nil)
   $decl es  $call collect_edges (all, 0, edges.nil)
-  $decl gs   $call find_groups (es, $call rev_edges (es, edges.nil), 0,
-                  $call IR.fns.length (all, 0), IR.groups.nil)
+  $decl nfn  $call IR.fns.length (all, 0)
+  $decl gs   $call find_groups ($call adj_of (es, nfn, false), $call adj_of (es, nfn, true),
+                 $call array (nfn, -1), $call array (nfn, -1), 0, nfn, IR.groups.nil)
   // Newest first while they are collected, since a file and the modules it
   // imports both append here.
   // `st.fnbase` is the boundary §4.10 needs in the backend, not just here.

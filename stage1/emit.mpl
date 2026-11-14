@@ -5128,10 +5128,7 @@ $decl by_idx $func ($decl xs dents.node, $decl k 0) $match xs (
     $if ($call eq_int (xs.head.idx, k)) xs.head ($call by_idx ($call dents.val (xs.tail), k)),
   $case xs proto_dent
 )
-$decl name_b $func ($decl n "") {
-  $decl h   $call mod ($call T.hash_str (n, 0, 0), 1021)
-  $decl ret $if ($call lt (h, 0)) ($call add (h, 1021)) h
-}.ret
+$decl name_b $func ($decl n "") $call mod ($call T.key_hash (n), 1021)
 // A name's entry, or `proto_dent` (`idx` -1).
 $decl nm_get $func ($decl tr dtrie, $decl n "")
   $call by_name ($call dt_items (tr, $call name_b (n), 0), n)

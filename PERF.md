@@ -3193,3 +3193,32 @@ off, cold and warm, for `lsp/morphl_lsp.mpl` and `stage1/mplc.mpl` — the secon
 interfaces the first stored, in a different load order.
 
 What is left of a rebuild: lowering (3.6s, whole-program, super-additive) and emit (1.7s).
+
+## Lowering on a rebuild: 14.8G → 10.7G instructions (2026-11-14)
+
+What a rebuild of the language server still spends after the interface cache is lowering and
+emit. Timings on this machine drift ±0.4s between runs, so these are `perf stat -e
+instructions:u`, of a driver stopping after inference and one stopping after `check`, built
+once from the committed sources and once from the changed ones, on `lsp/morphl_lsp.mpl`:
+
+| | inference | inference + lowering | lowering |
+|---|---|---|---|
+| before | 17.80G | 32.60G | 14.80G |
+| after | 17.80G | 28.53G | **10.73G (−27%)** |
+
+The whole `mplc lsp/morphl_lsp.mpl` went 39.40G → 35.11G. Lowering's self time was found by
+subtracting the inference-only profile from the `check` one, since its recursion is deeper
+than `perf`'s 127-frame stacks. Emitted C byte-identical throughout:
+
+- **`find_groups`** (§6a's components, 12%): per function, two depth-first searches that
+  rescanned the whole edge list at every node, with list membership on top. Now adjacency
+  arrays and visit stamps (`adj_of`, `dfs`), and a function with no tail call out or none in
+  is not searched from.
+- **`bot_in`** (9%): asked of every retried member's whole type. Memoised by class
+  (`bttable`, the `cntrie` `unroll` and `canon` use).
+- **`find_mprop`/`prop_rank`** (5%): scans of a module's members per member lowered. A
+  module carries `mix`, its members by name with their position and the list from them, which
+  `later_members` uses too, in place of the position trie.
+- **Bucket keys** (8% of lowering in `hscramble`/`hmix`): lowering's environment and member
+  tries and emit's name set hashed names with `hash_str`, whose scrambling exists for struct
+  names. `T.key_hash` is FNV-1a with §8's bitwise operators; nothing is named from it.

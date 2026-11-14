@@ -228,6 +228,16 @@ $decl hash_str $func ($decl s "", $decl i 0, $decl acc 0)
       ($call hash_str (s, $call add (i, 1), $call hmix (acc, $call byte (s, i))))
       acc
 
+// A name's bucket in a lookup table (lowering's environment and member indexes, emit's name
+// set): FNV-1a over the bytes, non-negative. Nothing is named from it, so it need only be
+// cheap and spread — `hash_str`'s scrambling, there for struct names, was 8% of lowering.
+$decl key_go $func ($decl s "", $decl i 0, $decl h 0)
+  $if ($call lt (i, $call len (s)))
+      ($call key_go (s, $call add (i, 1), $call mul_wrap ($call bxor (h, $call byte (s, i)),
+          1099511628211)))
+      ($call band (h, 4611686018427387903))
+$decl key_hash $func ($decl s "") $call key_go (s, 0, -3750763034362895579)
+
 // `hash_str (a, 0, hash_str (b, 0, tag))`, remembering the last answer: a compile-time
 // identity (`infer.mpl`'s `ct_id`, lowering's `ct_hash`) hashes the specialisation context
 // and the file's short name at every one, and the context — a rendered memo key — is long
@@ -1870,8 +1880,52 @@ $decl occurs $func ($decl t proto_ty, $decl i 0)
   $case t false
 ))
 
+// A class-keyed table of types (`cid` to type): `bot_in`, `unroll` and `canon` below.
+$decl cnent       $func ($decl c 0, $decl t proto_ty) { $decl cid c  $decl ty t }
+$decl proto_cnent $call cnent (0, t_bot)
+$decl cnents      $specialize P.list proto_cnent
+$decl cntrie $union (
+  { $prop tag "leaf"   $decl items $alloc cnents.node },
+  { $prop tag "branch" $decl lo $alloc cntrie  $decl hi $alloc cntrie }
+)
+$decl cn_leaf   $func ($decl xs cnents.node) { $prop tag "leaf" $decl items $alloc xs }
+$decl cn_branch $func ($decl l cntrie, $decl h cntrie) {
+  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+}
+$decl cn_val   $func ($decl x cntrie) x
+$decl cn_items $func ($decl tr cntrie)
+    $match tr ($case {$prop tag "leaf"} ($call cnents.val (tr.items)), $case tr cnents.nil)
+$decl cn_scan $func ($decl xs cnents.node, $decl c 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_int (xs.head.cid, c)) xs ($call cn_scan ($call cnents.val (xs.tail), c)),
+  $case xs xs
+)
+$decl cn_find $func ($decl tr cntrie, $decl b 0, $decl c 0) $match tr (
+  $case {$prop tag "branch"}
+    $if ($call eq_int ($call mod (b, 2), 0))
+        ($call cn_find ($call cn_val (tr.lo), $call div (b, 2), c))
+        ($call cn_find ($call cn_val (tr.hi), $call div (b, 2), c)),
+  $case tr ($call cn_scan ($call cn_items (tr), c))
+)
+$decl cn_nil $call cn_leaf (cnents.nil)
+$decl cn_kid $func ($decl tr cntrie, $decl hi P.boolean) $match tr (
+  $case {$prop tag "branch"} ($call cn_val ($if hi tr.hi tr.lo)),
+  $case tr cn_nil
+)
+$decl cn_add $func ($decl tr cntrie, $decl b 0, $decl d 0, $decl e proto_cnent)
+  $if ($call not ($call lt (d, 14))) ($call cn_leaf ($call cnents.cons (e, $call cn_items (tr)))) {
+    $decl lo  $call cn_kid (tr, false)
+    $decl hi  $call cn_kid (tr, true)
+    $decl ret $if ($call eq_int ($call mod (b, 2), 0))
+        ($call cn_branch ($call cn_add (lo, $call div (b, 2), $call add (d, 1), e), hi))
+        ($call cn_branch (lo, $call cn_add (hi, $call div (b, 2), $call add (d, 1), e)))
+  }.ret
+
 // Whether ⊥ stands anywhere in `t`. Lowering's first pass over a module member leaves it
-// where a sibling still in progress was read (`lower_prop_func`).
+// where a sibling still in progress was read (`lower_prop_func`). A function of the class
+// (`same` compares every node it walks), so a compound with one is answered once and kept in
+// `bttable`, ⊥ for yes and unit for no: lowering asks it of every retried member's type,
+// which hold the same large records over and over, and walking them was 9% of lowering.
 $fwd bot_in
 $decl bot_in_tys $func ($decl xs tys.node) $match xs (
   $case {$prop tag "cons"} $if ($call bot_in (xs.head)) true ($call bot_in_tys (xs.tail)),
@@ -1881,7 +1935,7 @@ $decl bot_in_fields $func ($decl xs fields.node) $match xs (
   $case {$prop tag "cons"} $if ($call bot_in (xs.head.ty)) true ($call bot_in_fields (xs.tail)),
   $case xs false
 )
-$decl bot_in $func ($decl t proto_ty) $match t (
+$decl bot_go $func ($decl t proto_ty) $match t (
   $case {$prop tag "bottom"} true,
   $case {$prop tag "block"} $call bot_in_fields (t.fields),
   $case {$prop tag "group"} $call bot_in_tys (t.items),
@@ -1896,6 +1950,22 @@ $decl bot_in $func ($decl t proto_ty) $match t (
   $case {$prop tag "with"}  $call bot_in (t.base),
   $case t false
 )
+$decl bttable $mut $alloc cntrie
+$decl bot_in $func ($decl t proto_ty) {
+  $decl c   $call cid_of (t)
+  $decl ret $if ($call lt (c, 0)) ($call bot_go (t)) {
+    $decl b    $call mod ($call div (c, 4), 16381)
+    $decl f    $call cn_find ($call cn_val (bttable), b, c)
+    $decl ret2 $match f (
+        $case {$prop tag "cons"} ($call same (f.head.ty, t_bot)),
+        $case f {
+          $decl r    $call bot_go (t)
+          $decl put  $set bttable ($call cn_add ($call cn_val (bttable), b, 0,
+                         $call cnent (c, $if r t_bot t_unit)))
+          $decl ret3 r
+        }.ret3)
+  }.ret2
+}.ret
 
 // Whether a `μ` stands anywhere in `t`, a prop's type aside: what `canon` has to look at.
 $fwd rec_in
@@ -2380,47 +2450,6 @@ $decl close_var $func ($decl t proto_ty, $decl i 0)
 // answered the constructor's placeholder until it closed (STDLIB.md, D9). Only a miss
 // pays for the walk, and a miss already rebuilds the whole body.
 $fwd occurs_all
-
-// A class-keyed table of types (`cid` to type), shared by `unroll` here and `canon` below.
-$decl cnent       $func ($decl c 0, $decl t proto_ty) { $decl cid c  $decl ty t }
-$decl proto_cnent $call cnent (0, t_bot)
-$decl cnents      $specialize P.list proto_cnent
-$decl cntrie $union (
-  { $prop tag "leaf"   $decl items $alloc cnents.node },
-  { $prop tag "branch" $decl lo $alloc cntrie  $decl hi $alloc cntrie }
-)
-$decl cn_leaf   $func ($decl xs cnents.node) { $prop tag "leaf" $decl items $alloc xs }
-$decl cn_branch $func ($decl l cntrie, $decl h cntrie) {
-  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
-}
-$decl cn_val   $func ($decl x cntrie) x
-$decl cn_items $func ($decl tr cntrie)
-    $match tr ($case {$prop tag "leaf"} ($call cnents.val (tr.items)), $case tr cnents.nil)
-$decl cn_scan $func ($decl xs cnents.node, $decl c 0) $match xs (
-  $case {$prop tag "cons"}
-    $if ($call eq_int (xs.head.cid, c)) xs ($call cn_scan ($call cnents.val (xs.tail), c)),
-  $case xs xs
-)
-$decl cn_find $func ($decl tr cntrie, $decl b 0, $decl c 0) $match tr (
-  $case {$prop tag "branch"}
-    $if ($call eq_int ($call mod (b, 2), 0))
-        ($call cn_find ($call cn_val (tr.lo), $call div (b, 2), c))
-        ($call cn_find ($call cn_val (tr.hi), $call div (b, 2), c)),
-  $case tr ($call cn_scan ($call cn_items (tr), c))
-)
-$decl cn_nil $call cn_leaf (cnents.nil)
-$decl cn_kid $func ($decl tr cntrie, $decl hi P.boolean) $match tr (
-  $case {$prop tag "branch"} ($call cn_val ($if hi tr.hi tr.lo)),
-  $case tr cn_nil
-)
-$decl cn_add $func ($decl tr cntrie, $decl b 0, $decl d 0, $decl e proto_cnent)
-  $if ($call not ($call lt (d, 14))) ($call cn_leaf ($call cnents.cons (e, $call cn_items (tr)))) {
-    $decl lo  $call cn_kid (tr, false)
-    $decl hi  $call cn_kid (tr, true)
-    $decl ret $if ($call eq_int ($call mod (b, 2), 0))
-        ($call cn_branch ($call cn_add (lo, $call div (b, 2), $call add (d, 1), e), hi))
-        ($call cn_branch (lo, $call cn_add (hi, $call div (b, 2), $call add (d, 1), e)))
-  }.ret
 
 $decl unroll_ent   $func ($decl k proto_ty, $decl v proto_ty) { $decl key k  $decl val v }
 $decl proto_unroll_ent $call unroll_ent (t_bot, t_bot)
