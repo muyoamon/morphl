@@ -18,7 +18,9 @@
 // the path the toolchain passed as `--out`, and with none answers the text, which `main`
 // then prints. A target is a plain record — `{kind, name, entry, argv, roots, map, cc}` — in
 // the project's list; `exe`, `test` and `command` add one and answer a handle whose members
-// amend it: `roots`, `import (name, path)` for an entry of §4.14's map, `cc`. The project's
+// amend it: `roots`, `import (name, path)` for an entry of §4.14's map, `cc`, and `passes`
+// and `verify (b)` for §9.2's passes (BUILD.md's B8), which a target's JSON lists only when
+// it has some, as `"passes":[…],"verify":b` after its `cc`. The project's
 // own `roots`, `import`, `cc` and `warning`s are every target's, before its own.
 //
 // `-Dname=value` among the arguments is an option, `option (name, default)`, and `-Dname`
@@ -107,6 +109,9 @@ $decl record $func ($decl k "", $decl n "", $decl e "", $decl av strs.node) {
   $decl names $mut $alloc strs.node
   $decl paths $mut $alloc strs.node
   $decl cc    $mut $alloc strs.node
+  // §9.2's passes (B8), module names, and whether `verify` runs after each one.
+  $decl passes $mut $alloc strs.node
+  $decl verify $mut $alloc C.bool
 }
 $decl proto_record $call record ("", "", "", strs.nil)
 $decl records      $specialize L.list proto_record
@@ -120,6 +125,9 @@ $decl handle $func ($decl r proto_record) {
     $prop import $func ($decl nm "", $decl path "")
       $do ($call push (h.rec.names, nm)) ($call push (h.rec.paths, path))
     $prop cc     $func ($decl xs $const ($call array (0, ""))) $call push_all (h.rec.cc, xs)
+    // Each a module exporting `run`, from program to program, applied in the order given.
+    $prop passes $func ($decl xs $const ($call array (0, ""))) $call push_all (h.rec.passes, xs)
+    $prop verify $func ($decl b C.bool) $do ($set h.rec.verify b) ()
   }
   $decl ret h
 }.ret
@@ -188,6 +196,11 @@ $decl jrecord $func ($decl r proto_record) {
   $decl e   $call o.put ("roots", $call jstrs ($call cl.val (r.roots)))
   $decl f   $call o.put ("map", $call jpairs ($call cl.val (r.names), $call cl.val (r.paths)))
   $decl g   $call o.put ("cc", $call jstrs ($call cl.val (r.cc)))
+  // Only for a target with passes, so every other target's text is as it was.
+  $decl ps  $call cl.val (r.passes)
+  $decl h   $if ($call cl.is_nil (ps)) ()
+                ($do ($call o.put ("passes", $call jstrs (ps)))
+                     ($call o.put ("verify", $call J.boolean ($call C.bval (r.verify)))))
   $decl ret $call o.build ()
 }.ret
 // The records, kept newest first, in the order added.

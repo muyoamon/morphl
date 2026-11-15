@@ -57,6 +57,24 @@ $decl whole $func () {
       "{'kind':'command','name':'fmt','entry':'','argv':['zig','fmt','.'],'roots':[],'map':{},'cc':[]}]}")))))
 }.ret
 
+// A target's passes (BUILD.md's B8), only on a target that has some.
+$decl passes $func () {
+  $decl p   $call B.project_of ($array "-Dx")
+  $decl e   $call p.exe ("a", "a.mpl")
+  $decl e1  $call e.passes ($array ("fold", "passes/inline"))
+  $decl e2  $call e.verify (true)
+  $decl f   $call p.exe ("b", "b.mpl")
+  $decl f1  $call f.passes ($array "fold")
+  $decl g   $call p.exe ("c", "c.mpl")
+  $decl ret $call eq_str ($call p.done (), $call q ($call concat (
+      "{'roots':[],'map':{},'warnings':{},'cc':[],'targets':[",
+      $call concat ("{'kind':'exe','name':'a','entry':'a.mpl','argv':[],'roots':[],'map':{},",
+      $call concat ("'cc':[],'passes':['fold','passes/inline'],'verify':true},",
+      $call concat ("{'kind':'exe','name':'b','entry':'b.mpl','argv':[],'roots':[],'map':{},",
+      $call concat ("'cc':[],'passes':['fold'],'verify':false},",
+      "{'kind':'exe','name':'c','entry':'c.mpl','argv':[],'roots':[],'map':{},'cc':[]}]}")))))))
+}.ret
+
 // A tree under /tmp: the test binary's working directory is not the project's.
 $decl dir "/tmp/mpl_build_test"
 $decl made $func () {
@@ -113,5 +131,7 @@ $decl main $func () {
   $decl c4  $call T.expect (r, "a directory's entries and its files by suffix", $call listed ())
   $decl c5  $call T.expect (r, "a test per file", $call tests ())
   $decl c6  $call T.expect (r, "--out", $call written ())
+  $decl c7  $call T.expect (r, "a target's passes, and whether verify runs after each",
+                $call passes ())
   $decl ret $call T.finish (r)
 }.ret

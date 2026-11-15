@@ -12,6 +12,7 @@
 // the project's warning levels (B6) and the target's `cc` flags, into `.morphl/bin/`, its
 // objects cached in `.morphl/obj/` (B7, "objects" below). A
 // `command` target runs its argv, from the working directory, only when it is named.
+// A target naming passes (B8) is compiled by a driver generated for them ("passes" below).
 //
 // `mplc test [target…]` builds every `test` target, or those named, and runs each; exit
 // status 0 is a pass, as `std/test` arranges. A failure is reported and the rest still run;
@@ -22,6 +23,7 @@
 // into every build of it.
 
 $decl C  $import "compiler"
+$decl I  $import "infer"
 $decl IR $import "ir"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
@@ -75,8 +77,30 @@ $decl warn_all $func ($decl ds Pa.diags.node, $decl path "") $match ds (
 // What emitting a file came to: the outputs, or the first error as `first_msg` puts it.
 $decl emitted_r $func ($decl m "", $decl o C.proto_emitted) { $decl msg m  $decl out o }
 
-$decl emit_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels strs.node) {
-  $decl out $call C.emit (ckd.program)
+// §9.2's passes (BUILD.md's B8): the program as the passes so far left it, or what stopped
+// them; whether `verify` runs after each, and whether it has run on the program as it is.
+$decl staged $func ($decl p IR.proto_program, $decl m "", $decl v P.boolean, $decl c P.boolean,
+                    $decl f "")
+  { $decl program p  $decl msg m  $decl verify v  $decl checked c  $decl path f }
+$decl proto_staged $call staged (IR.proto_program, "", false, true, "")
+// A pipeline of passes, from what `check` gave to what `emit` takes; none at all.
+$decl no_passes  $func ($decl s proto_staged) s
+// A pass: a module's `run`, from program to program.
+$decl proto_pass $func ($decl p IR.proto_program) p
+// Pass `f`, named `name`, applied to `s` — unless something before it failed — and verified
+// after when the target asks.
+$decl step $func ($decl s proto_staged, $decl name "", $decl f proto_pass)
+  $if ($call P.not ($call eq_str (s.msg, ""))) s {
+    $decl q   $call f (s.program)
+    $decl bad $if s.verify ($call C.verify (q)) Pa.diags.nil
+    $decl nv  $call Pa.diags.length (bad, 0)
+    $decl ret $call staged (q, $if ($call lt (0, nv))
+                  ($call first_msg (bad, $call concat ("verify after ", name), nv, s.path)) "",
+                  s.verify, s.verify, s.path)
+  }.ret
+
+$decl emit_go $func ($decl path "", $decl pr IR.proto_program, $decl levels strs.node) {
+  $decl out $call C.emit (pr)
   $decl lv  $call C.levelled ($call Pa.diags.val (out.notes), levels)
   $decl w   $call warn_all (lv.warnings, path)
   $decl ed  $call Pa.diags.reverse ($call Pa.diags.val (out.diagnostics), lv.errors)
@@ -84,32 +108,46 @@ $decl emit_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels strs
   $decl ret $call emitted_r ($if ($call lt (0, ne)) ($call first_msg (ed, "emit", ne, path)) "",
                              out)
 }.ret
-$decl verify_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels strs.node) {
+// What the passes left, emitted: `verify` runs once more unless it already has on this tree,
+// since emit must not be handed one a pass broke.
+$decl passed_go $func ($decl path "", $decl s proto_staged, $decl levels strs.node) {
+  $decl bad $if ($if s.checked true ($call P.not ($call eq_str (s.msg, "")))) Pa.diags.nil
+                ($call C.verify (s.program))
+  $decl nv  $call Pa.diags.length (bad, 0)
+  $decl ret $if ($call P.not ($call eq_str (s.msg, ""))) ($call emitted_r (s.msg, C.proto_emitted))
+      ($if ($call lt (0, nv))
+           ($call emitted_r ($call first_msg (bad, "verify after the passes", nv, path),
+                             C.proto_emitted))
+           ($call emit_go (path, s.program, levels)))
+}.ret
+$decl verify_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels strs.node,
+                       $decl pipe no_passes, $decl v P.boolean) {
   $decl bad $call C.verify (ckd.program)
   $decl nv  $call Pa.diags.length (bad, 0)
   $decl ret $if ($call lt (0, nv))
                 ($call emitted_r ($call first_msg (bad, "verify", nv, path), C.proto_emitted))
-                ($call emit_go (path, ckd, levels))
+                ($call passed_go (path, $call pipe ($call staged (ckd.program, "", v, true, path)),
+                                  levels))
 }.ret
-// `src`, the text of `path`, checked, verified and emitted, its `-L`/`-I` resolver `roots` and
-// its warning levels `levels` (`code=level`, B6); `cache` is §9's interface cache, a directory
-// or "" for none (`C.cached`).
+// `src`, the text of `path`, checked, verified, put through the passes `pipe` (`v`: verified
+// after each) and emitted, its `-L`/`-I` resolver `roots` and its warning levels `levels`
+// (`code=level`, B6); `cache` is §9's interface cache, a directory or "" for none (`C.cached`).
 $decl emit_src $func ($decl src "", $decl path "", $decl roots strs.node, $decl levels strs.node,
-                      $decl cache "") {
+                      $decl cache "", $decl pipe no_passes, $decl v P.boolean) {
   $decl ckd $call C.check ($call C.cached ($call C.parse (src, path, roots), cache))
   $decl cd  $call Pa.diags.val (ckd.diagnostics)
   $decl nc  $call Pa.diags.length (cd, 0)
   $decl ret $if ($call lt (0, nc))
                 ($call emitted_r ($call first_msg (cd, "check", nc, path), C.proto_emitted))
-                ($call verify_go (path, ckd, levels))
+                ($call verify_go (path, ckd, levels, pipe, v))
 }.ret
 $decl emit_file $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
-                       $decl cache "") {
+                       $decl cache "", $decl pipe no_passes, $decl v P.boolean) {
   $decl lb  $call C.bad_levels (levels)
   $decl rf  $call read_file (path)
   $decl ret $if ($call P.not ($call eq_str (lb, ""))) ($call emitted_r (lb, C.proto_emitted))
       ($match rf (
-         $case {$prop tag "some"} $call emit_src (rf.v, path, roots, levels, cache),
+         $case {$prop tag "some"} $call emit_src (rf.v, path, roots, levels, cache, pipe, v),
          $case rf ($call emitted_r ($call concat ("cannot read ", path), C.proto_emitted))))
 }.ret
 
@@ -123,11 +161,12 @@ $decl link_to $func ($decl out C.proto_emitted, $decl exe "", $decl cc $call arr
 }.ret
 // ------------------------------------------------------------- the project's JSON
 
-// What `std/build` writes: objects, arrays and strings. Any other value is `other`.
+// What `std/build` writes: objects, arrays, strings and `true`. Any other value is `other`.
 $decl jv $union (
   { $prop tag "str"  $decl v "" },
   { $prop tag "arr"  $decl items $alloc ($specialize P.list jv).node },
   { $prop tag "obj"  $decl keys $alloc strs.node  $decl vals $alloc ($specialize P.list jv).node },
+  { $prop tag "true" },
   { $prop tag "other" }
 )
 $decl jvs   $specialize P.list jv
@@ -239,13 +278,15 @@ $decl jmembers $func ($decl s "", $decl i 0, $decl ks strs.node, $decl vs jvs.no
                 $decl vals $alloc ($call jvs.reverse (vs2, jvs.nil)) }), $call add (n, 1)))
            ($call bad_json (n)))
 }.ret
-// Anything else runs to the next `,`, `]`, `}` or space, and is `other`.
+// Anything else runs to the next `,`, `]`, `}` or space, and is `other` unless it is `true`.
 $decl is_end $func ($decl c 0)
   $if ($call lt (c, 0)) true ($if ($call eq (c, 44)) true ($if ($call eq (c, 93)) true
       ($if ($call eq (c, 125)) true ($call lt (c, 33)))))
-$decl jscalar $func ($decl s "", $decl i 0)
-  $if ($call is_end ($call at_b (s, i))) ($call jres (other, i))
-      ($call jscalar (s, $call add (i, 1)))
+$decl jscalar $func ($decl s "", $decl i 0, $decl from 0)
+  $if ($call is_end ($call at_b (s, i)))
+      ($call jres ($if ($call eq_str ($call slice (s, from, i), "true"))
+                       ($call jv_of ({ $prop tag "true" })) other, i))
+      ($call jscalar (s, $call add (i, 1), from))
 $decl jvalue $func ($decl s "", $decl i0 0) {
   $decl i   $call skip_ws (s, i0)
   $decl c   $call at_b (s, i)
@@ -267,7 +308,7 @@ $decl jvalue $func ($decl s "", $decl i0 0) {
                 $decl vals $alloc jvs.node }), $call add (j, 1)))
            ($call jmembers (s, j, strs.nil, jvs.nil))
      }.ret2
-    ($if ($call lt (c, 0)) ($call bad_json (i)) ($call jscalar (s, i)))))
+    ($if ($call lt (c, 0)) ($call bad_json (i)) ($call jscalar (s, i, i)))))
 }.ret
 
 $decl get_in $func ($decl ks strs.node, $decl vs jvs.node, $decl k "") $match ks (
@@ -284,6 +325,7 @@ $decl get $func ($decl v jv, $decl k "") $match v (
   $case v other
 )
 $decl str_of $func ($decl v jv) $match v ($case {$prop tag "str"} v.v, $case v "")
+$decl is_true $func ($decl v jv) $match v ($case {$prop tag "true"} true, $case v false)
 $decl strs_go $func ($decl xs jvs.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"}
     $call strs_go ($call jvs.val (xs.tail), $call strs.cons ($call str_of (xs.head), acc)),
@@ -425,7 +467,8 @@ $decl mem $func ($decl xs strs.node, $decl x "") $match xs (
 // type or record a module differently — never reads what another stored. Linux's `/proc`
 // names the binary (the language server's children find themselves the same way); where
 // that fails the cache is off, "".
-$decl iface_dir $func ($decl r "") {
+// The checksum's hash, or -1 when there is none.
+$decl self_sum $func ($decl r "") {
   $decl top $call rooted (r, ".morphl/iface")
   $decl md  $call make_dir (top)
   $decl ck  $call concat (top, "/self")
@@ -433,14 +476,15 @@ $decl iface_dir $func ($decl r "") {
                 $call strs.cons ($call concat ("cksum < /proc/$PPID/exe > '",
                     $call concat (ck, "'")), strs.nil))))
   $decl rf  $if ($call eq (st, 0)) ($call read_file (ck)) ($call read_file (""))
-  $decl ret $match rf (
-      $case {$prop tag "some"} {
-        $decl d    $call concat (top, $call concat ("/",
-                       $call int_to_str ($call T.hash_str (rf.v, 0, 0))))
-        $decl m2   $call make_dir (d)
-        $decl ret2 d
-      }.ret2,
-      $case rf "")
+  $decl ret $match rf ($case {$prop tag "some"} $call T.hash_str (rf.v, 0, 0), $case rf -1)
+}.ret
+$decl iface_dir $func ($decl r "") {
+  $decl n   $call self_sum (r)
+  $decl ret $if ($call lt (n, 0)) "" {
+      $decl d    $call rooted (r, $call concat (".morphl/iface/", $call int_to_str (n)))
+      $decl m2   $call make_dir (d)
+      $decl ret2 d
+    }.ret2
 }.ret
 
 // The build program compiled, unless its C is what made the binary already, and run.
@@ -449,7 +493,7 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
   $decl dot  $call rooted (r, ".morphl")
   $decl md   $call make_dir (dot)
   $decl e    $call emit_file (path, $call strs.cons ($if ($call eq_str (r, "")) "." r, c.libs),
-                 strs.nil, $call iface_dir (r))
+                 strs.nil, $call iface_dir (r), no_passes, false)
   $decl g1   $if ($call eq_str (e.msg, "")) () ($call panic ($call concat ("mplc build: ", e.msg)))
   $decl h    $call T.hash_str ($call C.sole_text (e.out), 0, 0)
   $decl nm   $call concat ("build-", $call int_to_str (h))
@@ -597,12 +641,184 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
     }.ret2 k
 }.ret
 
-// `path` compiled to `exe` through objects in `dir`.
+// `path` compiled to `exe` through objects in `dir`, put through the passes `pipe`.
 $decl compile_objs $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
-                          $decl exe "", $decl dir "", $decl cc strs.node, $decl cache "") {
-  $decl e   $call emit_file (path, roots, levels, cache)
+                          $decl exe "", $decl dir "", $decl cc strs.node, $decl cache "",
+                          $decl pipe no_passes, $decl v P.boolean) {
+  $decl e   $call emit_file (path, roots, levels, cache, pipe, v)
   $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc))
                 ($call objs_r (strs.nil, 0, 0, e.msg))
+}.ret
+
+// Target `nm`, its entry `entry`, compiled into `.morphl/bin/` under the project's root `r`
+// with its resolver, levels and `cc` arguments and the passes `pipe`: its path there.
+$decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots strs.node,
+                            $decl lv strs.node, $decl cc strs.node, $decl pipe no_passes,
+                            $decl v P.boolean) {
+  $decl bin   $call rooted (r, ".morphl/bin")
+  $decl md    $call make_dir (bin)
+  $decl exe   $call rooted (bin, $call file_name (nm))
+  $decl k     $call compile_objs (entry, roots, lv, exe, $call rooted (r, ".morphl/obj"), cc,
+                  $call iface_dir (r), pipe, v)
+  $decl g     $if ($call eq_str (k.msg, "")) ()
+      ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", k.msg)))))
+  $decl say   $call eprint ($call concat ("mplc build: ", $call concat (nm,
+                  $call concat (" -> ", $call concat (exe, $call concat (" (",
+                  $call concat ($call int_to_str (k.built), $call concat (" of ",
+                  $call concat ($call int_to_str (k.total), " objects compiled)\n")))))))))
+  $decl ret   exe
+}.ret
+
+// ------------------------------------------------------------- passes (B8)
+//
+// A target naming passes is compiled by a driver generated for them: a program importing
+// `drive` and each pass module, whose `main` is `pass_main` with the passes composed in the
+// order named. It is written to `.morphl/passes-<h>.mpl` and compiled once, through the
+// target's own resolver — which must reach `drive` and the compiler, as a pass's `$import
+// "ir"` must — into `.morphl/passes-<h>` through the cached objects; `h` hashes the driver's
+// text, every file it imports transitively, and this compiler's binary, so a hit costs a
+// parse of the closure and no emit. The driver then compiles the target as `mplc build`
+// would, the passes between `check` and `emit`, and says so on stderr.
+
+// Every file the names `ns` resolve to from `from` (`Pa.resolve_from`, as `parse` does),
+// onto `acc`.
+$decl resolve_all $func ($decl from "", $decl base "", $decl rs strs.node, $decl ns strs.node,
+                         $decl acc strs.node) $match ns (
+  $case {$prop tag "cons"}
+    $call resolve_all (from, base, rs, $call strs.val (ns.tail),
+        $call strs.cons ($call Pa.resolve_from (from, base, rs, ns.head), acc)),
+  $case ns acc
+)
+// The imports of `text` at its top level (`I.imports_of`, what §9's cache keys a module by).
+$decl text_imports $func ($decl text "") {
+  $decl p   $call Pa.parse (text)
+  $decl ret $call I.imports_of ($call Pa.nodes.val (p.exprs), strs.nil)
+}.ret
+// `h` with the path and text of each file in `todo`, and of everything they import, folded
+// in once each.
+$decl closure_hash $func ($decl todo strs.node, $decl seen strs.node, $decl base "",
+                          $decl rs strs.node, $decl h 0) $match todo (
+  $case {$prop tag "cons"} {
+    $decl p    todo.head
+    $decl rest $call strs.val (todo.tail)
+    $decl ret  $if ($call mem (seen, p)) ($call closure_hash (rest, seen, base, rs, h)) {
+        $decl rf   $call read_file (p)
+        $decl t    $match rf ($case {$prop tag "some"} rf.v, $case rf "")
+        $decl more $call resolve_all ($call P.dirname (p), base, rs, $call text_imports (t), rest)
+        $decl ret2 $call closure_hash (more, $call strs.cons (p, seen), base, rs,
+                       $call T.hash_str (t, 0, $call T.hash_str (p, 0, h)))
+      }.ret2
+  }.ret,
+  $case todo h
+)
+
+// A pass's name in the driver's text, or a refusal: it is written in a string literal.
+$decl pass_name $func ($decl nm "", $decl i 0)
+  $if ($call eq (i, $call len (nm))) nm
+      ($if ($if ($call eq ($call byte (nm, i), 34)) true ($call eq ($call byte (nm, i), 92)))
+           ($call panic ($call concat ("mplc build: a pass's name may not hold a quote or a",
+               $call concat (" backslash: ", nm))))
+           ($call pass_name (nm, $call add (i, 1))))
+// The driver's imports, one per pass from `k` on, newest first onto `cs`.
+$decl pass_imports $func ($decl ps strs.node, $decl k 0, $decl cs strs.node) $match ps (
+  $case {$prop tag "cons"}
+    $call pass_imports ($call strs.val (ps.tail), $call add (k, 1),
+        $call strs.cons ($call concat ("$decl X", $call concat ($call int_to_str (k),
+            $call concat (" $import \"", $call concat ($call pass_name (ps.head, 0), "\"\n")))),
+            cs)),
+  $case ps cs
+)
+// The passes applied to `inner`, the first innermost.
+$decl pass_calls $func ($decl ps strs.node, $decl k 0, $decl inner "") $match ps (
+  $case {$prop tag "cons"}
+    $call pass_calls ($call strs.val (ps.tail), $call add (k, 1),
+        $call concat ("$call D.step (", $call concat (inner, $call concat (", \"",
+            $call concat (ps.head, $call concat ("\", X", $call concat ($call int_to_str (k),
+            ".run)"))))))),
+  $case ps inner
+)
+$decl pass_text $func ($decl ps strs.node) $call P.join_chunks ($call strs.cons (
+    "$decl main $func () $call D.pass_main (pipe)\n", $call strs.cons ($call concat (
+        "$decl pipe $func ($decl s D.proto_staged)\n  ", $call concat (
+            $call pass_calls (ps, 0, "s"), "\n")), $call pass_imports (ps, 0, $call strs.cons (
+    "$decl D $import \"drive\"\n", $call strs.cons (
+    "// Generated by `mplc build` for a target's passes (BUILD.md's B8); do not edit.\n",
+    strs.nil))))))
+
+// A list's entries each after `flag`, onto `acc`.
+$decl flagged $func ($decl flag "", $decl xs strs.node, $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call flagged (flag, $call strs.val (xs.tail), $call strs.cons (xs.head,
+                                                       $call strs.cons (flag, acc))),
+  $case xs acc
+)
+
+// Target `nm` through the driver for its passes `ps`, compiled first unless it is there.
+$decl run_passes $func ($decl r "", $decl nm "", $decl entry "", $decl roots strs.node,
+                        $decl lv strs.node, $decl cc strs.node, $decl ps strs.node,
+                        $decl v P.boolean) {
+  $decl dot  $call rooted (r, ".morphl")
+  $decl md   $call make_dir (dot)
+  $decl text $call pass_text (ps)
+  $decl h    $call closure_hash ($call resolve_all (dot, dot, roots, $call text_imports (text),
+                 strs.nil), strs.nil, dot, roots,
+                 $call T.hash_str (text, 0, $call self_sum (r)))
+  $decl base $call concat ("passes-", $call int_to_str (h))
+  $decl src  $call rooted (dot, $call concat (base, ".mpl"))
+  $decl exe  $call rooted (dot, base)
+  $decl runp $if ($call eq_str (r, "")) ($call concat ("./", exe)) exe
+  $decl made $if ($call has_entry (dot, base)) "" {
+      $decl say  $call eprint ($call concat ("mplc build: compiling the passes for ",
+                     $call concat (nm, "\n")))
+      $decl w    $call write_file (src, text)
+      $decl e    $match w (
+          $case {$prop tag "ok"} $call emit_file (src, roots, strs.nil, $call iface_dir (r),
+                                                 no_passes, false),
+          $case w ($call emitted_r ($call concat ("cannot write ", src), C.proto_emitted)))
+      $decl k    $if ($call eq_str (e.msg, ""))
+                     ($call objects (e.out, exe, $call rooted (r, ".morphl/obj"), strs.nil))
+                     ($call objs_r (strs.nil, 0, 0, e.msg))
+      $decl ret2 k.msg
+    }.ret2
+  $decl g1   $if ($call eq_str (made, "")) ()
+      ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", made)))))
+  $decl av   $call flagged ("-c", $call strs.reverse (cc, strs.nil),
+                 $call flagged ("-W", $call strs.reverse (lv, strs.nil),
+                 $call flagged ("-L", $call strs.reverse (roots, strs.nil), strs.nil)))
+  $decl st   $call status_of ($call strs.cons (runp, $call strs.cons (r, $call strs.cons (nm,
+                 $call strs.cons (entry, $call strs.cons ($if v "1" "0",
+                 $call strs.reverse (av, strs.nil)))))))
+  $decl g2   $if ($call eq (st, 0)) ()
+      ($call panic ($call concat ("mplc build: ", $call concat (nm,
+          $call concat (": its passes' driver exited with status ", $call int_to_str (st))))))
+  $decl ret  $call rooted ($call rooted (r, ".morphl/bin"), $call file_name (nm))
+}.ret
+
+// The driver's side: `<root> <name> <entry> <1|0> (-L root | -W level | -c cc)…`, from
+// `run_passes`, and the passes composed as `pipe`.
+$decl pass_args $func ($decl av $const ($call array (0, "")), $decl i 0, $decl c proto_cmd,
+                       $decl cs strs.node)
+  $if ($call lt ($call add (i, 1), $call alen (av))) {
+    $decl f   $call P.sval ($call at (av, i))
+    $decl x   $call P.sval ($call at (av, $call add (i, 1)))
+    $decl ret $call pass_args (av, $call add (i, 2),
+        $if ($call eq_str (f, "-L")) ($call cmd ($call strs.cons (x, c.names), c.defs, c.libs))
+        ($if ($call eq_str (f, "-W")) ($call cmd (c.names, $call strs.cons (x, c.defs), c.libs)) c),
+        $if ($call eq_str (f, "-c")) ($call strs.cons (x, cs)) cs)
+  }.ret {
+    // Roots in `names`, levels in `defs`, the `cc` arguments in `libs`.
+    $decl ret $call cmd ($call strs.reverse (c.names, strs.nil),
+                         $call strs.reverse (c.defs, strs.nil), $call strs.reverse (cs, strs.nil))
+  }.ret
+$decl pass_main $func ($decl pipe no_passes) {
+  $decl av  $call args ()
+  $decl g   $if ($call lt ($call alen (av), 4))
+                ($call panic ("usage: <root> <name> <entry> <1|0> [-L r | -W l | -c f]...")) ()
+  $decl arg $func ($decl i 0) $call P.sval ($call at (av, i))
+  $decl c   $call pass_args (av, 4, proto_cmd, strs.nil)
+  $decl exe $call compile_target ($call arg (0), $call arg (1), $call arg (2), c.names, c.defs,
+                c.libs, pipe, $call eq_str ($call arg (3), "1"))
+  $decl ret ""
 }.ret
 
 // One target compiled into `.morphl/bin/`: its path there.
@@ -615,19 +831,13 @@ $decl build_one $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl t jv)
                 $call append ($call pairs ($call get (t, "map"), "\t", r),
                 $call append (prs, $call append (trs, c.libs))))
   $decl lv    $call pairs ($call get (proj, "warnings"), "=", "")
-  $decl bin   $call rooted (r, ".morphl/bin")
-  $decl md    $call make_dir (bin)
-  $decl exe   $call rooted (bin, $call file_name (nm))
-  $decl k     $call compile_objs (entry, roots, lv, exe, $call rooted (r, ".morphl/obj"),
-                  $call append ($call strs_of ($call get (proj, "cc")),
-                                $call strs_of ($call get (t, "cc"))), $call iface_dir (r))
-  $decl g     $if ($call eq_str (k.msg, "")) ()
-      ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", k.msg)))))
-  $decl say   $call eprint ($call concat ("mplc build: ", $call concat (nm,
-                  $call concat (" -> ", $call concat (exe, $call concat (" (",
-                  $call concat ($call int_to_str (k.built), $call concat (" of ",
-                  $call concat ($call int_to_str (k.total), " objects compiled)\n")))))))))
-  $decl ret   exe
+  $decl cc    $call append ($call strs_of ($call get (proj, "cc")),
+                            $call strs_of ($call get (t, "cc")))
+  $decl ps    $call strs_of ($call get (t, "passes"))
+  $decl v     $call is_true ($call get (t, "verify"))
+  $decl ret   $if ($call strs.is_nil (ps))
+                  ($call compile_target (r, nm, entry, roots, lv, cc, no_passes, false))
+                  ($call run_passes (r, nm, entry, roots, lv, cc, ps, v))
 }.ret
 
 // Whether target `t` is one this command takes: by kind when none is named, by name

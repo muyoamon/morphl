@@ -1305,7 +1305,7 @@ pub fn build(b: *std.Build) void {
             if (asan) r.setEnvironmentVariable("ASAN_OPTIONS", "detect_leaks=0:detect_stack_use_after_return=1");
             r.has_side_effects = true;
             // build, core, fmt, io, json, list, map, mem, result, seq, str, vec.
-            r.addCheck(.{ .expect_stdout_exact = "6\n17\n35\n31\n18\n28\n17\n13\n10\n40\n49\n32\n" });
+            r.addCheck(.{ .expect_stdout_exact = "7\n17\n35\n31\n18\n28\n17\n13\n10\n40\n49\n32\n" });
             r.addCheck(.{ .expect_stderr_match = "mplc test: 12 passed, 0 failed\n" });
             r.addCheck(.{ .expect_term = .{ .exited = 0 } });
             r.step.dependOn(prev);
@@ -1497,7 +1497,9 @@ pub fn build(b: *std.Build) void {
     // `build.mpl` finds `std/build` through `-L`. In order, since they share its `.morphl/`:
     // a build, the programs it made, a second build that compiles nothing — of the build
     // program, and of every target's objects (B7), the second reading every interface
-    // from §9's cache, `open`'s with the keys its typing gave lowering — a target only `-D` adds, a test passing and the whole run failing on the other,
+    // from §9's cache, `open`'s with the keys its typing gave lowering — a target only `-D` adds,
+    // a target's passes (B8) run by a driver compiled once, `verify` stopping a wrong pass,
+    // a test passing and the whole run failing on the other,
     // a name no target has, and a command target.
     const build_step = b.step("test-build", "mplc build and mplc test over a project");
     {
@@ -1518,6 +1520,16 @@ pub fn build(b: *std.Build) void {
             .{ .args = &.{ "build", "-L", lib }, .err_is = "mplc build: hello -> .morphl/bin/hello (0 of 3 objects compiled)\nmplc build: open -> .morphl/bin/open (0 of 2 objects compiled)\n" },
             .{ .args = &.{".morphl/bin/open"}, .out_is = "52431\n", .exe = true },
             .{ .args = &.{ "build", "extra", "-Dextra", "-L", lib }, .err_has = &.{"mplc build: extra -> .morphl/bin/extra ("} },
+            // B8: a target's passes, through a generated driver compiled once and then found.
+            .{ .args = &.{ "build", "folded", "-Dpasses", "-L", lib }, .err_has = &.{
+                "passes/mark: ran\n", "mplc build: folded -> .morphl/bin/folded (",
+            } },
+            .{ .args = &.{".morphl/bin/folded"}, .out_is = "142\n", .exe = true },
+            .{ .args = &.{ "build", "folded", "-Dpasses", "-L", lib }, .err_is = "passes/mark: ran\nmplc build: folded -> .morphl/bin/folded (0 of 1 objects compiled)\n" },
+            .{ .args = &.{ "build", "twice", "-Dpasses", "-L", lib }, .abort = true, .err_has = &.{
+                "mplc build: twice: verify after the passes: 1 error(s), first at src/arith.mpl: program node ",
+                "mplc build: twice: its passes' driver exited with status 134\n",
+            } },
             .{ .args = &.{ "test", "tests/pass_test", "-L", lib }, .err_has = &.{
                 "mplc test: PASS tests/pass_test\n", "mplc test: 1 passed, 0 failed\n",
             } },

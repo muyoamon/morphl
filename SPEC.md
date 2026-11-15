@@ -1115,9 +1115,22 @@ $decl build {
 }
 ```
 
+A build program that describes its targets rather than compiling them (BUILD.md's
+B3) names a target's passes instead, as modules each exporting `run`, a function
+from `program` to `program`:
+
+```
+$decl a1 $call app.passes ($array ("my/fold", "my/inline"))   // in this order
+$decl a2 $call app.verify (true)                               // after each one
+```
+
+and the toolchain composes them in the order written, between `check` and
+`emit`, as the calls above would — in a compiler it compiles with them in, so a
+pass is handed the real typed tree.
+
 There is no registry, no hook and no discovery, for the same reason there is no
-configuration language: pass order is the order the calls are written, and a
-conditional pass is an `$if`. A project that wants none simply does not call
+configuration language: pass order is the order the calls or the names are
+written, and a conditional pass is an `$if`. A project that wants none simply does not call
 any, and one that wants its own pins them like any other dependency.
 
 This does not reopen macros or reflection (§9's list above). A pass runs in the

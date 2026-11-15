@@ -1,6 +1,6 @@
 # The build program: design note
 
-Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), B6's warning levels (`mplc -W`), `std/build` and `mplc build`/`mplc test` (step 5), B7's cached objects (step 6), and the repository's own `build.mpl` (step 7). SPEC §9 says what a build is — "the toolchain
+Status: **decided; B1 and B2 are in** (`Pa.resolve_from`, `mplc -I`, stage 0's `./`; `$array`, SPEC §8), step 3's builtins (BOOTSTRAP §2's `list_dir`, `make_dir`), B6's warning levels (`mplc -W`), `std/build` and `mplc build`/`mplc test` (step 5), B7's cached objects (step 6), the repository's own `build.mpl` (step 7), and B8's passes (step 8). SPEC §9 says what a build is — "the toolchain
 evaluates a designated file (`build`) as an ordinary program and reads the block it produces"
 — and §4.14 that the build supplies `$import`'s resolver. This note decides what neither
 says: how the program runs, what it returns, how a name resolves, and what the language
@@ -301,6 +301,31 @@ in-process form cheap.
 **SPEC §9.2**'s example becomes the description, with the text saying the toolchain composes
 the passes it names; "a pass runs in the *build*" stays true of the build as a whole.
 
+**Implemented** (step 8), in `drive.mpl` and `std/build`:
+
+- A handle's `passes ($array …)` adds module names and `verify (b)` sets the flag; a target's
+  JSON has `"passes":[…],"verify":b` after its `cc`, and only when it has passes, so every
+  other target's text is as it was.
+- The driver is `.morphl/passes-<h>.mpl`: `$import "drive"`, one `$import` per pass, a `pipe`
+  folding `D.step` over them, and `main` calling `D.pass_main (pipe)`. It is compiled through
+  the **target's** resolver, which therefore has to reach `drive` and the compiler (a pass
+  imports `ir` anyway): `stage1/` as a root. `h` hashes the driver's text, every file it
+  imports transitively (`closure_hash`, reading each file's top-level `$import`s as §9's
+  cache does) and the running compiler's binary, so a hit parses the closure and emits
+  nothing. Its objects go through B7's cache like any target's, so a changed pass recompiles
+  its own module and the driver's unit.
+- The driver is run as `<root> <name> <entry> <1|0> (-L root | -W level | -c cc)…` and
+  compiles the target exactly as `mplc build` would — it is `drive`'s own `compile_target`,
+  with the passes between `check`'s `verify` and `emit` (`verify_go` → `pipe` →
+  `passed_go`). `verify (true)` verifies after each pass and names it (`verify after fold:
+  …`); either way `verify` runs once on what the passes left before `emit` (`verify after the
+  passes: …`), since emit must not be handed a tree a pass broke. A failure is the driver's
+  panic and then the build's.
+- `stage1/fold.mpl` exports `run`. `test-build`'s `-Dpasses` targets run `fold` and the
+  fixture's `passes/mark` (it says on stderr that it ran) and then `passes/twice`, which
+  repeats every function and is stopped by the final `verify`. A cold build of the first
+  compiles the whole compiler's objects, ~57s; again, 0.3s; the second, sharing them, ~5s.
+
 ## What is missing
 
 | needed | today | |
@@ -338,4 +363,4 @@ only `std/build` and `mplc build` call does not, until `mplc.mpl` calls it.
 5. **`std/build`** and **`mplc build`** (B4, B5), executables and command targets.
 6. **Objects cached** (B7), `link` over objects.
 7. **`mplc test`**, and `std` and the language server built by `build.mpl`. **Done.**
-8. **Passes** (B8): the generated driver, cached; `fold.mpl` as the first pass.
+8. **Passes** (B8): the generated driver, cached; `fold.mpl` as the first pass. **Done.**
