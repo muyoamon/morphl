@@ -62,15 +62,172 @@ $decl result_of $func ($decl t T.proto_ty) $match t (
 
 $decl found $func ($decl o P.boolean, $decl t T.proto_ty) { $decl ok o  $decl ty t }
 
+// An environment is a list searched from its head, and a file's top level makes it thousands
+// of entries long: a body naming a root intrinsic walked all of them. So after a file's items
+// (`ix_after`) the environment takes an index entry, `$ix` (no identifier starts with `$`),
+// whose trie in `ixtab` answers for everything below it: each name's first binding a walk
+// meets, and where it sits counted from the far end (`pos`, `env.length` of the list from it,
+// as `alloc_at` and `root_named` count). A walk that does not know the entry steps past it
+// like any binding and still answers right, so only the hot ones ask it (`lookup`,
+// `def_named`, `dfr_named`, `root_named`). The list below an entry never changes, except that
+// `env_take` rebuilds entries in place, so the entries it copies it renames (`ix_dead`).
+$decl ixent $func ($decl n "", $decl p 0, $decl t T.proto_ty) {
+  $decl name n  $decl pos p  $decl ty t
+}
+$decl proto_ixent $call ixent ("", -1, T.t_bot)
+$decl ixents $specialize P.list proto_ixent
+$decl ixtrie $union (
+  { $prop tag "leaf"   $decl items $alloc ixents.node },
+  { $prop tag "branch" $decl lo $alloc ixtrie  $decl hi $alloc ixtrie }
+)
+$decl ix_leaf   $func ($decl xs ixents.node) { $prop tag "leaf" $decl items $alloc xs }
+$decl ix_branch $func ($decl l ixtrie, $decl h ixtrie) {
+  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+}
+$decl ix_val   $func ($decl x ixtrie) x
+$decl ix_items $func ($decl tr ixtrie)
+    $match tr ($case {$prop tag "leaf"} ($call ixents.val (tr.items)), $case tr ixents.nil)
+$decl ix_nil $call ix_leaf (ixents.nil)
+$decl ix_kid $func ($decl tr ixtrie, $decl hi P.boolean) $match tr (
+  $case {$prop tag "branch"} ($call ix_val ($if hi tr.hi tr.lo)),
+  $case tr ix_nil
+)
+$decl ix_key $func ($decl n "") $call mod ($call T.key_hash (n), 1021)
+// Newest first in a leaf, so an entry added later answers for its name.
+$decl ix_add $func ($decl tr ixtrie, $decl k 0, $decl d 0, $decl e proto_ixent)
+  $if ($call not ($call lt (d, 10))) ($call ix_leaf ($call ixents.cons (e, $call ix_items (tr)))) {
+    $decl lo  $call ix_kid (tr, false)
+    $decl hi  $call ix_kid (tr, true)
+    $decl ret $if ($call eq_int ($call mod (k, 2), 0))
+        ($call ix_branch ($call ix_add (lo, $call div (k, 2), $call add (d, 1), e), hi))
+        ($call ix_branch (lo, $call ix_add (hi, $call div (k, 2), $call add (d, 1), e)))
+  }.ret
+$decl ix_scan $func ($decl xs ixents.node, $decl n "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (xs.head.name, n)) xs.head ($call ix_scan ($call ixents.val (xs.tail), n)),
+  $case xs proto_ixent
+)
+$decl ix_go $func ($decl tr ixtrie, $decl k 0, $decl n "") $match tr (
+  $case {$prop tag "branch"}
+    $if ($call eq_int ($call mod (k, 2), 0))
+        ($call ix_go ($call ix_val (tr.lo), $call div (k, 2), n))
+        ($call ix_go ($call ix_val (tr.hi), $call div (k, 2), n)),
+  $case tr ($call ix_scan ($call ix_items (tr), n))
+)
+$decl ix_find $func ($decl tr ixtrie, $decl n "") $call ix_go (tr, $call ix_key (n), n)
+$decl ix_put  $func ($decl tr ixtrie, $decl n "", $decl p 0, $decl t T.proto_ty)
+  $call ix_add (tr, $call ix_key (n), 0, $call ixent (n, p, t))
+// A set of names is the same trie (`prop_cap_name`'s skipped names).
+$decl ix_set $func ($decl xs Pa.pstrs.node, $decl tr ixtrie) $match xs (
+  $case {$prop tag "cons"}
+    $call ix_set ($call Pa.pstrs.val (xs.tail), $call ix_put (tr, xs.head, 1, T.t_unit)),
+  $case xs tr
+)
+$decl ix_has $func ($decl tr ixtrie, $decl n "") $call lt (-1, ($call ix_find (tr, n)).pos)
+
+// The index entries' tries, by the id the entry's type carries: `ixrec`s in a trie keyed by
+// the id, never removed, since an entry may sit in any environment still held.
+$decl ixrec $func ($decl i 0, $decl p 0, $decl t ixtrie) {
+  $decl id i  $decl pos p  $decl tr $alloc t
+}
+$decl proto_ixrec $call ixrec (-1, 0, ix_nil)
+$decl ixrecs $specialize P.list proto_ixrec
+$decl ixtab_t $union (
+  { $prop tag "leaf"   $decl items $alloc ixrecs.node },
+  { $prop tag "branch" $decl lo $alloc ixtab_t  $decl hi $alloc ixtab_t }
+)
+$decl xt_leaf   $func ($decl xs ixrecs.node) { $prop tag "leaf" $decl items $alloc xs }
+$decl xt_branch $func ($decl l ixtab_t, $decl h ixtab_t) {
+  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+}
+$decl xt_val   $func ($decl x ixtab_t) x
+$decl xt_items $func ($decl tr ixtab_t)
+    $match tr ($case {$prop tag "leaf"} ($call ixrecs.val (tr.items)), $case tr ixrecs.nil)
+$decl xt_nil $call xt_leaf (ixrecs.nil)
+$decl xt_kid $func ($decl tr ixtab_t, $decl hi P.boolean) $match tr (
+  $case {$prop tag "branch"} ($call xt_val ($if hi tr.hi tr.lo)),
+  $case tr xt_nil
+)
+$decl xt_add $func ($decl tr ixtab_t, $decl k 0, $decl d 0, $decl r proto_ixrec)
+  $if ($call not ($call lt (d, 10))) ($call xt_leaf ($call ixrecs.cons (r, $call xt_items (tr)))) {
+    $decl lo  $call xt_kid (tr, false)
+    $decl hi  $call xt_kid (tr, true)
+    $decl ret $if ($call eq_int ($call mod (k, 2), 0))
+        ($call xt_branch ($call xt_add (lo, $call div (k, 2), $call add (d, 1), r), hi))
+        ($call xt_branch (lo, $call xt_add (hi, $call div (k, 2), $call add (d, 1), r)))
+  }.ret
+$decl xt_scan $func ($decl xs ixrecs.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_int (xs.head.id, i)) xs.head ($call xt_scan ($call ixrecs.val (xs.tail), i)),
+  $case xs proto_ixrec
+)
+$decl xt_go $func ($decl tr ixtab_t, $decl k 0, $decl i 0) $match tr (
+  $case {$prop tag "branch"}
+    $if ($call eq_int ($call mod (k, 2), 0))
+        ($call xt_go ($call xt_val (tr.lo), $call div (k, 2), i))
+        ($call xt_go ($call xt_val (tr.hi), $call div (k, 2), i)),
+  $case tr ($call xt_scan ($call xt_items (tr), i))
+)
+$decl ixtab  $mut $alloc ixtab_t
+$decl ixnext $mut $alloc 0
+$decl ix_mark "$ix"
+$decl ix_dead "$ix-"
+$decl ix_cv $func ($decl c T.proto_cv) $match c ($case {$prop tag "copaque"} c.id, $case c -1)
+$decl ix_idof $func ($decl t T.proto_ty) $match t (
+  $case {$prop tag "block"} ($call ix_cv (($call T.find_prop (t.props, "id")).value)),
+  $case t -1
+)
+$decl ix_rec $func ($decl t T.proto_ty) {
+  $decl i   $call ix_idof ($call T.tval (t))
+  $decl ret $call xt_go ($call xt_val (ixtab), $call mod (i, 1021), i)
+}.ret
+$decl ix_tr $func ($decl t T.proto_ty) $call ix_val (($call ix_rec (t)).tr)
+$decl ix_found $func ($decl x proto_ixent) $call found ($call lt (-1, x.pos), x.ty)
+
 $decl lookup $func ($decl e env.node, $decl n "") $match e (
   $case {$prop tag "cons"}
-    $if ($call eq_str (e.head.name, n)) ($call found (true, e.head.ty)) ($call lookup (e.tail, n)),
+    $if ($call eq_str (e.head.name, n)) ($call found (true, e.head.ty))
+        ($if ($call eq_str (e.head.name, ix_mark))
+             ($call ix_found ($call ix_find ($call ix_tr (e.head.ty), n)))
+             ($call lookup (e.tail, n))),
   $case e ($call found (false, T.t_bot))
 )
 
 // Innermost wins, so a binding is prepended.
 $decl bind $func ($decl e env.node, $decl n "", $decl t T.proto_ty)
   $call env.cons ($call binding (n, t), e)
+
+// An index entry over `e`: the entries from its head down to the first index entry, oldest
+// first (`acc`), added to that entry's trie at the positions above its own. Made only when
+// there are more than 32 of them (`ix_due`), so a short environment is never indexed.
+$decl ix_fill $func ($decl tr ixtrie, $decl xs env.node, $decl p 0) $match xs (
+  $case {$prop tag "cons"}
+    $call ix_fill ($call ix_put (tr, xs.head.name, p, xs.head.ty), xs.tail, $call add (p, 1)),
+  $case xs tr
+)
+$decl ix_make $func ($decl e env.node, $decl acc env.node, $decl r proto_ixrec) {
+  $decl i   $call ival (ixnext)
+  $decl tr  $call ix_fill ($call ix_val (r.tr), acc, $call add (r.pos, 1))
+  $decl top $call add ($call add (r.pos, $call env.length (acc, 0)), 1)
+  $decl put $set ixtab ($call xt_add ($call xt_val (ixtab), $call mod (i, 1021), 0,
+                $call ixrec (i, top, tr)))
+  $decl nx  $set ixnext ($call add (i, 1))
+  $decl ret $call bind (e, ix_mark, $call T.t_block (T.fields.nil,
+                $call T.props.cons ($call T.prop_entry ("id", $call T.cv_opaque (i)), T.props.nil)))
+}.ret
+$decl ix_seg $func ($decl e env.node, $decl whole env.node, $decl acc env.node) $match e (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (e.head.name, ix_mark)) ($call ix_make (whole, acc, $call ix_rec (e.head.ty)))
+        ($call ix_seg (e.tail, whole, $call env.cons (e.head, acc))),
+  $case e ($call ix_make (whole, acc, proto_ixrec))
+)
+$decl ix_due $func ($decl e env.node, $decl k 0) $match e (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (e.head.name, ix_mark)) false
+        ($if ($call lt (k, 1)) true ($call ix_due (e.tail, $call sub (k, 1)))),
+  $case e false
+)
+$decl ix_after $func ($decl e env.node) $if ($call ix_due (e, 32)) ($call ix_seg (e, e, env.nil)) e
 
 // §3.4: a short call takes its omitted defaults from the callee's definition, so it needs
 // a callee that names one (`names_def`). A binding that does — a `$func` literal's name,
@@ -83,10 +240,16 @@ $decl bind_def $func ($decl e env.node, $decl n "", $decl t T.proto_ty)
   $call bind ($call bind (e, n, t), $call def_mark (n), T.t_unit)
 $decl bind_if $func ($decl e env.node, $decl n "", $decl t T.proto_ty, $decl d P.boolean)
   $if d ($call bind_def (e, n, t)) ($call bind (e, n, t))
+// Whether `k` is met before `n` below an index entry.
+$decl ix_before $func ($decl tr ixtrie, $decl k "", $decl n "")
+  $call lt (($call ix_find (tr, n)).pos, ($call ix_find (tr, k)).pos)
 $decl def_named $func ($decl e env.node, $decl n "", $decl k "") $match e (
   $case {$prop tag "cons"}
     $if ($call eq_str (e.head.name, k)) true
-        ($if ($call eq_str (e.head.name, n)) false ($call def_named (e.tail, n, k))),
+        ($if ($call eq_str (e.head.name, n)) false
+             ($if ($call eq_str (e.head.name, ix_mark))
+                  ($call ix_before ($call ix_tr (e.head.ty), k, n))
+                  ($call def_named (e.tail, n, k)))),
   $case e false
 )
 // A file's own top-level binding is a global (§7.3): reading one from a `$func` is no capture.
@@ -122,10 +285,15 @@ $decl mark_id $func ($decl t T.proto_ty) $match t (
   $case {$prop tag "block"} ($call opaque_id (($call T.find_prop (t.props, "id")).value)),
   $case t -1
 )
+$decl dfr_ix $func ($decl tr ixtrie, $decl n "", $decl k "")
+  $if ($call ix_before (tr, k, n)) ($call mark_id ($call T.tval (($call ix_find (tr, k)).ty))) -1
 $decl dfr_named $func ($decl e env.node, $decl n "", $decl k "") $match e (
   $case {$prop tag "cons"}
     $if ($call eq_str (e.head.name, k)) ($call mark_id ($call T.tval (e.head.ty)))
-        ($if ($call eq_str (e.head.name, n)) -1 ($call dfr_named (e.tail, n, k))),
+        ($if ($call eq_str (e.head.name, n)) -1
+             ($if ($call eq_str (e.head.name, ix_mark))
+                  ($call dfr_ix ($call ix_tr (e.head.ty), n, k))
+                  ($call dfr_named (e.tail, n, k)))),
   $case e -1
 )
 // DEFER.md step 4: which `allocator` binding storage came from, so `$free` and a call to a
@@ -409,6 +577,9 @@ $decl ctx $func () {
   // avoids a save/restore discipline over a mutable context that is otherwise
   // append-only.
   $decl ctnames $mut $alloc strs.node
+  // The same names as a set, which is what every reader asks (`ct_has`): the list holds a
+  // name once per block that bound it, and is scanned for every name a prop reads.
+  $decl ctset   $mut $alloc ixtrie
   // How many `$func` bodies enclose the expression being typed. §4.15 makes
   // `$try` outside one a compile error — it returns from "the nearest enclosing
   // `$func`", and at a file's top level or in a prop initializer there is none.
@@ -576,6 +747,7 @@ $decl ctx $func () {
 }
 
 $decl proto_ctx $call ctx ()
+$decl ct_has $func ($decl cx proto_ctx, $decl n "") $call ix_has ($call ix_val (cx.ctset), n)
 
 
 $decl eval_diags $func ($decl x Pa.diags.node) x
@@ -995,7 +1167,7 @@ $decl hide_prims $func ($decl xs env.node, $decl acc env.node) $match xs (
 // `$primitives` does not name: `at` stays the root's own name as well.
 $decl hidden_at $call bind (env.nil, $call prim_key ("at"), T.ffi_at)
 
-$decl root_env
+$decl root_env0
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
@@ -1017,6 +1189,8 @@ $decl root_env
     "make_dir", $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), $call T.union2 (t_ok, t_err))),
     "at", T.ffi_at), "alen", T.ffi_alen), "args", args_t),
     "err", t_err), "none", t_none)
+// Indexed (`ix_after`): every environment extends it, and most names a body reads are its.
+$decl root_env $call ix_after (root_env0)
 
 // A name that is the root block's own binding where it is read: the first binding a walk meets
 // lies in the root's part of the environment, which every environment extends (counted from
@@ -1027,12 +1201,18 @@ $decl root_len $call env.length (root_env, 0)
 $decl root_mark $func ($decl nm "") $call concat ("$r:", nm)
 $decl bind_root $func ($decl e env.node, $decl n "", $decl r P.boolean)
   $if r ($call bind (e, $call root_mark (n), T.t_unit)) e
+$decl root_ix $func ($decl tr ixtrie, $decl n "") {
+  $decl p   ($call ix_find (tr, n)).pos
+  $decl ret $if ($call lt (p, ($call ix_find (tr, $call root_mark (n))).pos)) true
+                ($if ($call lt (-1, p)) ($call not ($call lt (root_len, p))) false)
+}.ret
 $decl root_named $func ($decl e env.node, $decl n "") $match e (
   $case {$prop tag "cons"}
     $if ($call eq_str (e.head.name, $call root_mark (n))) true
         ($if ($call eq_str (e.head.name, n))
              ($call not ($call lt (root_len, $call env.length (e, 0))))
-             ($call root_named (e.tail, n))),
+        ($if ($call eq_str (e.head.name, ix_mark)) ($call root_ix ($call ix_tr (e.head.ty), n))
+             ($call root_named (e.tail, n)))),
   $case e false
 )
 
@@ -4292,6 +4472,7 @@ $decl infer_template $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_
   // `$specialize` of this template is held to a constant argument for it — so in
   // the body, reading one is reading a constant, and `ct_init` may say so.
   $decl ctg $set cx.ctnames ($call join_strs (gs, cx.ctnames))
+  $decl cts $set cx.ctset ($call ix_set (gs, $call ix_val (cx.ctset)))
   $decl id  $call ct_id (cx, 7, n)
   $decl cg    $call ctg_fix (cx, e, id, gs, $call op (n, 1), Pa.ctgs.nil,
                   $call strs.length (gs, 0))
@@ -4394,7 +4575,10 @@ $decl hide_names $func ($decl cx proto_ctx, $decl e env.node, $decl ns Pa.pstrs.
     $decl hn  $call Pa.ov_hidden_at (nm, d)
     $decl f   $call lookup (e, nm)
     $decl cn  $call strs.val (cx.ctnames)
-    $decl ct  $set cx.ctnames ($if ($call in_strs (cn, nm)) ($call strs.cons (hn, cn)) cn)
+    $decl hit $call ct_has (cx, nm)
+    $decl ct  $set cx.ctnames ($if hit ($call strs.cons (hn, cn)) cn)
+    $decl cs  $if hit ($set cx.ctset ($call ix_put ($call ix_val (cx.ctset), hn, 1, T.t_unit)))
+                  ($call ix_val (cx.ctset))
     $decl ci  $call cf_named (e, nm)
     $decl b   $call bind_glob ($call bind_if (acc, hn, f.ty,
                   $call def_named (e, nm, $call def_mark (nm))), hn, $call is_glob (e, nm))
@@ -5355,7 +5539,8 @@ $decl prebind_props $func ($decl cx proto_ctx, $decl items Pa.nodes.node,
     $decl it items.head
     $decl nm $call name_of ($call op (it, 0))
     $decl ct $if ($call is_form (it, "prop"))
-        ($set cx.ctnames ($call strs.cons (nm, cx.ctnames))) ()
+        ($do ($set cx.ctnames ($call strs.cons (nm, cx.ctnames)))
+             ($do ($set cx.ctset ($call ix_put ($call ix_val (cx.ctset), nm, 1, T.t_unit))) ())) ()
     $decl e2 $if ($call is_form (it, "prop"))
         ($call bind_prop ($call bind_def (acc, nm, $call T.t_var ($call fresh (cx))), nm))
         acc
@@ -5491,7 +5676,8 @@ $decl res_open $func ($decl fs fwd_list.node, $decl rs res_list.node) $match fs 
         ($call res_open (fs.tail, rs)),
   $case fs false
 )
-// The entries up to the last one the answers change, rebuilt; the rest shared.
+// The entries up to the last one the answers change, rebuilt; the rest shared. An index entry
+// copied would answer for the old entries below it, so it is renamed out of use (`ix_dead`).
 $decl env_last $func ($decl e env.node, $decl vs T.vsubs.node, $decl i 0, $decl k -1) $match e (
   $case {$prop tag "cons"}
     $call env_last (e.tail, vs, $call add (i, 1), $if ($call T.occurs_some (e.head.ty, vs)) i k),
@@ -5502,7 +5688,8 @@ $decl env_take $func ($decl e env.node, $decl vs T.vsubs.node, $decl rv T.vsubs.
   $if ($call lt (n, 0)) ($call env.reverse (acc, e)) ($match e (
       $case {$prop tag "cons"}
         $call env_take (e.tail, vs, rv, $call sub (n, 1),
-            $call env.cons ($call binding (e.head.name, $call solved_ty (e.head.ty, vs, rv)),
+            $call env.cons ($call binding ($if ($call eq_str (e.head.name, ix_mark)) ix_dead
+                                               e.head.name, $call solved_ty (e.head.ty, vs, rv)),
                 acc)),
       $case e ($call env.reverse (acc, e))))
 $decl solve_early $func ($decl cx proto_ctx, $decl s proto_bst, $decl x P.proto_span) {
@@ -5743,7 +5930,7 @@ $decl ct_why $func ($decl cx proto_ctx, $decl pe env.node, $decl n Pa.proto_node
   // thing. This reports only a name that resolves and is not compile-time.
   $case {$prop tag "name"}
     $if ($call not ($call lookup (pe, n.text)).ok) ""
-        ($if ($call mem_str ($call strs.val (cx.ctnames), n.text)) ""
+        ($if ($call ct_has (cx, n.text)) ""
              ($call concat ("'", $call concat (n.text, "'")))),
   $case {$prop tag "block"} ($if ($call props_only (n.items)) "" "a block with a $decl in it"),
   $case {$prop tag "form"}  ($call ct_form_why (cx, pe, n)),
@@ -5785,15 +5972,15 @@ $decl ct_args_check $func ($decl cx proto_ctx, $decl e env.node, $decl gs strs.n
 // one. The answer is "" or what to name: `'base'`, or `'base', read by template 'w'`.
 $fwd prop_caps_in
 $decl prop_cap_name $func ($decl cx proto_ctx, $decl e env.node, $decl ns Pa.pstrs.node,
-                           $decl skip Pa.pstrs.node, $decl rn "", $decl seen strs.node,
+                           $decl skip ixtrie, $decl rn "", $decl seen strs.node,
                            $decl via "") $match ns (
   $case {$prop tag "cons"} {
     $decl nm   ns.head
     // An `$override`'s hidden name is the plain name where the text matters (`Pa.ov_plain`).
     $decl pn   $call Pa.ov_plain (nm)
-    $decl kept $if ($call Pa.mem_pstr (skip, nm)) true
+    $decl kept $if ($call ix_has (skip, nm)) true
                ($if ($call is_glob (e, nm)) true
-               ($if ($call in_strs ($call strs.val (cx.ctnames), nm)) true
+               ($if ($call ct_has (cx, nm)) true
                ($if ($call eq_str (nm, rn)) true ($call root_named (e, nm)))))
     $decl f    $call lookup (e, nm)
     $decl t    $if ($if kept false f.ok) ($call deref_ty (f.ty)) T.t_unit
@@ -5817,7 +6004,7 @@ $decl prop_caps_in $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl rn "",
   $decl gs   $call strs.val (r.generics)
   $decl free $call Pa.free_names (r.body, Pa.pstrs.nil)
   $decl ret  $call prop_cap_name (cx, $call env.val (r.env), free,
-                 $call Pa.bound_names (r.body, gs), rn, seen, via)
+                 $call ix_set ($call Pa.bound_names (r.body, gs), ix_nil), rn, seen, via)
 }.ret
 // The parameters whose default reads a binding of the frame (`dfr_ent`): a frame read is what
 // would be a capture, so `prop_cap_name` answers. A default sees no parameter (§3.4), so none
@@ -5828,7 +6015,7 @@ $decl dfr_need $func ($decl cx proto_ctx, $decl pe env.node, $decl ps Pa.nodes.n
     $decl p   ps.head
     $decl c   $if ($call is_form (p, "decl"))
                   ($call prop_cap_name (cx, pe, $call Pa.free_names ($call op (p, 1), Pa.pstrs.nil),
-                       Pa.pstrs.nil, "", strs.nil, ""))
+                       ix_nil, "", strs.nil, ""))
                   ""
     $decl ret $call dfr_need (cx, pe, $call Pa.nodes.val (ps.tail), $call add (i, 1),
                   $if ($call eq_str (c, "")) acc ($call dfr_ent (acc.id, $call add (i, 1), c)))
@@ -5840,7 +6027,7 @@ $decl prop_fn_cap $func ($decl cx proto_ctx, $decl pe env.node, $decl n Pa.proto
   $decl ps   $call group_items ($call op (n, 0))
   $decl free $call Pa.free_names ($call op (n, 1), Pa.pstrs.nil)
   $decl shad $call Pa.bound_names ($call op (n, 1), $call param_names (ps, Pa.pstrs.nil))
-  $decl ret  $call prop_cap_name (cx, pe, free, shad, rn, strs.nil, "")
+  $decl ret  $call prop_cap_name (cx, pe, free, $call ix_set (shad, ix_nil), rn, strs.nil, "")
 }.ret
 // The `$func` literals a constant expression evaluates, as `ct_form_why` walks it: an
 // `$overload`'s every candidate, a `$union`'s first member alone (§4.8a; the rest are
@@ -6070,11 +6257,15 @@ $decl infer_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl pe env.node
        // §3.3: other expressions run for effect and are discarded.
        ($do ($call infer (cx, s.env, it)) ()))))
 
+// A file's top level indexes its environment as it goes (`ix_after`). After every block's
+// items cost more than the lookups saved, and after a long block's saved nothing.
 $decl infer_items $func ($decl cx proto_ctx, $decl s proto_bst, $decl pe env.node,
                          $decl all Pa.nodes.node, $decl items Pa.nodes.node) $match items (
   $case {$prop tag "cons"}
     $do ($call infer_item (cx, s, pe, all, items.head))
-        ($call infer_items (cx, s, pe, all, items.tail)),
+        ($do ($if ($call bval (cx.atfile))
+                  ($do ($set s.env ($call ix_after ($call eval_env (s.env)))) ()) ())
+             ($call infer_items (cx, s, pe, all, items.tail))),
   $case items ()
 )
 
@@ -6182,6 +6373,12 @@ $decl note_fwds $func ($decl cx proto_ctx, $decl items Pa.nodes.node, $decl flds
   $case items acc
 )
 
+$decl props_at_least $func ($decl xs Pa.nodes.node, $decl k 0)
+  $if ($call lt (k, 1)) true ($match xs (
+      $case {$prop tag "cons"}
+        $call props_at_least ($call Pa.nodes.val (xs.tail),
+            $if ($call is_form (xs.head, "prop")) ($call sub (k, 1)) k),
+      $case xs false))
 $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.nodes.node,
                          $decl x P.proto_span) {
   // §5.3a's fixed point (see the end): what a second typing of a file starts from.
@@ -6197,7 +6394,11 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl fwdr   $call check_fwd_reads (cx, items)
   $decl oaf    $call bval (cx.atfile)
   $decl saf    $set cx.atfile ($call P.and ($call eq_int (x.line, 0), $call eq_int (x.col, 0)))
-  $decl pe0    $call prebind_props (cx, items, e0)
+  // A block of many props — a template's body — binds each with its marks before any item,
+  // and every prop body reads past them, so they are indexed (`ix_after`) as a file is.
+  $decl pe0    $if ($call props_at_least (items, 10))
+                   ($call ix_after ($call prebind_props (cx, items, e0)))
+                   ($call prebind_props (cx, items, e0))
   // §4.10: the block a `$decl` is declaring claims its receiver, and only that block —
   // a block nested inside it has a span of its own.
   $decl mine   $call P.and ($call P.not ($call eq_str ($call sval (cx.rname), "")),

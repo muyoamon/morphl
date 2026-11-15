@@ -3222,3 +3222,44 @@ than `perf`'s 127-frame stacks. Emitted C byte-identical throughout:
 - **Bucket keys** (8% of lowering in `hscramble`/`hmix`): lowering's environment and member
   tries and emit's name set hashed names with `hash_str`, whose scrambling exists for struct
   names. `T.key_hash` is FNV-1a with §8's bitwise operators; nothing is named from it.
+
+## Inference's environment: 18.0G → 10.6G instructions (2026-11-14)
+
+Inference was the largest phase left — 17.97G of the language server's 35.6G — and its profile
+was name resolution: `lookup` 26.5%, `def_named` 10.6% (`is_glob`'s marks), and `mem_pstr`
+10.4%. The environment is a list searched from its head, and a file's top level makes it
+thousands of entries long (each name with its `$g:`/`$k:` marks), so a body naming a root
+intrinsic walked all of it. Same method as the section above, on `lsp/morphl_lsp.mpl`:
+
+| step | inference |
+|---|---|
+| before | 17.97G |
+| the environment indexed | 12.72G |
+| `ctnames` as a set | 12.29G |
+| `markable` by class | 10.97G |
+| a block of many props indexed | **10.56G (−41%)** |
+
+The whole compile went 35.60G → 27.88G, about 9.9s → 7.0s; lowering is unchanged. Emitted C
+byte-identical.
+
+- **An index entry, `$ix`**, after each of a file's items once more than 32 entries stand
+  above the last (`ix_after`), and on `root_env`. Its trie (`ixtab`, by the id its type
+  carries) answers for everything below it: each name's first binding and its position from
+  the far end, which is what `def_named`, `dfr_named` and `root_named` compare. It is built
+  from the previous entry's trie, so the file costs one insert per binding. A walk that does
+  not know it steps past it and is still right. `env_take` (`solve_early`) rebuilds entries
+  in place, so a copied index entry is renamed `$ix-` and stops answering.
+- **`cx.ctnames`** was scanned for every name a `$prop`'s `$func` reads (`prop_cap_name`), and
+  holds a name once per block typed that bound it. It has a set beside it (`ctset`), and
+  `prop_cap_name`'s bound names are one too. The profile called the scan `mem_pstr`: GCC's
+  identical-code folding had merged `in_strs` into it.
+- **`T.markable`** walked each parameter's whole type at every function typed. Memoised by
+  class like `bot_in` (`mktable`).
+- **A block of ten props or more** (a template body: `std/vec`'s) binds them all with their
+  marks before any item, and every prop body read past them: indexed after `prebind_props`.
+
+Two things tried and dropped: indexing after every block's items cost more than it saved
+(14.7G), and after the items of a block of more than 32 saved nothing. `T.frame_bound` reads a
+function's `frame`, which `same` ignores, so it is not a function of the class and cannot be
+memoised the same way. What is left is spread out: `lookup` 5.9% (locals and the last 32 file
+entries), `hash_str`'s scrambling 9% at type construction, `env_last`'s `occurs_some` 3.6%.

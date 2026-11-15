@@ -2271,7 +2271,9 @@ $decl make_frame $func ($decl t proto_ty) $match t (
 )
 
 // Whether a type holds a function type anywhere marking would reach — so a parameter
-// without one is bound as it is and costs nothing.
+// without one is bound as it is and costs nothing. A function of the class, kept like
+// `bot_in`'s answers (`mktable`): inference asks it of every parameter of every function,
+// and the compiler's are the same large records, walked whole each time (17% of inference).
 $fwd markable
 
 $decl markable_tys $func ($decl xs tys.node) $match xs (
@@ -2286,7 +2288,7 @@ $decl markable_fields $func ($decl xs fields.node) $match xs (
   $case xs false
 )
 
-$decl markable $func ($decl t proto_ty) $match t (
+$decl mk_go $func ($decl t proto_ty) $match t (
   $case {$prop tag "func"}  true,
   $case {$prop tag "trait"} true,
   $case {$prop tag "ref"}   $call markable (t.inner),
@@ -2298,6 +2300,22 @@ $decl markable $func ($decl t proto_ty) $match t (
   $case {$prop tag "with"}  $call markable (t.base),
   $case t false
 )
+$decl mktable $mut $alloc cntrie
+$decl markable $func ($decl t proto_ty) {
+  $decl c   $call cid_of (t)
+  $decl ret $if ($call lt (c, 0)) ($call mk_go (t)) {
+    $decl b    $call mod ($call div (c, 4), 16381)
+    $decl f    $call cn_find ($call cn_val (mktable), b, c)
+    $decl ret2 $match f (
+        $case {$prop tag "cons"} ($call same (f.head.ty, t_bot)),
+        $case f {
+          $decl r    $call mk_go (t)
+          $decl put  $set mktable ($call cn_add ($call cn_val (mktable), b, 0,
+                         $call cnent (c, $if r t_bot t_unit)))
+          $decl ret3 r
+        }.ret3)
+  }.ret2
+}.ret
 
 $fwd marks_of
 
