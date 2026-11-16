@@ -71,10 +71,10 @@ $decl proto_rtent $call rtent (0, 0, "", strs.nil)
 $decl rtents      $specialize P.list proto_rtent
 
 // One declaration of the program's, as `mark` cut it: what each output is given only if it
-// names one of `names` (BUILD.md's B7, "outputs" below). `kind` 0 declares exactly `names`;
-// 1 is given to every output (§4.16's externs, whose C symbols are not `mpl_` names); 2
-// declares whatever `mpl_` name it holds that no earlier declaration or the runtime does
-// (§6a's pending block, §6's tables, each assembled as one piece).
+// names one of `names` (BUILD.md's B7, "outputs" below). `kind` 0 declares exactly `names`
+// (an `$extern`'s C symbol among them, which `xsyms` finds); 1 is given to every output (the
+// header's adapters); 2 declares whatever `mpl_` name it holds that no earlier declaration or
+// the runtime does (§6's tables, assembled as one piece).
 $decl chunk $func ($decl k "", $decl ns strs.node, $decl t "", $decl kd 0)
   { $decl key k  $decl names ns  $decl text t  $decl kind kd }
 $decl proto_chunk $call chunk ("", strs.nil, "", 0)
@@ -398,8 +398,9 @@ $decl type_at $func ($decl ts T.tys.node, $decl i 0) $call IR.ix_get ($call IR.t
 // Hashing the structure gives a name two independent lowerings agree on, which is
 // what any per-module or cached scheme needs first. A collision would be two
 // conflicting definitions of one struct name, which `cc` rejects — see `hmod`.
-$decl ty_name $func ($decl ts T.tys.node, $decl i 0)
-  $call concat ("mpl_t", $call int_to_str ($call T.hash_of ($call T.tval ($call type_at (ts, i)))))
+$decl ty_hnum $func ($decl ts T.tys.node, $decl i 0)
+  $call int_to_str ($call T.hash_of ($call T.tval ($call type_at (ts, i))))
+$decl ty_name $func ($decl ts T.tys.node, $decl i 0) $call concat ("mpl_t", $call ty_hnum (ts, i))
 
 // A type's C spelling, by its interned index — the index is the struct's name,
 // which is the whole point of interning (§5.1: one index per distinct type).
@@ -890,7 +891,7 @@ $decl prim_call $func ($decl f "", $decl as strs.node)
 $decl tc_stores $func ($decl st proto_est, $decl m "", $decl as strs.node, $decl k 0) $match as (
   $case {$prop tag "cons"} {
     $decl d $call say (st, $call concat ("  ", $call concat (m,
-        $call concat (".a", $call concat ($call int_to_str (k),
+        $call concat ("a", $call concat ($call int_to_str (k),
         $call concat (" = ", $call concat (as.head, ";\n")))))))
     $decl ret $call tc_stores (st, m, as.tail, $call add (k, 1))
   }.ret,
@@ -899,10 +900,11 @@ $decl tc_stores $func ($decl st proto_est, $decl m "", $decl as strs.node, $decl
 
 $decl emit_report $func ($decl st proto_est, $decl ts T.tys.node, $decl fv "",
                          $decl as strs.node, $decl dest "", $decl cty 0, $decl rty 0) {
-  $decl m  $call concat ("mpl_tc_args.s", $call int_to_str (cty))
+  $decl h  $call ty_hnum (ts, cty)
+  $decl m  $call concat ("((mpl_tcs", $call concat (h, " *)mpl_tc_args)->"))
   $decl d0 $call tc_stores (st, m, as, 0)
   $decl d1 $call say (st, $call concat ("  mpl_tc_fn = ", $call concat (fv, ";\n")))
-  $decl d2 $call say (st, $call concat ("  mpl_tc_tag = ", $call concat ($call int_to_str (cty), ";\n")))
+  $decl d2 $call say (st, $call concat ("  mpl_tc_call = mpl_tcc", $call concat (h, ";\n")))
   $decl d3 $call say (st, "  mpl_tc = 1;\n")
   $decl ret  $call assign (st, dest, $call concat ("(",
                $call concat ($call c_type (st, ts, rty), "){0}")))
@@ -2088,7 +2090,7 @@ $decl callee_name $func ($decl st proto_est, $decl c IR.proto_expr) $match c (
 // name (`int64_t (*host_pick(void))(int64_t)`), which no `concat` of a type and a
 // name can produce. One `typedef` per function type makes every FFI position a
 // plain identifier and the problem disappears.
-$decl fp_name $func ($decl i 0) $call concat ("mpl_fp", $call int_to_str (i))
+$decl fp_name $func ($decl ts T.tys.node, $decl i 0) $call concat ("mpl_fp", $call ty_hnum (ts, i))
 
 // A C function pointer cannot be §7.3's `code`: every morphl function takes
 // `void *env` first, and a C one does not, so calling it through the pair shifts
@@ -2096,12 +2098,12 @@ $decl fp_name $func ($decl i 0) $call concat ("mpl_fp", $call int_to_str (i))
 // instead and carries the C pointer as its *environment* — which is exactly what
 // the environment word is for, and needs no allocation because a C function
 // pointer is one word.
-$decl fpw_name $func ($decl i 0) $call concat ("mpl_fpw", $call int_to_str (i))
+$decl fpw_name $func ($decl ts T.tys.node, $decl i 0) $call concat ("mpl_fpw", $call ty_hnum (ts, i))
 
 $decl c_type_ffi $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
   $decl t $call type_at (ts, i)
   $decl ret $match t (
-      $case {$prop tag "func"} ($call fp_name (i)),
+      $case {$prop tag "func"} ($call fp_name (ts, i)),
       $case t ($call c_type (st, ts, i))
     )
 }.ret
@@ -2308,7 +2310,7 @@ $decl ffi_ret $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0,
                      $decl dest "", $decl rhs "")
   $if ($call is_func_ty (st, ts, i)) {
     $decl d0 $call say (st, $call concat ("  ", $call concat (dest,
-                 $call concat (".code = (void *)", $call concat ($call fpw_name (i), ";\n")))))
+                 $call concat (".code = (void *)", $call concat ($call fpw_name (ts, i), ";\n")))))
     $decl ret $call assign (st, $call concat (dest, ".env"),
                  $call concat ("(void *)", rhs))
   }.ret
@@ -2524,7 +2526,7 @@ $decl chk_ffi_ps $func ($decl st proto_est, $decl ts T.tys.node, $decl ps T.tys.
 $decl ffi_retstmt $func ($decl st proto_est, $decl ts T.tys.node, $decl ri 0, $decl c "")
   $if ($if ($call lt (ri, 0)) false ($call is_func_ty (st, ts, ri)))
       ($call concat ("mpl_fun r; r.code = (void *)",
-          $call concat ($call fpw_name (ri),
+          $call concat ($call fpw_name (ts, ri),
           $call concat ("; r.env = (void *)", $call concat (c, "; return r; }\n")))))
       ($call concat ("return ", $call concat (c, "; }\n")))
 
@@ -2555,7 +2557,7 @@ $decl emit_fp $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0)
           $decl d1 $call emit_fp_ps (st, ts, ps)
           $decl d2 $call say (st, $call concat ("typedef ",
                        $call concat ($if rf.hit ($call c_type_ffi (st, ts, rf.id)) "int64_t",
-                       $call concat (" (*", $call concat ($call fp_name (i),
+                       $call concat (" (*", $call concat ($call fp_name (ts, i),
                        $call concat (")(", $call concat ($if ($call eq_int (np, 0)) "void"
                                ($call ffi_params (st, ts, ps, "", true)),
                            ");\n")))))))
@@ -2564,13 +2566,19 @@ $decl emit_fp $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0)
           // crosses through `ffi_wargs` rather than by assignment.
           $decl w0 $call say (st, $call concat ("static ",
                        $call concat ($if rf.hit ($call c_type (st, ts, rf.id)) "int64_t",
-                       $call concat (" ", $call concat ($call fpw_name (i),
+                       $call concat (" ", $call concat ($call fpw_name (ts, i),
                        $call concat ("(void *env", $call concat ($call xt_wparams (st, ts, ps, 0, ""),
                                      ") { ")))))))
-          $decl ret2 $call say (st, $call ffi_retstmt (st, ts, $if rf.hit rf.id -1,
-                       $call concat ("((", $call concat ($call fp_name (i),
+          $decl w1 $call say (st, $call ffi_retstmt (st, ts, $if rf.hit rf.id -1,
+                       $call concat ("((", $call concat ($call fp_name (ts, i),
                        $call concat (")env)(", $call concat ($call ffi_wargs (st, ts, ps, 0, "", true),
                                      ")"))))))
+          // A declaration of its own, given only to an output that names the typedef or
+          // the adapter: both are named by the type's content, so it reads the same in
+          // every program.
+          $decl ret2 $call mark_k (st, $call concat ("fp_", $call fp_name (ts, i)),
+                       $call strs.cons ($call fp_name (ts, i),
+                           $call strs.cons ($call fpw_name (ts, i), strs.nil)), 0)
         }.ret2,
         $case t ()
       )
@@ -2632,9 +2640,18 @@ $decl emit_xt $func ($decl st proto_est, $decl ts T.tys.node, $decl x proto_xt) 
     )
 }.ret
 
+// One declaration per symbol, given to an output only if it names the symbol or its
+// wrapper (`with_decls`, by `xsyms`): taken by every output, the program's whole set of
+// `$extern`s was in each, and a module's text changed when another module declared one.
+// The chunk's first name is the C symbol, which is how `xsyms_of` finds it.
 $decl emit_xts $func ($decl st proto_est, $decl ts T.tys.node, $decl xs xts.node) $match xs (
-  $case {$prop tag "cons"}
-    $do ($call emit_xt (st, ts, xs.head)) ($call emit_xts (st, ts, xs.tail)),
+  $case {$prop tag "cons"} {
+    $decl d0  $call emit_xt (st, ts, xs.head)
+    $decl cn  $call xt_cname (xs.head.sym)
+    $decl d1  $call mark_k (st, $call concat ("x_", cn),
+                $call strs.cons (cn, $call strs.cons ($call xt_sym (st, xs.head.sym), strs.nil)), 0)
+    $decl ret $call emit_xts (st, ts, xs.tail)
+  }.ret,
   $case xs ()
 )
 
@@ -2875,75 +2892,94 @@ $decl tcargs_fields $func ($decl st proto_est, $decl ts T.tys.node, $decl xs T.t
   $case xs acc
 )
 
-$decl tcargs_member $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
-  $decl t $call type_at (ts, i)
-  $decl ret $match t (
-      $case {$prop tag "func"}
-        ($call concat ("  struct {",
-            $call concat ($call tcargs_fields (st, ts, $call T.tys.val (t.params), 0, ""),
-            $call concat (" } s", $call concat ($call int_to_str (i), ";\n"))))),
-      $case t ""
-    )
-}.ret
-
-$decl tcargs_members $func ($decl st proto_est, $decl ts T.tys.node, $decl xs IR.ints.node,
-                            $decl acc "") $match xs (
-  $case {$prop tag "cons"}
-    $call tcargs_members (st, ts, $call IR.ints.val (xs.tail),
-        $call concat (acc, $call tcargs_member (st, ts, xs.head))),
-  $case xs acc
-)
-
-// The arguments of a pending call, read out of the union member its tag names.
-$decl tcd_args $func ($decl m "", $decl n 0, $decl k 0, $decl acc "")
+// The arguments of a pending call of signature `i`, read back out of its struct.
+$decl tcd_args $func ($decl n 0, $decl k 0, $decl acc "")
   $if ($call not ($call lt (k, n))) acc
-      ($call tcd_args (m, n, $call add (k, 1),
-          $call concat (acc, $call concat (", ", $call concat (m,
-              $call concat (".a", $call int_to_str (k)))))))
+      ($call tcd_args (n, $call add (k, 1),
+          $call concat (acc, $call concat (", a.a", $call int_to_str (k)))))
 
-// One `case` per signature: make the call with that signature and write the
-// result through `out`. The result type comes from the signature too, and along a
-// chain it never changes — §7.7 makes a tail call's result the calling
-// function's, so every hop answers what the original call site asked for.
-$decl tcdrive_case $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
+// One signature's part of the trampoline, a declaration of its own: the struct its
+// arguments wait in, and the **caller** that makes the call with that signature and
+// writes the result through `out`. A reporter names the caller, so the driver needs no
+// list of signatures — it calls whatever was named — and nothing here depends on which
+// other signatures the program has. The struct and the caller are named by the
+// signature's content, like a struct (`ty_hnum`). The copy into locals *before* the call
+// is what makes a nested drive safe; `mpl_tc = 0` after it, so a hop that reports again
+// sets it afresh. The result type comes from the signature too, and along a chain it
+// never changes — §7.7 makes a tail call's result the calling function's.
+$decl emit_tcsig $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
   $decl t $call type_at (ts, i)
   $decl ret $match t (
       $case {$prop tag "func"} {
-        $decl rf $call find_ty (ts, t.result)
-        $decl rc $if rf.hit ($call c_type (st, ts, rf.id)) "int64_t"
-        $decl np $call T.tys.length ($call T.tys.val (t.params), 0)
-        $decl m  $call concat ("a.s", $call int_to_str (i))
-        $decl ret2  $call concat ("  case ", $call concat ($call int_to_str (i),
-            $call concat (": *(", $call concat (rc,
-            $call concat (" *)out = (", $call concat ($call fn_sig (st, ts, i),
-            $call concat ("f.code)(f.env", $call concat ($call tcd_args (m, np, 0, ""),
-                          "); break;\n"))))))))
+        $decl h   $call ty_hnum (ts, i)
+        $decl sn  $call concat ("mpl_tcs", h)
+        $decl cn  $call concat ("mpl_tcc", h)
+        $decl ps  $call T.tys.val (t.params)
+        $decl np  $call T.tys.length (ps, 0)
+        $decl fl  $call tcargs_fields (st, ts, ps, 0, "")
+        $decl rf  $call find_ty (ts, t.result)
+        $decl rc  $if rf.hit ($call c_type (st, ts, rf.id)) "int64_t"
+        $decl d0  $call say (st, $call P.join_strs ($call strs.cons ("typedef struct {",
+            $call strs.cons ($if ($call eq_int (np, 0)) " char pad;" fl,
+            $call strs.cons (" } ", $call strs.cons (sn,
+            $call strs.cons (";\nstatic void ", $call strs.cons (cn,
+            $call strs.cons ("(void *out) {\n  ", $call strs.cons (sn,
+            $call strs.cons (" a = *(", $call strs.cons (sn,
+            $call strs.cons (" *)mpl_tc_args;\n  mpl_fun f = mpl_tc_fn;\n  (void)a;\n  mpl_tc = 0;\n  *(",
+            $call strs.cons (rc, $call strs.cons (" *)out = (",
+            $call strs.cons ($call fn_sig (st, ts, i),
+            $call strs.cons ("f.code)(f.env", $call strs.cons ($call tcd_args (np, 0, ""),
+            $call strs.cons (");\n}\n", strs.nil)))))))))))))))))))
+        $decl ret2 $call mark_k (st, $call concat ("tc_", h),
+                     $call strs.cons (sn, $call strs.cons (cn, strs.nil)), 0)
       }.ret2,
-      $case t ""
+      $case t ()
     )
 }.ret
 
-$decl tcdrive_cases $func ($decl st proto_est, $decl ts T.tys.node, $decl xs IR.ints.node,
-                           $decl acc "") $match xs (
-  $case {$prop tag "cons"}
-    $call tcdrive_cases (st, ts, $call IR.ints.val (xs.tail),
-        $call concat (acc, $call tcdrive_case (st, ts, xs.head))),
-  $case xs acc
-)
+$decl emit_tcsigs $func ($decl st proto_est, $decl ts T.tys.node, $decl xs IR.ints.node)
+  $match xs (
+    $case {$prop tag "cons"}
+      $do ($call emit_tcsig (st, ts, xs.head))
+          ($call emit_tcsigs (st, ts, $call IR.ints.val (xs.tail))),
+    $case xs ()
+  )
 
-// The pending block and the driver, emitted only when the program has an
-// indirect tail call at all. The copy into locals *before* the call is what makes
-// a nested drive safe; `mpl_tc = 0` after the copy, so a hop that reports again
-// sets it afresh.
+// The pending block and the driver, emitted only when the program has an indirect
+// tail call at all — and then the same text in every program, so an output that
+// reports or drives depends on no other output's signatures. The block's arguments
+// are bytes, sized beside `main` (`tc_defs`), which is the one output that knows
+// every signature.
 $decl emit_tramp $func ($decl st proto_est, $decl ts T.tys.node) {
   $decl sg $call IR.ints.val (st.tsigs)
-  $decl ret  $if ($call IR.ints.is_nil (sg)) ()
-      ($call say (st, $call concat (
-          "\n/* 6a's indirect case: a tail call through a function value is reported\n   here rather than made, and driven by the loop below - one frame per hop,\n   reused. One block for the program because 7.8 gives the language no concurrency\n   of its own - and *one*: a callee in another output reports into it and this\n   output's caller drives it, so it is declared here and defined beside main. */\ntypedef union {\n",
-          $call concat ($call tcargs_members (st, ts, sg, ""),
-          $call concat ("} mpl_tcargs;\nextern int mpl_tc;\nextern int mpl_tc_tag;\nextern mpl_fun mpl_tc_fn;\nextern mpl_tcargs mpl_tc_args;\n\nstatic void mpl_tcdrive(void *out) {\n  while (mpl_tc) {\n    mpl_fun f = mpl_tc_fn;\n    int tag = mpl_tc_tag;\n    mpl_tcargs a = mpl_tc_args;\n    (void)a;\n    mpl_tc = 0;\n    switch (tag) {\n",
-          $call concat ($call tcdrive_cases (st, ts, sg, ""),
-                        "    default: mpl_panic(\"bad tail-call signature\");\n    }\n  }\n}\n"))))))
+  $decl ret  $if ($call IR.ints.is_nil (sg)) () {
+    $decl d0 $call say (st,
+        "\n/* 6a's indirect case: a tail call through a function value is reported\n   here rather than made, and driven by the loop below - one frame per hop,\n   reused. One block for the program because 7.8 gives the language no concurrency\n   of its own - and *one*: a callee in another output reports into it and this\n   output's caller drives it, so it is declared here and defined beside main. A\n   reporter names the caller for its signature (mpl_tcc...), which reads the\n   arguments back out of the block. */\nextern int mpl_tc;\nextern mpl_fun mpl_tc_fn;\nextern void (*mpl_tc_call)(void *);\nextern _Alignas(16) unsigned char mpl_tc_args[];\n\nstatic void mpl_tcdrive(void *out) {\n  while (mpl_tc) mpl_tc_call(out);\n}\n")
+    $decl d1 $call mark_k (st, "tc", $call strs.cons ("mpl_tc", $call strs.cons ("mpl_tc_fn",
+                 $call strs.cons ("mpl_tc_call", $call strs.cons ("mpl_tc_args",
+                 $call strs.cons ("mpl_tcdrive", strs.nil))))), 0)
+    $decl ret2 $call emit_tcsigs (st, ts, sg)
+  }.ret2
+}.ret
+
+// The block's definitions, beside `main`: its size is the largest signature's.
+$decl tc_members $func ($decl ts T.tys.node, $decl xs IR.ints.node, $decl k 0, $decl acc strs.node)
+  $match xs (
+    $case {$prop tag "cons"}
+      $call tc_members (ts, $call IR.ints.val (xs.tail), $call add (k, 1),
+          $call strs.cons (";", $call strs.cons ($call int_to_str (k),
+          $call strs.cons (" m", $call strs.cons ($call ty_hnum (ts, xs.head),
+          $call strs.cons (" mpl_tcs", acc)))))),
+    $case xs acc
+  )
+// `join_chunks` reads newest first, so each member's pieces are consed in reverse.
+$decl tc_defs $func ($decl st proto_est, $decl ts T.tys.node) {
+  $decl sg  $call IR.ints.val (st.tsigs)
+  $decl ret $if ($call IR.ints.is_nil (sg)) ""
+      ($call P.join_chunks ($call strs.cons (
+          " })];\n", $call tc_members (ts, sg, 0, $call strs.cons (
+          "int mpl_tc = 0;\nmpl_fun mpl_tc_fn;\nvoid (*mpl_tc_call)(void *);\n_Alignas(16) unsigned char mpl_tc_args[sizeof(union {",
+          strs.nil)))))
 }.ret
 
 
@@ -5152,19 +5188,29 @@ $decl is_idc $func ($decl c 0)
   $if ($call eq_int (c, 36)) true ($if ($call lt (c, 48)) false ($if ($call lt (c, 58)) true
   ($if ($call lt (c, 65)) false ($if ($call lt (c, 91)) true ($if ($call eq_int (c, 95)) true
   ($if ($call lt (c, 97)) false ($call lt (c, 123))))))))
-$decl took $func ($decl s "", $decl from 0, $decl i 0, $decl acc strs.node)
-  $if ($call lt ($call add (from, 4), i))
-      ($if ($call eq_str ($call slice (s, from, $call add (from, 4)), "mpl_"))
-           ($call strs.cons ($call slice (s, from, i), acc)) acc)
-      acc
-$decl ids_go $func ($decl s "", $decl n 0, $decl i 0, $decl from -1, $decl acc strs.node)
+// With `xs`, a C symbol an `$extern` declares (`xsyms`) is taken too: a direct call
+// names the symbol and nothing `mpl_`.
+$decl took $func ($decl s "", $decl from 0, $decl i 0, $decl acc strs.node, $decl xs dtrie,
+                  $decl anyx P.boolean) {
+  $decl mp  $if ($call lt ($call add (from, 4), i))
+                ($call eq_str ($call slice (s, from, $call add (from, 4)), "mpl_")) false
+  $decl ret $if mp ($call strs.cons ($call slice (s, from, i), acc))
+                ($if anyx ($if ($call lt (-1, ($call nm_get (xs, $call slice (s, from, i))).idx))
+                               ($call strs.cons ($call slice (s, from, i), acc)) acc)
+                     acc)
+}.ret
+$decl ids_go $func ($decl s "", $decl n 0, $decl i 0, $decl from -1, $decl acc strs.node,
+                    $decl xs dtrie, $decl anyx P.boolean)
   $if ($call lt (i, n))
       ($if ($call is_idc ($call byte (s, i)))
-           ($call ids_go (s, n, $call add (i, 1), $if ($call lt (from, 0)) i from, acc))
+           ($call ids_go (s, n, $call add (i, 1), $if ($call lt (from, 0)) i from, acc, xs, anyx))
            ($call ids_go (s, n, $call add (i, 1), -1,
-                          $if ($call lt (from, 0)) acc ($call took (s, from, i, acc)))))
-      ($if ($call lt (from, 0)) acc ($call took (s, from, i, acc)))
-$decl ids_of $func ($decl s "") $call ids_go (s, $call len (s), 0, -1, strs.nil)
+                          $if ($call lt (from, 0)) acc ($call took (s, from, i, acc, xs, anyx)),
+                          xs, anyx)))
+      ($if ($call lt (from, 0)) acc ($call took (s, from, i, acc, xs, anyx)))
+$decl ids_x $func ($decl s "", $decl xs dtrie, $decl anyx P.boolean)
+  $call ids_go (s, $call len (s), 0, -1, strs.nil, xs, anyx)
+$decl ids_of $func ($decl s "") $call ids_x (s, dt_nil, false)
 
 $decl names_in $func ($decl tr dtrie, $decl ns strs.node) $match ns (
   $case {$prop tag "cons"} $call names_in ($call nm_add (tr, ns.head, -1), ns.tail),
@@ -5208,14 +5254,33 @@ $decl refs $func ($decl tr dtrie, $decl ns strs.node, $decl acc IR.ints.node) $m
   $case ns acc
 )
 // Each chunk by position: its key, its text, and the chunks it names.
-$decl build_store $func ($decl tr dtrie, $decl cs chunks.node, $decl k 0, $decl acc dtrie)
+$decl build_store $func ($decl tr dtrie, $decl cs chunks.node, $decl k 0, $decl acc dtrie,
+                         $decl xs dtrie, $decl anyx P.boolean)
   $match cs (
     $case {$prop tag "cons"}
       $call build_store (tr, $call chunks.val (cs.tail), $call add (k, 1),
           $call put_k (acc, $call dent (k, cs.head.key, cs.head.text,
-              $call refs (tr, $call ids_of (cs.head.text), IR.ints.nil)))),
+              $call refs (tr, $call ids_x (cs.head.text, xs, anyx), IR.ints.nil))), xs, anyx),
     $case cs acc
   )
+// The C symbols `$extern`s declare: each `x_` chunk's first name (`emit_xts`).
+$decl is_xkey $func ($decl k "")
+  $if ($call lt (1, $call len (k))) ($call eq_str ($call slice (k, 0, 2), "x_")) false
+$decl xsyms_of $func ($decl cs chunks.node, $decl acc dtrie) $match cs (
+  $case {$prop tag "cons"} {
+    $decl ns  $call strs.val (cs.head.names)
+    $decl ret $call xsyms_of ($call chunks.val (cs.tail),
+        $if ($call is_xkey (cs.head.key))
+            ($match ns ($case {$prop tag "cons"} ($call nm_add (acc, ns.head, 0)), $case ns acc))
+            acc)
+  }.ret,
+  $case cs acc
+)
+$decl has_xchunk $func ($decl cs chunks.node) $match cs (
+  $case {$prop tag "cons"}
+    $if ($call is_xkey (cs.head.key)) true ($call has_xchunk ($call chunks.val (cs.tail))),
+  $case cs false
+)
 $decl always_of $func ($decl cs chunks.node, $decl k 0, $decl acc IR.ints.node) $match cs (
   $case {$prop tag "cons"}
     $call always_of ($call chunks.val (cs.tail), $call add (k, 1),
@@ -5223,9 +5288,10 @@ $decl always_of $func ($decl cs chunks.node, $decl k 0, $decl acc IR.ints.node) 
   $case cs acc
 )
 
-$decl dctx $func ($decl s dtrie, $decl m dtrie, $decl a IR.ints.node, $decl n 0)
-  { $decl store s  $decl map m  $decl always a  $decl count n }
-$decl proto_dctx $call dctx (dt_nil, dt_nil, IR.ints.nil, 0)
+$decl dctx $func ($decl s dtrie, $decl m dtrie, $decl a IR.ints.node, $decl n 0,
+                  $decl x dtrie, $decl ax P.boolean)
+  { $decl store s  $decl map m  $decl always a  $decl count n  $decl xsyms x  $decl anyx ax }
+$decl proto_dctx $call dctx (dt_nil, dt_nil, IR.ints.nil, 0, dt_nil, false)
 
 // The chunks `work` names, and theirs, as a set of positions.
 $decl close $func ($decl store dtrie, $decl work IR.ints.node, $decl sel dtrie) $match work (
@@ -5250,7 +5316,8 @@ $decl taken $func ($decl x proto_dctx, $decl sel dtrie, $decl k 0, $decl acc str
       acc
 // Output text `t` with the declarations it names in front.
 $decl with_decls $func ($decl x proto_dctx, $decl t "") {
-  $decl sel $call close (x.store, $call refs (x.map, $call ids_of (t), x.always), dt_nil)
+  $decl sel $call close (x.store, $call refs (x.map, $call ids_x (t, x.xsyms, x.anyx), x.always),
+                         dt_nil)
   $decl ret $call P.join_chunks ($call strs.cons (t, $call taken (x, sel, 0, strs.nil)))
 }.ret
 $decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl acc IR.ofiles.node)
@@ -5675,11 +5742,10 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl sd  $call emit_structs (st, ts, ts, 0)
   // §4.16's declarations and wrappers, before anything that may call one. They go
   // after the structs, because a signature may name one, and before the prototypes.
-  // Every output takes them: a C symbol is not an `mpl_` name `with_decls` can find.
-  $decl xs  $do ($call emit_xts (st, ts, $call xts_of_fns (fs, xts.nil)))
-                ($call mark_k (st, "x", strs.nil, 1))
+  // One chunk per symbol, taken by an output that names it (`emit_xts`, `xsyms`).
+  $decl xs  $call emit_xts (st, ts, $call xts_of_fns (fs, xts.nil))
   $decl d0  $call emit_protos (st, fs, ts, 0, "", true)
-  $decl tr  $do ($call emit_tramp (st, ts)) ($call mark_k (st, "c", strs.nil, 2))
+  $decl tr  $call emit_tramp (st, ts)
   $decl en  $call emit_envs (st, fs, ts, 0)
   $decl tb  $if tro ($do ($call emit_tables (st, ts, $call tobs_of_fns (fs, itabs.nil)))
                          ($call mark_k (st, "b", strs.nil, 2)))
@@ -5753,8 +5819,7 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
       ($call enote (st, "no-main", "no top-level $decl named 'main'"))
       ($call say (st, $call concat ($call concat ("\n", $call concat (runtime_state,
            // §6a's pending block, when there is one: shared state, so defined once.
-           $if ($call IR.ints.is_nil ($call IR.ints.val (st.tsigs))) ""
-               "int mpl_tc = 0;\nint mpl_tc_tag = 0;\nmpl_fun mpl_tc_fn;\nmpl_tcargs mpl_tc_args;\n")),
+           $call tc_defs (st, ts))),
            $call concat ("\nint main(int argc, char **argv) {\n  mpl_argc = argc;\n  mpl_argv = argv;\n  mpl_init();\n",
            // DEFER.md example 12: the program ends once its answer is printed.
            $call concat (body, "  mpl_run_exits();\n  return 0;\n}\n")))))
@@ -5768,8 +5833,10 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl bdy $call cut_file (st, ts, "h", false)
   $decl cs  $call chunks.reverse ($call chunks.val (st.chs), chunks.nil)
   $decl dm  $call build_map (dt_nil, cs, 0)
-  $decl dx  $call dctx ($call build_store (dm, cs, 0, dt_nil), dm,
-                $call always_of (cs, 0, IR.ints.nil), $call chunks.length (cs, 0))
+  $decl xsy $call xsyms_of (cs, dt_nil)
+  $decl anx $call has_xchunk (cs)
+  $decl dx  $call dctx ($call build_store (dm, cs, 0, dt_nil, xsy, anx), dm,
+                $call always_of (cs, 0, IR.ints.nil), $call chunks.length (cs, 0), xsy, anx)
   $decl ret   $call IR.ofiles.cons ($call IR.ofile ("mpl.h", hdr),
                 $call append_ofiles ($call decls_all (dx, mfs, IR.ofiles.nil),
                     $call IR.ofiles.cons ($call IR.ofile ("main.c", $call with_decls (dx, bdy)),

@@ -1206,6 +1206,24 @@ pub fn build(b: *std.Build) void {
             stable_step.dependOn(&same.step);
             test_step.dependOn(&same.step);
         }
+        // The second pair: a module with an `$extern` and a §6a chain, in two programs
+        // that differ by an `$extern` and a chain signature of the entry file's own. The
+        // module's output used to carry both — every output took every `$extern`, and the
+        // pending block was a union over every signature.
+        var fouts: [2]std.Build.LazyPath = undefined;
+        for ([_][]const u8{ "stable_fa", "stable_fb" }, 0..) |name, i| {
+            const one = std.Build.Step.Run.create(b, b.fmt("emit stable_ffi.c for {s}", .{name}));
+            one.addFileArg(runner.getEmittedBin());
+            one.addArgs(&.{ "--run", "stage1/emit_one.mpl", b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_ffi.c" });
+            one.setCwd(b.path("."));
+            one.has_side_effects = true;
+            fouts[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.stable_ffi.c", .{name}) });
+        }
+        const fsame = b.addSystemCommand(&.{"cmp"});
+        fsame.addFileArg(fouts[0]);
+        fsame.addFileArg(fouts[1]);
+        stable_step.dependOn(&fsame.step);
+        test_step.dependOn(&fsame.step);
     }
 
     // ------------------------------------ a compile-time identity is its source

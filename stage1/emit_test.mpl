@@ -446,12 +446,14 @@ $decl t48 $call check ("an indirect tail call is reported, not made",
 $decl t48b $call check ("the caller of a reporting function drives the chain",
   $call has (clo_c.code, "mpl_tcdrive(&"))
 
-// The driver picks the C signature per hop, because §6a's chain may change
-// signature at every one: the tag is the callee's interned type index and the
-// arguments live in a union member named by it.
-$decl t48c $call check ("the driver dispatches on the callee's signature",
+// The C signature is chosen per hop, because §6a's chain may change signature at
+// every one: the reporter names the caller for its callee's signature, which reads the
+// arguments back out of that signature's struct — so the driver has no list of
+// signatures, and an output's text does not depend on the program's other ones.
+$decl t48c $call check ("each hop names the caller for its signature",
   $if ($call has (clo_c.code, "static void mpl_tcdrive(void *out) {"))
-      ($call has (clo_c.code, "    switch (tag) {")) false)
+      ($if ($call has (clo_c.code, "  mpl_tc_call = mpl_tcc"))
+           ($call has (clo_c.code, "static void mpl_tcc")) false) false)
 
 // Nothing is left claiming to be un-eliminated.
 $decl t48d $call check ("no indirect tail call is left marked",
