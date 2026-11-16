@@ -1224,6 +1224,23 @@ pub fn build(b: *std.Build) void {
         fsame.addFileArg(fouts[1]);
         stable_step.dependOn(&fsame.step);
         test_step.dependOn(&fsame.step);
+        // The third pair: a module building a trait object through a table with an
+        // adapter, in two programs one of which has a table of its own. The header's
+        // tables, adapters and shims used to be one declaration, taken whole.
+        var touts: [2]std.Build.LazyPath = undefined;
+        for ([_][]const u8{ "stable_ta", "stable_tb" }, 0..) |name, i| {
+            const one = std.Build.Step.Run.create(b, b.fmt("emit stable_trait.c for {s}", .{name}));
+            one.addFileArg(runner.getEmittedBin());
+            one.addArgs(&.{ "--run", "stage1/emit_one.mpl", b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_trait.c" });
+            one.setCwd(b.path("."));
+            one.has_side_effects = true;
+            touts[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.stable_trait.c", .{name}) });
+        }
+        const tsame = b.addSystemCommand(&.{"cmp"});
+        tsame.addFileArg(touts[0]);
+        tsame.addFileArg(touts[1]);
+        stable_step.dependOn(&tsame.step);
+        test_step.dependOn(&tsame.step);
     }
 
     // ------------------------------------ a compile-time identity is its source

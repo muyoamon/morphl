@@ -629,9 +629,11 @@ $decl t73 $call check ("...and called with each argument cast to its C type",
 // pair; where they agree it is the pair itself, and nothing is generated.
 $decl ad_c $call compile ("$decl run $func ($decl f $func ($decl n 0) ()) $call f (1)  $decl main $func () $call run ($func ($decl n 0) { $decl a n  $decl b n })")
 $decl ad0_c $call compile ("$decl run $func ($decl f $func ($decl n 0) 0) $call f (1)  $decl main $func () $call run ($func ($decl n 0) n)")
+// The shim's name is its content's (`ad_key`), so the test reads the shape, not the name.
 $decl t74 $call check ("a coercion between C signatures that differ goes through a shim",
-  $if ($call has (ad_c.code, "static int64_t mpl_ad_e_0(void *env, int64_t a0)"))
-      ($call has (ad_c.code, "(mpl_fun){(void *)mpl_ad_e_0, ")) false)
+  $if ($call has (ad_c.code, "static int64_t mpl_ad_e_"))
+      ($if ($call has (ad_c.code, "(void *env, int64_t a0)"))
+           ($call has (ad_c.code, "(mpl_fun){(void *)mpl_ad_e_")) false) false)
 $decl t75 $call check ("...which calls the original through its own signature and discards",
   $if ($call has (ad_c.code, "mpl_fun f = *(mpl_fun *)env;"))
       ($call has (ad_c.code, "  (void)r;\n  ret = 0;\n")) false)

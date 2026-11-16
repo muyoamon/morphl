@@ -72,9 +72,9 @@ $decl rtents      $specialize P.list proto_rtent
 
 // One declaration of the program's, as `mark` cut it: what each output is given only if it
 // names one of `names` (BUILD.md's B7, "outputs" below). `kind` 0 declares exactly `names`
-// (an `$extern`'s C symbol among them, which `xsyms` finds); 1 is given to every output (the
-// header's adapters); 2 declares whatever `mpl_` name it holds that no earlier declaration or
-// the runtime does (§6's tables, assembled as one piece).
+// (an `$extern`'s C symbol among them, which `xsyms` finds); 1 is given to every output
+// (whatever the header said and did not cut); 2 declares whatever `mpl_` name it holds that
+// no earlier declaration or the runtime does (no producer today).
 $decl chunk $func ($decl k "", $decl ns strs.node, $decl t "", $decl kd 0)
   { $decl key k  $decl names ns  $decl text t  $decl kind kd }
 $decl proto_chunk $call chunk ("", strs.nil, "", 0)
@@ -1452,12 +1452,20 @@ $decl ad_find $func ($decl xs adents.node, $decl f 0, $decl w 0, $decl sl -1, $d
         ($call ad_find ($call adents.val (xs.tail), f, w, sl, pn)),
   $case xs ""
 )
+// Named by what it adapts — the two types' contents, the slot and the intrinsic — not by
+// how many came before it: the header's are each a declaration of their own (`hdr_flush`),
+// and a count would make one program's shims rename another's.
+$decl ad_key $func ($decl f 0, $decl w 0, $decl sl -1, $decl pn "")
+  $call int_to_str ($call T.hash_str ($call P.join_strs ($call strs.cons (
+      $call ty_hnum (T.tys.nil, f), $call strs.cons (",", $call strs.cons (
+      $call ty_hnum (T.tys.nil, w), $call strs.cons (",", $call strs.cons (
+      $call int_to_str (sl), $call strs.cons (",", $call strs.cons (pn, strs.nil)))))))), 0, 0))
 $decl ad_name $func ($decl st proto_est, $decl f 0, $decl w 0, $decl sl -1, $decl pn "") {
   $decl seen $call ad_find ($call adents.val (st.ads), f, w, sl, pn)
   $decl ret  $if ($call not ($call eq_str (seen, ""))) seen {
     $decl ads  $call adents.val (st.ads)
     $decl nm   $call concat ("mpl_ad_", $call concat ($call P.sval (st.admod),
-                   $call concat ("_", $call int_to_str ($call adents.length (ads, 0)))))
+                   $call concat ("_", $call ad_key (f, w, sl, pn))))
     $decl e    $call adent (f, w, nm, sl, pn)
     $decl a1   $set st.ads ($call adents.cons (e, ads))
     $decl a2   $set st.adq ($call adents.cons (e, $call adents.val (st.adq)))
@@ -1569,9 +1577,8 @@ $decl rt_name $func ($decl st proto_est, $decl ts T.tys.node, $decl from 0, $dec
                      $decl a T.proto_ty, $decl b T.proto_ty) {
   $decl seen $call rt_find ($call rtents.val (st.rts), from, want)
   $decl ret  $if ($call not ($call eq_str (seen, ""))) seen {
-    $decl rs   $call rtents.val (st.rts)
     $decl nm   $call concat ("mpl_rt_", $call concat ($call P.sval (st.admod),
-                   $call concat ("_", $call int_to_str ($call rtents.length (rs, 0)))))
+                   $call concat ("_", $call ad_key (from, want, -1, ""))))
     $decl es   $match a ($case {$prop tag "trait"} $match b (
                      $case {$prop tag "trait"} ($call rt_thunks (st, ts, a, b,
                          $call T.fields.val (a.members), $call T.fields.val (b.members), strs.nil)),
@@ -5511,11 +5518,14 @@ $decl shims_of $func ($decl xs itabs.node, $decl acc IR.ints.node) $match xs (
   $case xs acc
 )
 
+// Each a declaration of its own, named by its member (`tsh_name`).
 $decl emit_shims $func ($decl st proto_est, $decl ts T.tys.node, $decl xs IR.ints.node)
     $match xs (
-  $case {$prop tag "cons"}
-    $do ($call emit_shim (st, ts, xs.head))
-        ($call emit_shims (st, ts, $call IR.ints.val (xs.tail))),
+  $case {$prop tag "cons"} {
+    $decl d0  $call emit_shim (st, ts, xs.head)
+    $decl d1  $call mark (st, "tsh", $call tsh_name (st, xs.head))
+    $decl ret $call emit_shims (st, ts, $call IR.ints.val (xs.tail))
+  }.ret,
   $case xs ()
 )
 
@@ -5594,39 +5604,111 @@ $decl tab_entries $func ($decl st proto_est, $decl ts T.tys.node, $decl tn "", $
   $case xs acc
 )
 
-$decl emit_tbls $func ($decl st proto_est, $decl ts T.tys.node, $decl xs itabs.node,
-                       $decl done strs.node, $decl mode 0) $match xs (
+// The header's shims and wrapper tables, each a declaration of its own (BUILD.md's B7): a
+// table's adapters, a shim the adapters' coercions asked for, a wrapper table. They used
+// to be one piece, so an output that built any trait object took every table in the
+// program, and what each named with it. A declaration naming a shim or wrapper table made
+// after it — a table's adapter asking for one, a shim asking for another — has its
+// prototype in front, since a `static` prototype may be repeated and the definition is
+// cut later. All are named by content (`ad_key`, `tab_name`), so the text is the program's
+// only where the program is.
+$decl ads_first $func ($decl xs adents.node, $decl k 0, $decl acc adents.node)
+  $if ($call lt (0, k)) $match xs (
+      $case {$prop tag "cons"}
+        $call ads_first ($call adents.val (xs.tail), $call sub (k, 1),
+                   $call adents.cons (xs.head, acc)),
+      $case xs acc)
+      acc
+$decl rts_first $func ($decl xs rtents.node, $decl k 0, $decl acc rtents.node)
+  $if ($call lt (0, k)) $match xs (
+      $case {$prop tag "cons"}
+        $call rts_first ($call rtents.val (xs.tail), $call sub (k, 1),
+                   $call rtents.cons (xs.head, acc)),
+      $case xs acc)
+      acc
+// The prototypes of the shims and wrapper tables made since there were `na` and `nr`.
+$decl new_protos $func ($decl st proto_est, $decl ts T.tys.node, $decl na 0, $decl nr 0) {
+  $decl as  $call adents.val (st.ads)
+  $decl rs  $call rtents.val (st.rts)
+  $decl ret $call concat (
+      $call ad_protos (st, ts, $call ads_first (as, $call sub ($call adents.length (as, 0), na),
+                                                adents.nil), ""),
+      $call rt_protos ($call rts_first (rs, $call sub ($call rtents.length (rs, 0), nr),
+                                        rtents.nil), ""))
+}.ret
+// What was said since the last cut, as the declaration `key` of `nm`, with the prototypes
+// of what it asked for in front.
+$decl cut_own $func ($decl st proto_est, $decl ts T.tys.node, $decl key "", $decl nm "",
+                     $decl na 0, $decl nr 0) {
+  $decl b   $call cut_out (st)
+  $decl d0  $call say (st, $call concat ($call new_protos (st, ts, na, nr), b))
+  $decl ret $call mark_k (st, key, $call strs.cons (nm, strs.nil), 0)
+}.ret
+$fwd hdr_flush
+$decl hdr_ads $func ($decl st proto_est, $decl ts T.tys.node, $decl xs adents.node) $match xs (
   $case {$prop tag "cons"} {
-    $decl tn  $call tab_name (st, ts, xs.head.fns, xs.head.tid)
-    $decl dup $call has_str (done, tn)
-    $decl es  $if dup "" ($call tab_entries (st, ts, tn, xs.head.tid, xs.head.fns, 0, mode, ""))
-    $decl d0  $if dup ()
-        ($if ($call eq_int (mode, 0))
-             ($call say (st, $call concat ("static void *const *", $call concat (tn, $call concat (
-                 "(void) {\n  static void *const t[] = { ",
-                 $call concat ($if ($call eq_str (es, "")) "0" es, " };\n  return t;\n}\n"))))))
-             ($if ($call eq_int (mode, 1)) ($call say (st, es)) ()))
-    $decl ret $call emit_tbls (st, ts, xs.tail, $if dup done ($call strs.cons (tn, done)), mode)
+    $decl na  $call adents.length ($call adents.val (st.ads), 0)
+    $decl nr  $call rtents.length ($call rtents.val (st.rts), 0)
+    $decl d0  $call emit_ad (st, ts, xs.head)
+    $decl d1  $call cut_own (st, ts, $call concat ("ad_", xs.head.name), xs.head.name, na, nr)
+    $decl ret $call hdr_ads (st, ts, $call adents.val (xs.tail))
   }.ret,
   $case xs ()
 )
+$decl hdr_rts $func ($decl st proto_est, $decl xs rtents.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl d0  $call say (st, $call rt_defs ($call rtents.cons (xs.head, rtents.nil), ""))
+    $decl d1  $call mark (st, "rt", xs.head.name)
+    $decl ret $call hdr_rts (st, $call rtents.val (xs.tail))
+  }.ret,
+  $case xs ()
+)
+// Every shim queued, then every wrapper table made since `nr` were done — each table's
+// thunks are shims queued when it was made, so they are done by then. Answers how many
+// wrapper tables are done.
+$decl hdr_flush $func ($decl st proto_est, $decl ts T.tys.node, $decl nr 0) {
+  $decl q   $call adents.val (st.adq)
+  $decl ret $if ($call adents.is_nil (q)) {
+    $decl rs   $call rtents.val (st.rts)
+    $decl n    $call rtents.length (rs, 0)
+    $decl d0   $call hdr_rts (st, $call rts_first (rs, $call sub (n, nr), rtents.nil))
+    $decl ret2 n
+  }.ret2 {
+    $decl c    $set st.adq adents.nil
+    $decl w    $call hdr_ads (st, ts, $call adents.reverse (q, adents.nil))
+    $decl ret3 $call hdr_flush (st, ts, nr)
+  }.ret3
+}.ret
 
-// The members' shims; the adapters' prototypes and the tables; then the adapters
-// themselves, after the `mpl_ad_` shims their coercions asked for — which need the
-// shims' prototypes ahead of them, so this part of the header is assembled here and said
-// back as one piece, leaving none of those pending for the header's own cut.
+// One table: its adapters' prototypes, the table, the adapters; then the shims they asked
+// for. Answers how many wrapper tables are done.
+$decl emit_tbls $func ($decl st proto_est, $decl ts T.tys.node, $decl xs itabs.node,
+                       $decl done strs.node, $decl nr 0) $match xs (
+  $case {$prop tag "cons"} {
+    $decl tn  $call tab_name (st, ts, xs.head.fns, xs.head.tid)
+    $decl dup $call has_str (done, tn)
+    $decl na  $call adents.length ($call adents.val (st.ads), 0)
+    $decl nr0 $call rtents.length ($call rtents.val (st.rts), 0)
+    $decl p0  $if dup () ($call say (st,
+                  $call tab_entries (st, ts, tn, xs.head.tid, xs.head.fns, 0, 1, "")))
+    $decl es  $if dup "" ($call tab_entries (st, ts, tn, xs.head.tid, xs.head.fns, 0, 0, ""))
+    $decl t0  $if dup ()
+        ($call say (st, $call concat ("static void *const *", $call concat (tn, $call concat (
+            "(void) {\n  static void *const t[] = { ",
+            $call concat ($if ($call eq_str (es, "")) "0" es, " };\n  return t;\n}\n"))))))
+    $decl a0  $if dup "" ($call tab_entries (st, ts, tn, xs.head.tid, xs.head.fns, 0, 2, ""))
+    $decl c0  $if dup () ($call cut_own (st, ts, $call concat ("tb_", tn), tn, na, nr0))
+    $decl nr1 $if dup nr ($call hdr_flush (st, ts, nr))
+    $decl ret $call emit_tbls (st, ts, xs.tail, $if dup done ($call strs.cons (tn, done)), nr1)
+  }.ret,
+  $case xs nr
+)
+
+// The members' shims, then the tables. Answers how many wrapper tables are done, for the
+// header's last `hdr_flush`.
 $decl emit_tables $func ($decl st proto_est, $decl ts T.tys.node, $decl xs itabs.node) {
   $decl s0  $call emit_shims (st, ts, $call shims_of (xs, IR.ints.nil))
-  $decl p0  $call emit_tbls (st, ts, xs, strs.nil, 1)
-  $decl t0  $call emit_tbls (st, ts, xs, strs.nil, 0)
-  $decl h1  $call cut_out (st)
-  $decl a0  $call emit_tbls (st, ts, xs, strs.nil, 2)
-  $decl ds  $call cut_out (st)
-  $decl g   $call emit_ads (st, ts)
-  $decl sd  $call cut_out (st)
-  $decl sp  $call ad_protos (st, ts, $call adents.val (st.ads), "")
-  $decl r0  $set st.ads adents.nil
-  $decl ret $call say (st, $call concat (h1, $call concat (sp, $call concat (sd, ds))))
+  $decl ret $call emit_tbls (st, ts, xs, strs.nil, 0)
 }.ret
 
 // Whether any trait type is interned — so that a program without one emits exactly
@@ -5747,19 +5829,21 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl d0  $call emit_protos (st, fs, ts, 0, "", true)
   $decl tr  $call emit_tramp (st, ts)
   $decl en  $call emit_envs (st, fs, ts, 0)
-  $decl tb  $if tro ($do ($call emit_tables (st, ts, $call tobs_of_fns (fs, itabs.nil)))
-                         ($call mark_k (st, "b", strs.nil, 2)))
-                ()
+  $decl tb  $if tro ($call emit_tables (st, ts, $call tobs_of_fns (fs, itabs.nil))) 0
   $decl gv  $call emit_globals (st, fs, ts, 0, true)
   $decl mid $call emit_mod_init_decls (st, $call mods_of (fs, strs.nil))
   // Everything above is a *declaration* — §7.2's layouts, §4.16's extern decls, every
   // shared prototype, §6a's driver, the capture structs and §4.10's statics — in an order
   // in which each follows what it names, so any subsequence an output takes is valid too.
-  // What is left is the adapters those asked for, which every output takes.
-  $decl hrs $call cut_file (st, ts, $match mods0 ($case {$prop tag "cons"} mods0.head,
-                                                  $case mods0 "e"), true)
+  // What is left is the shims and wrapper tables those asked for, each a declaration of
+  // its own (`hdr_flush`); anything else said and not cut, which every output takes.
+  $decl hrs $call cut_out (st)
   $decl hk  $set st.chs ($if ($call eq_str (hrs, "")) st.chs
                 ($call chunks.cons ($call chunk ("a", strs.nil, hrs, 1), st.chs)))
+  $decl hf  $call hdr_flush (st, ts, tb)
+  $decl hz  $do ($do ($set st.ads adents.nil) ($set st.rts rtents.nil))
+                ($set st.admod $match mods0 ($case {$prop tag "cons"} mods0.head,
+                                             $case mods0 "e"))
   // One output per imported module, then the entry file's own below. A module's
   // functions are *not* a contiguous range of the table — loading one module can load
   // another partway through a member — so each pass walks the whole table and keeps
