@@ -257,8 +257,13 @@ and the build program still link one `.c`:
   with it: a frame `$new`'s C local is numbered within its function, and a capture struct is
   named by its function's key. The same five edits recompile 1 object each. A cold build is
   unchanged (73s), since `cc`'s time is the large modules' bodies.
-- `mplc build` reports `<name> -> <exe> (k of n objects compiled)`. Nothing is removed from
-  `.morphl/obj/`; deleting `.morphl/` is the clean.
+- `mplc build` reports `<name> -> <exe> (k of n objects compiled)`. Each link records the
+  objects it used, as `.morphl/obj/<exe>.used`, and after a command succeeds every object no
+  record names is removed, with each record whose executable has gone. The build programs
+  other than the current one go too, and the passes drivers (B8) another compiler made. So
+  `.morphl/` holds what the latest build of each target used rather than every version ever
+  compiled; deleting `.morphl/` is still the clean. Two builds of one project run side by
+  side may now fail at the link, one having removed what the other compiled.
 - **Inference reads unchanged modules' interfaces** (§9's cache, `C.cached`), in
   `.morphl/iface/<n>`, `n` a checksum of the compiler's own binary (`/proc/$PPID/exe`), so a
   rebuilt compiler never reads another's. The cache is pruned as it is used (`C.cache_for`):

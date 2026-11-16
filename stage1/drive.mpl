@@ -468,6 +468,117 @@ $decl mem $func ($decl xs strs.node, $decl x "") $match xs (
 $decl self_sum $func ($decl r "") $call C.self_sum ($call rooted (r, ".morphl/iface"))
 $decl iface_dir $func ($decl r "") $call C.cache_for ($call rooted (r, ".morphl/iface"))
 
+// ------------------------------------------------------------- pruning
+//
+// What `.morphl/` keeps is what the latest commands used, so it does not grow by every
+// edit: the build program now compiled, the passes drivers this compiler made, and the
+// objects some executable there was last linked from (`record_use`). Done after a command
+// succeeds, through `I.remove_in`. A build running beside it in the same project may lose
+// an object it has compiled and not yet linked, and fail at the link: run them one at a time.
+
+// `s` from `from` up to the first `nl` at or after `i`, and the lines after it, newest first.
+$decl lines_go $func ($decl s "", $decl i 0, $decl from 0, $decl acc strs.node)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), 10))
+           ($call lines_go (s, $call add (i, 1), $call add (i, 1),
+               $if ($call eq (i, from)) acc ($call strs.cons ($call slice (s, from, i), acc))))
+           ($call lines_go (s, $call add (i, 1), from, acc)))
+      ($if ($call eq (i, from)) acc ($call strs.cons ($call slice (s, from, i), acc)))
+$decl ends_with $func ($decl s "", $decl x "")
+  $if ($call lt ($call len (s), $call len (x))) false
+      ($call eq_str ($call slice (s, $call sub ($call len (s), $call len (x)), $call len (s)), x))
+$decl listing $func ($decl d "") {
+  $decl l   $call list_dir (d)
+  $decl ret $match l ($case {$prop tag "some"} $call I.dir_names (l.v, 0, 0, strs.nil),
+                      $case l strs.nil)
+}.ret
+// `build-<digits>` or its `.c`, and not `keep`'s.
+$decl stale_build $func ($decl n "", $decl keep "") {
+  $decl stem $if ($call ends_with (n, ".c")) ($call slice (n, 0, $call sub ($call len (n), 2))) n
+  $decl ret  $if ($call eq_str (stem, keep)) false
+      ($if ($call starts_with (stem, "build-"))
+           ($call I.all_digits ($call slice (stem, 6, $call len (stem)), 0)) false)
+}.ret
+$decl stale_builds $func ($decl xs strs.node, $decl keep "", $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call stale_builds ($call strs.val (xs.tail), keep,
+        $if ($call stale_build (xs.head, keep)) ($call strs.cons (xs.head, acc)) acc),
+  $case xs acc
+)
+$decl prune_builds $func ($decl dot "", $decl keep "")
+  $call I.remove_in (dot, $call stale_builds ($call listing (dot), keep, strs.nil))
+// A passes driver's name before its hash: `passes-<sum>-`, `sum` the compiler's (`self_sum`).
+$decl pass_prefix $func ($decl sum 0)
+  $call concat ("passes-", $call concat ($call int_to_str (sum), "-"))
+
+// A passes driver, its source or its executable, that is not this compiler's: each is
+// compiled by the compiler that was running, so only that compiler ever finds it again.
+$decl stale_passes $func ($decl xs strs.node, $decl pre "", $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call stale_passes ($call strs.val (xs.tail), pre,
+        $if ($call starts_with (xs.head, "passes-"))
+            ($if ($call starts_with (xs.head, pre)) acc ($call strs.cons (xs.head, acc))) acc),
+  $case xs acc
+)
+
+// What the records in `obj` keep: `keep` the objects named by a record whose executable is
+// still in `dots` (`.morphl/`'s names) or `bins` (`.morphl/bin/`'s), `gone` the others.
+$decl kept_r $func ($decl k strs.node, $decl g strs.node) { $decl keep k  $decl gone g }
+$decl proto_kept $call kept_r (strs.nil, strs.nil)
+$decl owner_there $func ($decl own "", $decl dots strs.node, $decl bins strs.node)
+  $if ($call starts_with (own, "bin/"))
+      ($call mem (bins, $call slice (own, 4, $call len (own)))) ($call mem (dots, own))
+$decl kept_of $func ($decl obj "", $decl xs strs.node, $decl dots strs.node, $decl bins strs.node,
+                    $decl k proto_kept) $match xs (
+  $case {$prop tag "cons"} {
+    $decl n    xs.head
+    $decl rest $call strs.val (xs.tail)
+    $decl ret  $if ($call ends_with (n, ".used")) {
+        $decl rf   $call read_file ($call rooted (obj, n))
+        $decl ls   $match rf ($case {$prop tag "some"}
+                                 $call strs.reverse ($call lines_go (rf.v, 0, 0, strs.nil),
+                                                     strs.nil),
+                              $case rf strs.nil)
+        $decl ret2 $match ls (
+            $case {$prop tag "cons"}
+              $if ($call owner_there (ls.head, dots, bins))
+                  ($call kept_of (obj, rest, dots, bins,
+                       $call kept_r ($call append ($call strs.val (ls.tail), k.keep), k.gone)))
+                  ($call kept_of (obj, rest, dots, bins,
+                       $call kept_r (k.keep, $call strs.cons (n, k.gone)))),
+            $case ls ($call kept_of (obj, rest, dots, bins,
+                          $call kept_r (k.keep, $call strs.cons (n, k.gone)))))
+      }.ret2 ($call kept_of (obj, rest, dots, bins, k))
+  }.ret,
+  $case xs k
+)
+// An object or its unit, `<digits>.o` or `.c`, that no kept record names.
+$decl unkept $func ($decl xs strs.node, $decl keep strs.node, $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl n    xs.head
+    $decl stem $call I.less_suffix (n, ".o")
+    $decl st2  $if ($call eq_str (stem, "")) ($call I.less_suffix (n, ".c")) stem
+    $decl gone $if ($call I.all_digits (st2, 0))
+                   ($call P.not ($call mem (keep, $call concat (st2, ".o")))) false
+    $decl ret  $call unkept ($call strs.val (xs.tail), keep,
+                   $if gone ($call strs.cons (n, acc)) acc)
+  }.ret,
+  $case xs acc
+)
+$decl prune $func ($decl r "") {
+  $decl dot  $call rooted (r, ".morphl")
+  $decl obj  $call rooted (dot, "obj")
+  $decl sum  $call self_sum (r)
+  $decl pp   $if ($call lt (sum, 0)) 0
+                 ($call I.remove_in (dot, $call stale_passes ($call listing (dot),
+                     $call pass_prefix (sum), strs.nil)))
+  $decl dots $call listing (dot)
+  $decl bins $call listing ($call rooted (dot, "bin"))
+  $decl os   $call listing (obj)
+  $decl k    $call kept_of (obj, os, dots, bins, proto_kept)
+  $decl ret  $call I.remove_in (obj, $call unkept (os, k.keep, k.gone))
+}.ret
+
 // The build program compiled, unless its C is what made the binary already, and run.
 $decl run_program $func ($decl r "", $decl c proto_cmd) {
   $decl path $call rooted (r, "build.mpl")
@@ -485,6 +596,8 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
       ($do ($call eprint ($call concat ("mplc build: compiling ", $call concat (path, "\n"))))
            ($call link_to (e.out, exe, $call array (0, ""), path)))
   $decl g2   $if ($call eq_str (made, "")) () ($call panic ($call concat ("mplc build: ", made)))
+  // Every other build program goes: its C was another `build.mpl`'s, or another compiler's.
+  $decl pr   $call prune_builds (dot, nm)
   $decl out  $call rooted (dot, "project.json")
   $decl st   $call status_of ($call strs.cons (runp, $call strs.cons ("--out",
                  $call strs.cons (out, c.defs))))
@@ -509,7 +622,8 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
 // compares with the text it has: so a hash collision costs a compile, never a wrong object.
 // A module's C depends on its own source (`zig build test-stable`) and carries only the
 // declarations it names (emit's `with_decls`; `mpl.h` is the runtime alone), so an edit
-// recompiles the modules whose C it changed. Nothing is ever removed from the directory.
+// recompiles the modules whose C it changed. What no executable was last linked from is
+// removed after the command (`prune`).
 
 // `cc`'s arguments for compiling a unit: its flags, not the files to link or how to link
 // them (`-l`, `-L`, `-Wl,`), which only the link takes. A flag with a separate argument
@@ -599,10 +713,31 @@ $decl header_of $func ($decl fs IR.ofiles.node) $match fs (
   $case fs ""
 )
 
+// What a link used, kept in `dir` as `<own>.used` (a `/` made `-`): `own`, the executable's
+// path under `.morphl/`, then each object's name, a line each. An object no record names is
+// removed after the command (`prune`), and a record whose executable has gone with it.
+$decl base_of $func ($decl p "") {
+  $decl sl  $call P.last_slash (p, 0, -1)
+  $decl ret $call slice (p, $call add (sl, 1), $call len (p))
+}.ret
+$decl used_lines $func ($decl xs strs.node, $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call used_lines ($call strs.val (xs.tail),
+        $call strs.cons ("\n", $call strs.cons ($call base_of (xs.head), acc))),
+  $case xs acc
+)
+$decl record_use $func ($decl dir "", $decl own "", $decl objs strs.node) {
+  $decl t   $call P.join_chunks ($call used_lines (objs, $call strs.cons ("\n",
+                $call strs.cons (own, strs.nil))))
+  $decl w   $call write_file ($call rooted (dir, $call concat ($call file_name (own), ".used")),
+                t)
+  $decl ret $match w ($case {$prop tag "err"} 0, $case w 0)
+}.ret
+
 // The outputs `out` as objects in `dir`, linked into `exe` with `cc` — the target's flags and
-// files — after them.
+// files — after them; `own` names `exe` under `.morphl/`, for the record of what it used.
 $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
-                     $decl cc strs.node) {
+                     $decl cc strs.node, $decl own "") {
   $decl md  $call make_dir (dir)
   $decl l   $call list_dir (dir)
   $decl ls  $match l ($case {$prop tag "some"} l.v, $case l "")
@@ -616,7 +751,7 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
       $decl st   $call status_of ($call strs.cons ("cc", $call strs.cons ("-O2",
                      $call strs.cons ("-o", $call strs.cons (exe,
                      $call strs.reverse (k.objs, cc))))))
-      $decl ret2 $if ($call eq (st, 0)) k
+      $decl ret2 $if ($call eq (st, 0)) ($do ($call record_use (dir, own, k.objs)) k)
           ($call objs_r (k.objs, k.built, k.total, $call concat ("cc exited with status ",
               $call concat ($call int_to_str (st), $call concat (" linking ", exe)))))
     }.ret2 k
@@ -625,9 +760,9 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
 // `path` compiled to `exe` through objects in `dir`, put through the passes `pipe`.
 $decl compile_objs $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
                           $decl exe "", $decl dir "", $decl cc strs.node, $decl cache "",
-                          $decl pipe no_passes, $decl v P.boolean) {
+                          $decl pipe no_passes, $decl v P.boolean, $decl own "") {
   $decl e   $call emit_file (path, roots, levels, cache, pipe, v)
-  $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc))
+  $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc, own))
                 ($call objs_r (strs.nil, 0, 0, e.msg))
 }.ret
 
@@ -640,7 +775,7 @@ $decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots
   $decl md    $call make_dir (bin)
   $decl exe   $call rooted (bin, $call file_name (nm))
   $decl k     $call compile_objs (entry, roots, lv, exe, $call rooted (r, ".morphl/obj"), cc,
-                  $call iface_dir (r), pipe, v)
+                  $call iface_dir (r), pipe, v, $call concat ("bin/", $call file_name (nm)))
   $decl g     $if ($call eq_str (k.msg, "")) ()
       ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", k.msg)))))
   $decl say   $call eprint ($call concat ("mplc build: ", $call concat (nm,
@@ -741,10 +876,11 @@ $decl run_passes $func ($decl r "", $decl nm "", $decl entry "", $decl roots str
   $decl dot  $call rooted (r, ".morphl")
   $decl md   $call make_dir (dot)
   $decl text $call pass_text (ps)
+  $decl sum  $call self_sum (r)
   $decl h    $call closure_hash ($call resolve_all (dot, dot, roots, $call text_imports (text),
-                 strs.nil), strs.nil, dot, roots,
-                 $call T.hash_str (text, 0, $call self_sum (r)))
-  $decl base $call concat ("passes-", $call int_to_str (h))
+                 strs.nil), strs.nil, dot, roots, $call T.hash_str (text, 0, sum))
+  // Named for this compiler too, so `prune` can tell another compiler's driver.
+  $decl base $call concat ($call pass_prefix (sum), $call int_to_str (h))
   $decl src  $call rooted (dot, $call concat (base, ".mpl"))
   $decl exe  $call rooted (dot, base)
   $decl runp $if ($call eq_str (r, "")) ($call concat ("./", exe)) exe
@@ -757,7 +893,7 @@ $decl run_passes $func ($decl r "", $decl nm "", $decl entry "", $decl roots str
                                                  no_passes, false),
           $case w ($call emitted_r ($call concat ("cannot write ", src), C.proto_emitted)))
       $decl k    $if ($call eq_str (e.msg, ""))
-                     ($call objects (e.out, exe, $call rooted (r, ".morphl/obj"), strs.nil))
+                     ($call objects (e.out, exe, $call rooted (r, ".morphl/obj"), strs.nil, base))
                      ($call objs_r (strs.nil, 0, 0, e.msg))
       $decl ret2 k.msg
     }.ret2
@@ -893,6 +1029,7 @@ $decl subcommand $func ($decl args strs.node, $decl testing P.boolean) {
   $decl ts   $call items_of ($call get (proj, "targets"))
   $decl chk  $call named_go (c.names, ts)
   $decl k    $call each (r, c, proj, ts, testing, proto_tally)
+  $decl pr   $call prune (r)
   $decl ret  $if testing {
       $decl say  $call eprint ($call concat ("mplc test: ",
                      $call concat ($call int_to_str (k.passed), $call concat (" passed, ",
