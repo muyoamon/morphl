@@ -3263,3 +3263,49 @@ Two things tried and dropped: indexing after every block's items cost more than 
 function's `frame`, which `same` ignores, so it is not a function of the class and cannot be
 memoised the same way. What is left is spread out: `lookup` 5.9% (locals and the last 32 file
 entries), `hash_str`'s scrambling 9% at type construction, `env_last`'s `occurs_some` 3.6%.
+
+## Inference, the rest: 10.75G → 8.27G instructions (2026-11-15)
+
+The same measurement on `lsp/morphl_lsp.mpl`, a driver stopping after `C.infer`, built from
+each tree by the current `mplc`; instructions, then cycles and task-clock at the end, because
+one step changed cycles and not instructions:
+
+| step | inference |
+|---|---|
+| before | 10.75G |
+| `hfv` stops at `pv`; `occurs_some` asks `has_var` once; `solve_once` skips a closed answer | 9.00G |
+| `frame_bound` recorded at construction (`fb`) | 8.66G |
+| `caps_frame` one walk; `prop_cap_name` no lookup of a kept name | 8.46G |
+| a module's source hashed only with the cache on, by `key_hash` | 8.35G |
+| the class table's bucket hash by FNV (`kmix`, `key_go`) | 8.28G |
+| `check_unique` by a trie | **8.27G (−23%)** |
+
+Cycles 8.77G → 6.18G (−30%), task-clock 2.37s → 1.77s. The emitted C is byte-identical
+(`lsp/morphl_lsp.mpl`, `stage1/mplc.mpl`, old compiler against new on the same sources).
+
+- **`solve_early` solved the whole file's system every time.** `s.res` keeps every equation
+  the file's top level has solved, so each `$fwd` group completed re-solved all of them —
+  rounds × equations × equations — and `env_last` asked `occurs_some` of every environment
+  entry once per equation. A solved answer holds no placeholder anywhere (`pa`), so
+  `solve_once` passes it through (`close_rec`'s `drop_var` rebuilt each union even when
+  nothing dropped), and `occurs_some` answers a placeholder-free type with one field read.
+- **`hfv`** (`recheck_one`'s `has_free_var`) asked `has_var` at the root only, then walked the
+  whole type. `pv` records a superset of what it walks, so it stops at every subtree too.
+- **`T.frame_bound`** was a walk to the references at every call's result and argument
+  (`note_placed`). It cannot be memoised by class — a function's `frame` is not in it — but it
+  is a function of how the type was built, so every constructor records it as `fb` from its
+  children's, case for case with the walk it replaces, and the answer is a field read.
+- **`caps_frame`** walked the environment for `is_glob` and again for `lookup`;
+  `lookup_local` does both in one. `prop_cap_name` looked up a name it had already kept.
+- **`load_go`** hashed every module's source with `hash_str` even with the cache off, for an
+  interface hash only `key_imports` reads. Now not at all without a cache, and by `key_hash`
+  with one (the interface and source hashes, both sides of `iface_read`).
+- **`ckey_hash`** hashed a class key's strings with `hash_str` too. It still hashes the key
+  itself (INTERNING.md: the bucket must not come from `h`), with FNV's step.
+- **`check_unique`** compared each item with every earlier one. A name trie (`seen_add`)
+  holds two bits per name, a `$fwd` and anything else; it saved 1% of cycles and no
+  instructions, since the scan was pointer-chasing.
+
+What is left is spread out: `lookup` 6% (locals and the last 32 file entries), `h`'s
+hashing 5% at type construction (`raw_block`'s field and prop names, which name structs and
+stay), `ct_find` 2.5%, `recheck_defers` 2.6%.

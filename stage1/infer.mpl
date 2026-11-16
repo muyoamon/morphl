@@ -261,6 +261,22 @@ $decl glob_mark $func ($decl nm "") $call concat ("$g:", nm)
 $decl bind_glob $func ($decl e env.node, $decl n "", $decl g P.boolean)
   $if g ($call bind (e, $call glob_mark (n), T.t_unit)) e
 $decl is_glob $func ($decl e env.node, $decl n "") $call def_named (e, n, $call glob_mark (n))
+// `is_glob` and then `lookup` in one walk: the name's binding, unless the global mark is met
+// first (`caps_frame` asks this of every free name of a `$func` literal).
+$decl lookup_local_go $func ($decl e env.node, $decl n "", $decl k "") $match e (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (e.head.name, k)) ($call found (false, T.t_bot))
+        ($if ($call eq_str (e.head.name, n)) ($call found (true, e.head.ty))
+             ($if ($call eq_str (e.head.name, ix_mark)) {
+                  $decl tr   $call ix_tr (e.head.ty)
+                  $decl ret2 $if ($call ix_before (tr, k, n)) ($call found (false, T.t_bot))
+                                 ($call ix_found ($call ix_find (tr, n)))
+                }.ret2
+                  ($call lookup_local_go (e.tail, n, k)))),
+  $case e ($call found (false, T.t_bot))
+)
+$decl lookup_local $func ($decl e env.node, $decl n "")
+  $call lookup_local_go (e, n, $call glob_mark (n))
 // A block's `$prop` is compile-time (§4.10), never a frame's slot: lowering lifts its value,
 // so a constructor's deferral may read one after the frame is gone (`dfr_names`). Marked the
 // same way, `$cp:<name>` after the name, so a frame binding shadowing it hides the mark.
@@ -940,7 +956,9 @@ $decl hfv_fields $func ($decl xs T.fields.node) $match xs (
 // variable bound by an enclosing `rec` is not one — that knot is already tied —
 // and now it is not a `var` either: tying the knot turns it into a de Bruijn
 // index, so every `var` left is by construction unresolved.
-$decl hfv $func ($decl t T.proto_ty) $match t (
+// `pv` records a superset of what this walks (a trait's and a `with`'s members too), so a
+// subtree it says holds no placeholder is not walked.
+$decl hfv $func ($decl t T.proto_ty) $if ($call not ($call T.has_var (t, 0))) false ($match t (
   $case {$prop tag "var"}   true,
   $case {$prop tag "rec"}   $call hfv (t.body),
   $case {$prop tag "block"} $call hfv_fields (t.fields),
@@ -952,7 +970,7 @@ $decl hfv $func ($decl t T.proto_ty) $match t (
   $case {$prop tag "inter"} $call hfv_tys (t.members),
   $case {$prop tag "over"}  $call hfv_tys (t.cands),
   $case t false
-)
+))
 
 // `T.has_var` is a field read and answers false for every type `hfv` would walk to the end
 // of — which, once a group's answers are in the environment as soon as it closes
@@ -1501,8 +1519,8 @@ $decl caps_frame $func ($decl cx proto_ctx, $decl e env.node, $decl ns Pa.pstrs.
   $case {$prop tag "cons"} {
     // A global is no capture: it is read where it is, a static, and holding one of its places
     // holds nothing that can end (A0 is about age).
-    $decl skipped $if ($call Pa.mem_pstr (skip, ns.head)) true ($call is_glob (e, ns.head))
-    $decl f       $if skipped ($call found (false, T.t_bot)) ($call lookup (e, ns.head))
+    $decl f       $if ($call Pa.mem_pstr (skip, ns.head)) ($call found (false, T.t_bot))
+                      ($call lookup_local (e, ns.head))
     $decl hit     $if f.ok ($call T.frame_bound (f.ty, 0)) false
     $decl ret     $if hit true ($call caps_frame (cx, e, $call Pa.pstrs.val (ns.tail), skip))
   }.ret,
@@ -3118,30 +3136,38 @@ $decl binder_kind $func ($decl n Pa.proto_node)
 // a `$fwd` completed by a `$decl` (§4.11), so that pair — and only that pair —
 // is skipped. Asking at the later item reports each offender once, where
 // scanning forwards from the earlier one reports `$fwd x  $decl x  $fwd x`
-// twice for the same position.
-$decl has_earlier $func ($decl nm "", $decl k "", $decl seen Pa.nodes.node) $match seen (
-  $case {$prop tag "cons"}
-    $if ($call eq_str ($call binder_name (seen.head), nm))
-        ($if ($call and ($call eq_str ($call binder_kind (seen.head), "fwd"),
-                         $call eq_str (k, "decl")))
-             ($call has_earlier (nm, k, seen.tail))
-             true)
-        ($call has_earlier (nm, k, seen.tail)),
-  $case seen false
-)
+// twice for the same position. What came before is a name trie whose `pos` holds two
+// bits: 1, a `$fwd` bound the name; 2, something else did. Scanning the earlier items
+// at each one was quadratic in a block, and a file's top level is one.
+$decl seen_bits $func ($decl seen ixtrie, $decl nm "") {
+  $decl p   ($call ix_find (seen, nm)).pos
+  $decl ret $if ($call lt (p, 0)) 0 p
+}.ret
+$decl has_earlier $func ($decl nm "", $decl k "", $decl seen ixtrie) {
+  $decl b   $call seen_bits (seen, nm)
+  $decl ret $if ($call lt (1, b)) true
+                ($if ($call eq_int (b, 1)) ($call not ($call eq_str (k, "decl"))) false)
+}.ret
+$decl seen_add $func ($decl seen ixtrie, $decl nm "", $decl k "") {
+  $decl b   $call seen_bits (seen, nm)
+  $decl bit $if ($call eq_str (k, "fwd")) 1 2
+  $decl ret $call ix_put (seen, nm, $call bor (b, bit), T.t_unit)
+}.ret
 
 $decl check_unique $func ($decl cx proto_ctx, $decl items Pa.nodes.node,
-                          $decl seen Pa.nodes.node, $decl what "") $match items (
+                          $decl seen ixtrie, $decl what "") $match items (
   $case {$prop tag "cons"} {
     $decl it items.head
     $decl nm $call binder_name (it)
+    $decl k  $call binder_kind (it)
     $decl said $if ($call eq_str (nm, "")) T.t_bot
-        ($if ($call has_earlier (nm, $call binder_kind (it), seen))
+        ($if ($call has_earlier (nm, k, seen))
              ($call err (cx, $call concat ("'", $call concat (nm,
                  $call concat ("' is already ",
                  $call concat (what, "; a name is bound once (4.1) - rename one of them")))), it))
              T.t_bot)
-    $decl ret  $call check_unique (cx, items.tail, $call Pa.nodes.cons (it, seen), what)
+    $decl next $if ($call eq_str (nm, "")) seen ($call seen_add (seen, nm, k))
+    $decl ret  $call check_unique (cx, items.tail, next, what)
   }.ret,
   $case items ()
 )
@@ -3373,7 +3399,7 @@ $decl infer_params_go $func ($decl cx proto_ctx, $decl e env.node, $decl ps Pa.n
 // and putting a rule in only one of them has looked like a no-op twice before.
 $decl infer_params $func ($decl cx proto_ctx, $decl e env.node, $decl ps Pa.nodes.node,
                           $decl acc T.tys.node, $decl inner env.node) {
-  $decl uniq $call check_unique (cx, ps, Pa.nodes.nil, "a parameter of this $func")
+  $decl uniq $call check_unique (cx, ps, ix_nil, "a parameter of this $func")
   $decl ret  $call infer_params_go (cx, e, ps, acc, inner)
 }.ret
 
@@ -5264,7 +5290,8 @@ $decl iface_read $func ($decl cx proto_ctx, $decl key "", $decl h 0) {
       $case {$prop tag "some"} $match rk (
         $case {$prop tag "some"}
           ($call ires_k ($call T.tval (($call Y.read_ty (rf.v, 0)).val),
-               $call T.hash_str (rf.v, 0, 19), true, $call keys_dec (rk.v, 0, 0, strs.nil))),
+               $call T.hmix (19, $call T.key_hash (rf.v)), true,
+               $call keys_dec (rk.v, 0, 0, strs.nil))),
         $case rk proto_ires),
       $case rf proto_ires
     )
@@ -5383,7 +5410,7 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
           $decl ih  $if ($call cache_on (cx))
                         ($call key_imports (cx, $call P.dirname (key),
                              $call imports_of (p.exprs, strs.nil), n,
-                             $call T.hash_str (src, 0, 17)))
+                             $call T.hmix (17, $call T.key_hash (src))))
                         0
           $decl got $if ok ($call iface_read (cx, key, ih)) proto_ires
           $decl cnt $if got.hit ($set cx.nhit ($call add ($call ival (cx.nhit), 1)))
@@ -5416,8 +5443,12 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
             // and right, since §10.7 makes a prelude change whole-program.
             $decl str   $if ok ($call Y.show_ty (t)) ""
             $decl wrote $if ($if ok clean false) ($call iface_write (cx, key, ih, str, uk)) 0
-            $decl h       $if ok ($call T.hash_str (str, 0, 19))
-                              ($call T.hash_str (src, 0, 23))
+            // Read only by an importer's key (`key_imports`), so with the cache off it is
+            // not made: hashing every module's source was 5% of inference. `T.key_hash`, not
+            // `hash_str`, whose scrambling is for struct names.
+            $decl h       $if ok ($call T.hmix (19, $call T.key_hash (str)))
+                              ($if ($call cache_on (cx)) ($call T.hmix (23, $call T.key_hash (src)))
+                                   0)
             $decl ret4       $call ires (t, h, false)
           }.ret4
           $decl ret3 res
@@ -5628,7 +5659,13 @@ $decl subst_others $func ($decl t T.proto_ty, $decl rs res_list.node, $decl self
 $decl solve_once $func ($decl cx proto_ctx, $decl rs res_list.node, $decl all res_list.node,
                         $decl acc res_list.node, $decl x P.proto_span) $match rs (
   $case {$prop tag "cons"} {
-    $decl t2  $call close_rec (cx, $call subst_others (rs.head.ty, all, rs.head.id), rs.head.id, x)
+    // An answer with no placeholder anywhere (`pa`, props' types included) is final: no
+    // substitution changes it and `close_rec` has nothing to tie. A file's top level keeps
+    // every group it solved (`solve_early`), so this is most of them.
+    $decl t2  $if ($call T.has_pa (rs.head.ty, 0))
+                  ($call close_rec (cx, $call subst_others (rs.head.ty, all, rs.head.id),
+                                    rs.head.id, x))
+                  rs.head.ty
     $decl ret $call solve_once (cx, rs.tail, all, $call res_list.cons ($call res_ent (rs.head.id,
         t2), acc), x)
   }.ret,
@@ -5982,7 +6019,7 @@ $decl prop_cap_name $func ($decl cx proto_ctx, $decl e env.node, $decl ns Pa.pst
                ($if ($call is_glob (e, nm)) true
                ($if ($call ct_has (cx, nm)) true
                ($if ($call eq_str (nm, rn)) true ($call root_named (e, nm)))))
-    $decl f    $call lookup (e, nm)
+    $decl f    $if kept ($call found (false, T.t_bot)) ($call lookup (e, nm))
     $decl t    $if ($if kept false f.ok) ($call deref_ty (f.ty)) T.t_unit
     $decl here $if ($if kept true ($call not (f.ok))) "" $match t (
         $case {$prop tag "tmpl"}
@@ -6390,7 +6427,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl lm0    $call eval_memo (cx.lmemo)
   $decl ds0    $call eval_defer (cx.defer)
   $decl pc0    $call pesc_list.val (cx.pesc)
-  $decl uniq   $call check_unique (cx, items, Pa.nodes.nil, "bound in this block")
+  $decl uniq   $call check_unique (cx, items, ix_nil, "bound in this block")
   $decl fwdr   $call check_fwd_reads (cx, items)
   $decl oaf    $call bval (cx.atfile)
   $decl saf    $set cx.atfile ($call P.and ($call eq_int (x.line, 0), $call eq_int (x.col, 0)))

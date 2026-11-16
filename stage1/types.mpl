@@ -292,11 +292,11 @@ $decl proto_ty $union (
    $decl props $alloc ($specialize P.list {
      $decl name ""  $decl value proto_cv  $decl ty proto_ty
    }).node
-   $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
+   $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
  },
   {
     $prop tag "group" $decl items $alloc ($specialize P.list proto_ty).node  $decl h 0
-    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
+    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
   },
   {
     $prop tag "func"  $decl params $alloc ($specialize P.list proto_ty).node
@@ -308,40 +308,41 @@ $decl proto_ty $union (
     // carrying while a body is typed; like `frame`, never identity.
     $decl frame  P.boolean  $decl rmut P.boolean
     $decl esc   $alloc ($specialize P.list 0).node  $decl marks $alloc ($specialize P.list 0).node
-    $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
+    $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
   },
  {  // §3.5: storage has a **kind** as well as a qualifier, and the two are
    // orthogonal — `$mut`/`$const` produce views and preserve the kind. Frame is
    // `""` and allocated is `"alloc"`, so a reference built without saying is
    // frame, which is what `$new` makes.
    $prop tag "ref"   $decl qual ""  $decl inner $alloc proto_ty  $decl kind ""  $decl h 0
-   $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
+   $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
  },
   {
     $prop tag "array" $decl elem $alloc proto_ty  $decl h 0  $decl cid -1
     $decl pv P.boolean  $decl pa P.boolean
     // §8: `""` for an array whose elements `at` may write, `"const"` for one it may only
     // read — `args`'s, shared by every call. Last, so a reader of the rest is unchanged.
-    $decl qual ""
+    $decl qual ""  $decl fb P.boolean
   },
   {
     $prop tag "union" $decl members $alloc ($specialize P.list proto_ty).node  $decl h 0
-    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
+    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
   },
   {
     $prop tag "inter" $decl members $alloc ($specialize P.list proto_ty).node  $decl h 0
-    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
+    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
   },
   {
     $prop tag "rec"   $decl body $alloc proto_ty  $decl h 0  $decl cid -1
-    $decl pv P.boolean  $decl pa P.boolean
+    $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
   },
   {
     $prop tag "over"  $decl cands $alloc ($specialize P.list proto_ty).node  $decl h 0
-    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
+    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
   },
   {
     $prop tag "tmpl"  $decl id 0  $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
+    $decl fb P.boolean
   },
   {
     // §6: a trait, the type of a trait object. It binds `Self` the way `rec` binds its
@@ -355,7 +356,7 @@ $decl proto_ty $union (
     $prop tag "trait"
     $decl members $alloc ($specialize P.list { $decl name ""  $decl ty proto_ty }).node
     $decl frame P.boolean  $decl qual ""  $decl h 0  $decl cid -1  $decl pv P.boolean
-    $decl pa P.boolean
+    $decl pa P.boolean  $decl fb P.boolean
   },
   {
     // §4.12: `$impl` over a base that is not a block — its type with props added. Props
@@ -365,7 +366,7 @@ $decl proto_ty $union (
     $decl props $alloc ($specialize P.list {
       $decl name ""  $decl value proto_cv  $decl ty proto_ty
     }).node
-    $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
+    $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
   }
 )
 
@@ -559,6 +560,36 @@ $decl has_pa_fields $func ($decl xs fields.node, $decl i 0) $match xs (
   $case xs false
 )
 
+// `fb` is §5.3a's frame-boundness (`frame_bound`, below), recorded the same way: asked of
+// every call's result and argument (infer.mpl's `note_placed`), it was a walk of each
+// type to its references. Unlike the class, it reads a function's and a trait's `frame`.
+$decl fb_of $func ($decl t proto_ty, $decl i 0) $match t (
+  $case {$prop tag "block"} t.fb,
+  $case {$prop tag "group"} t.fb,
+  $case {$prop tag "func"}  t.fb,
+  $case {$prop tag "ref"}   t.fb,
+  $case {$prop tag "array"} t.fb,
+  $case {$prop tag "union"} t.fb,
+  $case {$prop tag "inter"} t.fb,
+  $case {$prop tag "rec"}   t.fb,
+  $case {$prop tag "over"}  t.fb,
+  $case {$prop tag "trait"} t.fb,
+  $case {$prop tag "with"}  t.fb,
+  $case t false
+)
+
+$decl fb_tys $func ($decl xs tys.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call fb_of ($call tval (xs.head), 0)) true ($call fb_tys (xs.tail, 0)),
+  $case xs false
+)
+
+$decl fb_fields $func ($decl xs fields.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call fb_of ($call tval (xs.head.ty), 0)) true ($call fb_fields (xs.tail, 0)),
+  $case xs false
+)
+
 $decl has_pa_props $func ($decl xs props.node, $decl i 0) $match xs (
   $case {$prop tag "cons"} $if ($call has_pa ($call tval (xs.head.ty),
       0)) true ($call has_pa_props (xs.tail, 0)),
@@ -712,16 +743,19 @@ $decl cbucket $func ($decl hv 0) $call mod ($call add ($call mod (hv, 16381), 16
 // only when their `h`s collided mod the bucket count, so a broken key almost never
 // showed and paranoid mode could not see it. Dropping field names from the key merged
 // nothing over a whole self-emit; bucketed by the key, it merges at once.
+// Only a bucket is chosen from it, so it is FNV's step (`kmix`, `key_go`) and not `hmix`'s
+// scrambling, which is there for struct names: hashing the key was 8% of inference.
+$decl kmix $func ($decl a 0, $decl b 0) $call mul_wrap ($call bxor (a, b), 1099511628211)
 $decl ci_hash $func ($decl xs cints.node, $decl acc 0) $match xs (
-  $case {$prop tag "cons"} $call ci_hash ($call cints.val (xs.tail), $call hmix (acc, xs.head)),
+  $case {$prop tag "cons"} $call ci_hash ($call cints.val (xs.tail), $call kmix (acc, xs.head)),
   $case xs acc
 )
 $decl cs_hash $func ($decl xs strs.node, $decl acc 0) $match xs (
-  $case {$prop tag "cons"} $call cs_hash ($call strs.val (xs.tail), $call hash_str (xs.head, 0, acc)),
+  $case {$prop tag "cons"} $call cs_hash ($call strs.val (xs.tail), $call key_go (xs.head, 0, acc)),
   $case xs acc
 )
 $decl cv_hash $func ($decl xs cvals.node, $decl acc 0) $match xs (
-  $case {$prop tag "cons"} $call cv_hash ($call cvals.val (xs.tail), $call hmix (acc,
+  $case {$prop tag "cons"} $call cv_hash ($call cvals.val (xs.tail), $call kmix (acc,
       $call cv_tag_h (xs.head))),
   $case xs acc
 )
@@ -730,7 +764,7 @@ $decl ckey_hash $func ($decl k proto_ckey)
       $call cs_hash ($call strs.val (k.pnames),
           $call cs_hash ($call strs.val (k.names),
               $call ci_hash ($call cints.val (k.kids),
-                  $call hash_str (k.s2, 0, $call hash_str (k.s1, 0, $call hmix (k.tag, k.num)))))))
+                  $call key_go (k.s2, 0, $call key_go (k.s1, 0, $call kmix (k.tag, k.num)))))))
 
 // The class of a key, made if it is new. `ok` false — a child was not interned — gives -1.
 // `hv` is unused now; it is kept so each constructor's call stays a one-line change.
@@ -812,9 +846,10 @@ $decl raw_block $func ($decl fs fields.node, $decl ps props.node) {
                            $call pvals_of (ps, cvals.nil), 0))
   $decl pvv $if ($call has_var_fields (fs, 0)) true false
   $decl pav $if ($call has_pa_fields (fs, 0)) true ($call has_pa_props (ps, 0))
+  $decl fbv $if ($call fb_fields (fs, 0)) true false
   $decl n  {
     $prop tag "block" $decl fields $alloc fs  $decl props $alloc ps  $decl h hv  $decl cid c
-    $decl pv pvv  $decl pa pav
+    $decl pv pvv  $decl pa pav  $decl fb fbv
   }
   $decl ret  n
 }.ret
@@ -826,8 +861,10 @@ $decl raw_union $func ($decl ms tys.node) {
       cvals.nil, 0))
   $decl pvv $if ($call has_var_tys (ms, 0)) true false
   $decl pav $if ($call has_pa_tys (ms, 0)) true false
+  $decl fbv $if ($call fb_tys (ms, 0)) true false
   $decl n   {
     $prop tag "union" $decl members $alloc ms  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
+    $decl fb fbv
   }
   $decl ret n
 }.ret
@@ -839,8 +876,10 @@ $decl raw_inter $func ($decl ms tys.node) {
                    0))
   $decl pvv $if ($call has_var_tys (ms, 0)) true false
   $decl pav $if ($call has_pa_tys (ms, 0)) true false
+  $decl fbv $if ($call fb_tys (ms, 0)) true false
   $decl n   {
     $prop tag "inter" $decl members $alloc ms  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
+    $decl fb fbv
   }
   $decl ret n
 }.ret
@@ -852,8 +891,10 @@ $decl t_group $func ($decl xs tys.node) {
       cvals.nil, 0))
   $decl pvv $if ($call has_var_tys (xs, 0)) true false
   $decl pav $if ($call has_pa_tys (xs, 0)) true false
+  $decl fbv $if ($call fb_tys (xs, 0)) true false
   $decl n   {
     $prop tag "group" $decl items $alloc xs  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
+    $decl fb fbv
   }
   $decl ret n
 }.ret
@@ -906,7 +947,7 @@ $decl t_func_x $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
   $decl n  {
     $prop tag "func" $decl params $alloc ps  $decl result $alloc r  $decl frame fr  $decl rmut rm
     $decl esc $alloc es  $decl marks $alloc mk  $decl h hv  $decl cid c  $decl pv pvv
-    $decl pa pav
+    $decl pa pav  $decl fb $if fr true false
   }
   $decl ret n
 }.ret
@@ -928,6 +969,11 @@ $decl with_rmut $func ($decl t proto_ty) $match t (
   $case t t
 )
 
+// §4.2a's kind. Named rather than spelled out at each site, so the one string
+// that means "allocated" lives in one place.
+$decl k_alloc  "alloc"
+$decl is_alloc $func ($decl k "") $call eq_str (k, k_alloc)
+
 // §5.3: `qual` is "" for `&T`, "mut" for `&mut T`, "const" for `&const T`.
 // Two constructors rather than one with a default, because a *short* call is
 // not the same thing as a defaulted one: inference accepts it (§3.4 fixes the
@@ -941,19 +987,18 @@ $decl t_ref_k $func ($decl q "", $decl t proto_ty, $decl k "") {
       cvals.nil, 0))
   $decl pvv $if ($call has_var (t, 0)) true false
   $decl pav $if ($call has_pa (t, 0)) true false
+  // Storage holds no place (§5.3a's A0), so the walk stops at a reference: frame storage
+  // is one, allocated storage cannot lead to one.
+  $decl fbv $if ($call is_alloc (k)) false true
   $decl n  {
     $prop tag "ref" $decl qual q  $decl inner $alloc t  $decl kind k  $decl h hv  $decl cid c
-    $decl pv pvv  $decl pa pav
+    $decl pv pvv  $decl pa pav  $decl fb fbv
   }
   $decl ret  n
 }.ret
 
 $decl t_ref   $func ($decl q "", $decl t proto_ty) $call t_ref_k (q, t, "")
 
-// §4.2a's kind. Named rather than spelled out at each site, so the one string
-// that means "allocated" lives in one place.
-$decl k_alloc  "alloc"
-$decl is_alloc $func ($decl k "") $call eq_str (k, k_alloc)
 $decl t_array_q $func ($decl e proto_ty, $decl q "") {
   // A mutable array hashes and keys as it always did, so no name moved.
   $decl hv $if ($call eq_str (q, "")) ($call hmix (17, $call hash_of (e)))
@@ -965,7 +1010,7 @@ $decl t_array_q $func ($decl e proto_ty, $decl q "") {
   $decl pav $if ($call has_pa (e, 0)) true false
   $decl n   {
     $prop tag "array" $decl elem $alloc e  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
-    $decl qual q
+    $decl qual q  $decl fb $if ($call fb_of (e, 0)) true false
   }
   $decl ret n
 }.ret
@@ -979,6 +1024,7 @@ $decl t_rec   $func ($decl b proto_ty) {
   $decl pav $if ($call has_pa (b, 0)) true false
   $decl n   {
     $prop tag "rec" $decl body $alloc b  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
+    $decl fb $if ($call fb_of (b, 0)) true false
   }
   $decl ret n
 }.ret
@@ -1016,7 +1062,7 @@ $decl t_trait_q $func ($decl ms fields.node, $decl fr P.boolean, $decl q "") {
   $decl pav $if ($call has_pa_fields (sm, 0)) true false
   $decl n   {
     $prop tag "trait" $decl members $alloc sm  $decl frame fr  $decl qual q  $decl h hv
-    $decl cid c  $decl pv pvv  $decl pa pav
+    $decl cid c  $decl pv pvv  $decl pa pav  $decl fb $if fr true false
   }
   $decl ret n
 }.ret
@@ -1032,6 +1078,7 @@ $decl t_over  $func ($decl cs tys.node) {
   $decl pav $if ($call has_pa_tys (cs, 0)) true false
   $decl n   {
     $prop tag "over" $decl cands $alloc cs  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
+    $decl fb $if ($call fb_tys (cs, 0)) true false
   }
   $decl ret n
 }.ret
@@ -1047,6 +1094,7 @@ $decl t_tmpl  $func ($decl i 0) {
   $decl pvv $if (false) true false
   $decl n   {
     $prop tag "tmpl" $decl id i  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pvv
+    $decl fb pvv
   }
   $decl ret n
 }.ret
@@ -1080,7 +1128,7 @@ $decl t_with $func ($decl b proto_ty, $decl ps props.node) {
   $decl pav $if ($call has_pa (b, 0)) true ($call has_pa_props (sp, 0))
   $decl n   {
     $prop tag "with" $decl base $alloc b  $decl props $alloc sp  $decl h hv  $decl cid c
-    $decl pv pvv  $decl pa pav
+    $decl pv pvv  $decl pa pav  $decl fb $if ($call fb_of (b, 0)) true false
   }
   $decl ret n
 }.ret
@@ -2142,11 +2190,15 @@ $decl subst_bnd $func ($decl t proto_ty, $decl k 0, $decl r proto_ty)
 // another rebuilds the whole type once per placeholder that occurs; one walk rebuilds it
 // once. Each replacement is closed and is not walked again, so `vs` must already carry
 // what a sequence would have done to it (infer.mpl's `compose_res`).
-$decl occurs_some $func ($decl t proto_ty, $decl vs vsubs.node) $match vs (
+$decl occurs_go $func ($decl t proto_ty, $decl vs vsubs.node) $match vs (
   $case {$prop tag "cons"}
-    $if ($call occurs (t, vs.head.id)) true ($call occurs_some (t, $call vsubs.val (vs.tail))),
+    $if ($call occurs (t, vs.head.id)) true ($call occurs_go (t, $call vsubs.val (vs.tail))),
   $case vs false
 )
+// Asked of every entry of an environment (infer.mpl's `env_last`), nearly all of which hold
+// no placeholder: answered once for the type rather than once per placeholder.
+$decl occurs_some $func ($decl t proto_ty, $decl vs vsubs.node)
+  $if ($call has_var (t, 0)) ($call occurs_go (t, vs)) false
 $decl subst_many $func ($decl t proto_ty, $decl vs vsubs.node)
   $if ($call occurs_some (t, vs)) ($call remap (t, $call rop ("many", 0, t_bot, vs), 0)) t
 
@@ -2162,39 +2214,8 @@ $decl subst_many $func ($decl t proto_ty, $decl vs vsubs.node)
 // carrying one. So a frame reference *is* a place, and an allocated one can never lead to
 // one. That is what makes this cheap enough to ask at every call — without it, the walk
 // went through every list and record behind a `&^`.
-$fwd frame_bound
-
-$decl frame_bound_tys $func ($decl xs tys.node, $decl i 0) $match xs (
-  $case {$prop tag "cons"}
-    $if ($call frame_bound (xs.head, 0)) true ($call frame_bound_tys (xs.tail, 0)),
-  $case xs false
-)
-
-$decl frame_bound_fields $func ($decl xs fields.node, $decl i 0) $match xs (
-  $case {$prop tag "cons"}
-    $if ($call frame_bound (xs.head.ty, 0)) true ($call frame_bound_fields (xs.tail, 0)),
-  $case xs false
-)
-
-$decl frame_bound $func ($decl t proto_ty, $decl i 0) $match t (
-  $case {$prop tag "ref"}   $call not ($call is_alloc (t.kind)),
-  $case {$prop tag "block"} ($call frame_bound_fields (t.fields, 0)),
-  $case {$prop tag "group"} ($call frame_bound_tys (t.items, 0)),
-  // §7.3 keeps captures out of the type, so the flag is the only record of
-  // them. The parameters and the result are frame-bound or not on their own
-  // account, and are checked where they stand.
-  $case {$prop tag "func"}  t.frame,
-  $case {$prop tag "array"} ($call frame_bound (t.elem, 0)),
-  $case {$prop tag "union"} ($call frame_bound_tys (t.members, 0)),
-  $case {$prop tag "inter"} ($call frame_bound_tys (t.members, 0)),
-  $case {$prop tag "rec"}   ($call frame_bound (t.body, 0)),
-  $case {$prop tag "over"}  ($call frame_bound_tys (t.cands, 0)),
-  // §6: a trait object takes the kind of what it refers to, and like a closure's
-  // captures that is not in the type, so the flag is the whole record of it.
-  $case {$prop tag "trait"} t.frame,
-  $case {$prop tag "with"}  ($call frame_bound (t.base, 0)),
-  $case t false
-)
+// A field read since `fb` (see `fb_of`), which each constructor records by this walk.
+$decl frame_bound $func ($decl t proto_ty, $decl i 0) $call fb_of (t, 0)
 
 // §5.3a for parameters. A parameter's type cannot say whether the argument is frame-bound
 // — captures are not in a function's type (§7.3) and a trait object's kind is not in its
