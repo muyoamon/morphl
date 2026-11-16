@@ -38,6 +38,8 @@ $decl c_getpid $extern "int getpid(void)" $func () 0
 $decl c_unlink $extern "int unlink(const char *)" $func ($decl p 0) 0
 $decl c_exit   $extern "void exit(int)" $func ($decl code 0) ()
 $decl c_getenv $extern "char *getenv(const char *)" $func ($decl name 0) 0
+$decl c_setenv $extern "int setenv(const char *, const char *, int)"
+                 $func ($decl name 0, $decl v 0, $decl over 0) 0
 
 $decl argv   $call args ()
 $decl nargv  $call alen (argv)
@@ -49,22 +51,34 @@ $decl env_or $func ($decl name "", $decl d "") {
                 ($call Co.or_else ($call $primitives.str_from_ptr (p, $call I.c_strlen (p)), d))
 }.ret
 
-// §9's interface cache for the children: `$XDG_RUNTIME_DIR/morphl-lsp-cache`, made if it is
-// not there, so a module that did not change since the last check is read rather than typed
-// — most of a check of a file importing the compiler. None without `$XDG_RUNTIME_DIR`:
-// `/tmp` is shared, and a stored interface is trusted as the module's type.
+// §9's interface cache for the children: under `$XDG_RUNTIME_DIR/morphl-lsp-cache`, made if
+// it is not there, so a module that did not change since the last check is read rather than
+// typed — most of a check of a file importing the compiler. The directory is this binary's
+// (`C.cache_for`, which removes every other's): a rebuilt server never reads what an older
+// one stored. None without `$XDG_RUNTIME_DIR`: `/tmp` is shared, and a stored interface is
+// trusted as the module's type.
 $decl cache_in $func ($decl rt "") {
   $decl t   $call S.text ()
   $decl w1  $call t.write (rt)
   $decl w2  $call t.write ("/morphl-lsp-cache")
-  $decl d   $call S.copy_out ($call t.view ())
   // `$XDG_RUNTIME_DIR` is the user's alone, so what is made inside it is too.
-  $decl mk  $call make_dir (d)
-  $decl ret d
+  $decl ret $call C.cache_for ($call S.copy_out ($call t.view ()))
 }.ret
-$decl cache_dir $func () {
+$decl cache_find $func () {
   $decl rt  $call env_or ("XDG_RUNTIME_DIR", "")
   $decl ret $if ($call eq_str (rt, "")) "" ($call cache_in (rt))
+}.ret
+// The server finds it once and hands it to its children in `$MORPHL_LSP_CACHE`, so a child
+// does not sum the binary again; a child run by hand finds it itself.
+$decl cache_var "MORPHL_LSP_CACHE"
+$decl cache_dir $func () {
+  $decl v   $call env_or (cache_var, "")
+  $decl ret $if ($call eq_str (v, "")) ($call cache_find ()) v
+}.ret
+$decl cache_export $func () {
+  $decl d   $call cache_find ()
+  $decl r   $call c_setenv ($call I.c_path (cache_var), $call I.c_path (d), 1)
+  $decl ret ()
 }.ret
 
 // ---------------------------------------------------------------- the checker
@@ -1507,5 +1521,5 @@ $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--refs")) ($call refs_mode ())
   ($if ($call eq_str ($call arg_at (0), "--symbols")) ($call symbols_mode ())
   ($if ($call eq_str ($call arg_at (0), "--uses")) ($call uses_mode ())
-       ($call serve ($call read_message ()))))))))
+       ($do ($call cache_export ()) ($call serve ($call read_message ())))))))))
   ""

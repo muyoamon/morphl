@@ -463,29 +463,10 @@ $decl mem $func ($decl xs strs.node, $decl x "") $match xs (
 )
 
 // Where §9's interface cache is kept for this compiler: `.morphl/iface/<n>`, `n` from a
-// checksum of the running compiler's binary, so a rebuilt compiler — whose inference may
-// type or record a module differently — never reads what another stored. Linux's `/proc`
-// names the binary (the language server's children find themselves the same way); where
-// that fails the cache is off, "".
-// The checksum's hash, or -1 when there is none.
-$decl self_sum $func ($decl r "") {
-  $decl top $call rooted (r, ".morphl/iface")
-  $decl md  $call make_dir (top)
-  $decl ck  $call concat (top, "/self")
-  $decl st  $call status_of ($call strs.cons ("sh", $call strs.cons ("-c",
-                $call strs.cons ($call concat ("cksum < /proc/$PPID/exe > '",
-                    $call concat (ck, "'")), strs.nil))))
-  $decl rf  $if ($call eq (st, 0)) ($call read_file (ck)) ($call read_file (""))
-  $decl ret $match rf ($case {$prop tag "some"} $call T.hash_str (rf.v, 0, 0), $case rf -1)
-}.ret
-$decl iface_dir $func ($decl r "") {
-  $decl n   $call self_sum (r)
-  $decl ret $if ($call lt (n, 0)) "" {
-      $decl d    $call rooted (r, $call concat (".morphl/iface/", $call int_to_str (n)))
-      $decl m2   $call make_dir (d)
-      $decl ret2 d
-    }.ret2
-}.ret
+// checksum of the running compiler's binary (`C.cache_for`, which removes every other
+// compiler's), or "" when there is none and the cache is off.
+$decl self_sum $func ($decl r "") $call C.self_sum ($call rooted (r, ".morphl/iface"))
+$decl iface_dir $func ($decl r "") $call C.cache_for ($call rooted (r, ".morphl/iface"))
 
 // The build program compiled, unless its C is what made the binary already, and run.
 $decl run_program $func ($decl r "", $decl c proto_cmd) {

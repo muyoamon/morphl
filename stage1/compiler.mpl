@@ -45,6 +45,8 @@ $decl V  $import "verify"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
 $decl array      $primitives.array
+$decl read_file  $primitives.read_file
+$decl list_dir   $primitives.list_dir
 
 // ------------------------------------------------------- what travels between
 //
@@ -72,6 +74,63 @@ $decl proto_parsed $call parsed (Pa.nodes.nil, "", "", Pa.diags.nil, I.strs.nil)
 // beside its interface and replayed on a hit (`infer.mpl`'s `load_go`).
 $decl cached $func ($decl p proto_parsed, $decl dir "")
   $call parsed_c (p.ast, p.path, p.base, p.diagnostics, p.roots, dir)
+
+// Where a binary keeps §9's interface cache under `top`, a directory its caller owns —
+// `mplc build`'s `.morphl/iface`, the language server's `morphl-lsp-cache`: `top/<n>`, `n`
+// from a checksum of the running binary, so a rebuilt compiler, whose inference may type or
+// record a module differently, never reads what another stored. Linux's `/proc` names the
+// binary, through the parent of the `sh` that sums it; the sum goes to `top/self` by way of
+// a file of the shell's own, so a reader never sees half of one.
+// The checksum's hash, or -1 when there is none.
+$decl self_sum $func ($decl top "") {
+  $decl md  $call make_dir (top)
+  $decl a   $call array (5, "")
+  $decl a0  $call at (a, 0)
+  $decl w0  $set a0 "sh"
+  $decl a1  $call at (a, 1)
+  $decl w1  $set a1 "-c"
+  $decl a2  $call at (a, 2)
+  $decl w2  $set a2 "cksum < /proc/$PPID/exe > \"$1/self.$$\" && mv -f \"$1/self.$$\" \"$1/self\""
+  $decl a3  $call at (a, 3)
+  $decl w3  $set a3 "sh"
+  $decl a4  $call at (a, 4)
+  $decl w4  $set a4 top
+  $decl r   $call run (a)
+  $decl ok  $match r ($case {$prop tag "some"} $call eq (r.v, 0), $case r false)
+  $decl rf  $call read_file ($if ok ($call concat (top, "/self")) "")
+  $decl ret $match rf ($case {$prop tag "some"} $call T.hash_str (rf.v, 0, 0), $case rf -1)
+}.ret
+$decl is_sum_file $func ($decl n "")
+  $if ($call eq_str (n, "self")) true
+      ($if ($call Pa.starts_with (n, "self."))
+           ($call I.all_digits ($call slice (n, 5, $call len (n)), 0)) false)
+// What in `top` is not this binary's: every entry but its own directory and the checksum's
+// files, `self` and `self.<pid>`, which another process may be writing.
+$decl not_ours $func ($decl own "", $decl xs I.strs.node, $decl acc I.strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call not_ours (own, $call I.strs.val (xs.tail),
+        $if ($call eq_str (xs.head, own)) acc
+            ($if ($call is_sum_file (xs.head)) acc ($call I.strs.cons (xs.head, acc)))),
+  $case xs acc
+)
+// The cache directory itself, made, or "" with no checksum (the cache is off). Whatever
+// else `top` holds goes, a binary's directory with all it stored: only that binary could
+// read it, and one is left behind by every rebuild of the compiler.
+$decl cache_for $func ($decl top "") {
+  $decl n   $call self_sum (top)
+  $decl ret $if ($call lt (n, 0)) "" {
+      $decl own  $call int_to_str (n)
+      $decl l    $call list_dir (top)
+      $decl pr   $match l (
+          $case {$prop tag "some"} $call I.remove_in (top,
+                                       $call not_ours (own, $call I.dir_names (l.v, 0, 0,
+                                           I.strs.nil), I.strs.nil)),
+          $case l 0)
+      $decl d    $call concat (top, $call concat ("/", own))
+      $decl m2   $call make_dir (d)
+      $decl ret2 d
+    }.ret2
+}.ret
 
 $decl checked $func ($decl pr IR.proto_program, $decl d Pa.diags.node)
   { $decl program pr  $decl diagnostics d }

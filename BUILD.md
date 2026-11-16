@@ -261,7 +261,11 @@ and the build program still link one `.c`:
   `.morphl/obj/`; deleting `.morphl/` is the clean.
 - **Inference reads unchanged modules' interfaces** (§9's cache, `C.cached`), in
   `.morphl/iface/<n>`, `n` a checksum of the compiler's own binary (`/proc/$PPID/exe`), so a
-  rebuilt compiler never reads another's. `check` used to leave the cache off because
+  rebuilt compiler never reads another's. The cache is pruned as it is used (`C.cache_for`):
+  a build removes every other binary's directory, since nothing will read it again, and
+  storing a module's interface removes that module's interfaces at other fingerprints, so
+  the directory holds one per module rather than one per edit. The language server keeps
+  its cache the same way, under `$XDG_RUNTIME_DIR/morphl-lsp-cache/<n>`. `check` used to leave the cache off because
   lowering needs more than a module's type: the keys its typing records (`ualloc`'s
   overload choices, constructor notes, allocator sites, member facts). Those are stored beside
   the interface and replayed on a hit, and a specialisation's keys are kept by its memo key

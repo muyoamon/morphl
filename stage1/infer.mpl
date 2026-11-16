@@ -29,6 +29,8 @@ $decl P  $import "prelude"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
 $decl read_file  $primitives.read_file
+$decl list_dir   $primitives.list_dir
+$decl array      $primitives.array
 
 $decl not P.not
 $decl and P.and
@@ -5257,12 +5259,99 @@ $decl keys_dec $func ($decl s "", $decl i 0, $decl n 0, $decl acc strs.node)
                $call add ($call mul (n, 10), $call sub ($call byte (s, i), 48)), acc)))
       ($call strs.reverse (acc, strs.nil))
 
+// A directory's entries as `list_dir` gives them, each followed by a NUL and a
+// directory's with a `/` before it: the names, the `/` dropped, last first.
+$decl bare_name $func ($decl n "")
+  $if ($call lt (0, $call len (n)))
+      ($if ($call eq_int ($call byte (n, $call sub ($call len (n), 1)), 47))
+           ($call slice (n, 0, $call sub ($call len (n), 1))) n)
+      n
+$decl dir_names $func ($decl s "", $decl i 0, $decl from 0, $decl acc strs.node)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq_int ($call byte (s, i), 0))
+           ($call dir_names (s, $call add (i, 1), $call add (i, 1),
+               $call strs.cons ($call bare_name ($call slice (s, from, i)), acc)))
+           ($call dir_names (s, $call add (i, 1), from, acc)))
+      acc
+
+// Entries `xs` of directory `d` removed, a directory with what it holds, by one `rm`
+// through BOOTSTRAP §2's `run` — no shell, so no name needs quoting. None runs nothing,
+// and a failure is ignored: the cache is an optimisation.
+$decl rm_fill $func ($decl a $call array (0, ""), $decl d "", $decl xs strs.node, $decl i 0)
+  $match xs (
+    $case {$prop tag "cons"}
+      $do {
+        $decl c   $call at (a, i)
+        $decl w   $set c ($call concat (d, $call concat ("/", xs.head)))
+        $decl ret ()
+      }.ret ($call rm_fill (a, d, $call strs.val (xs.tail), $call add (i, 1))),
+    $case xs ()
+  )
+$decl remove_in $func ($decl d "", $decl xs strs.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl a   $call array ($call add (3, $call strs.length (xs, 0)), "")
+    $decl c0  $call at (a, 0)
+    $decl w0  $set c0 "rm"
+    $decl c1  $call at (a, 1)
+    $decl w1  $set c1 "-rf"
+    $decl c2  $call at (a, 2)
+    $decl w2  $set c2 "--"
+    $decl f   $call rm_fill (a, d, xs, 3)
+    $decl r   $call run (a)
+    $decl ret 0
+  }.ret,
+  $case xs 0
+)
+
+// `s` without the suffix `x`, or "" when it does not end so.
+$decl less_suffix $func ($decl s "", $decl x "")
+  $if ($call lt ($call len (s), $call len (x))) ""
+      ($if ($call eq_str ($call slice (s, $call sub ($call len (s), $call len (x)), $call len (s)),
+                          x))
+           ($call slice (s, 0, $call sub ($call len (s), $call len (x)))) "")
+$decl all_digits $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call lt ($call byte (s, i), 48)) false
+           ($if ($call lt (57, $call byte (s, i))) false ($call all_digits (s, $call add (i, 1)))))
+      ($call lt (0, $call len (s)))
+// Whether entry `n` is module `kn`'s interface or keys at a fingerprint other than `h`:
+// `kn.<digits>.iface` or `.iface.keys`. A module name holds no `.`, so another module's
+// entry never reads as one.
+$decl stale_entry $func ($decl kn "", $decl h "", $decl n "") {
+  $decl kp  $call concat (kn, ".")
+  $decl k   $call len (kp)
+  $decl ret $if ($call lt ($call len (n), k)) false
+      ($if ($call eq_str ($call slice (n, 0, k), kp)) {
+          $decl rest $call slice (n, k, $call len (n))
+          $decl a    $call less_suffix (rest, ".iface.keys")
+          $decl mid  $if ($call eq_str (a, "")) ($call less_suffix (rest, ".iface")) a
+          $decl ret2 $if ($call all_digits (mid, 0)) ($call not ($call eq_str (mid, h))) false
+        }.ret2 false)
+}.ret
+$decl stale_of $func ($decl kn "", $decl h "", $decl xs strs.node, $decl acc strs.node)
+  $match xs (
+    $case {$prop tag "cons"}
+      $call stale_of (kn, h, $call strs.val (xs.tail),
+          $if ($call stale_entry (kn, h, xs.head)) ($call strs.cons (xs.head, acc)) acc),
+    $case xs acc
+  )
+
 $decl iface_write $func ($decl cx proto_ctx, $decl key "", $decl h 0, $decl str "",
                          $decl ks strs.node) {
   // The keys first: an interface without them is not a hit, so a write cut short between
   // the two leaves a miss rather than a module whose keys are lost.
   $decl wk $call write_file ($call keys_file (cx, key, h), $call keys_enc (ks, strs.nil))
   $decl w $call write_file ($call iface_file (cx, key, h), str)
+  // The module's interfaces at other fingerprints go: it has changed since they were
+  // stored, so only going back to that source would read one again, and a cache kept
+  // across every edit grows without end.
+  $decl dir $call sval (cx.cdir)
+  $decl l   $call list_dir (dir)
+  $decl pr  $match l (
+      $case {$prop tag "some"} $call remove_in (dir, $call stale_of ($call key_name (cx, key),
+                                   $call int_to_str (h), $call dir_names (l.v, 0, 0, strs.nil),
+                                   strs.nil)),
+      $case l 0)
   // A failed write is not an error: the cache is an optimisation, and a build that
   // cannot write one must still compile.
   $decl ret $match w ($case {$prop tag "err"} 0, $case w 0)
