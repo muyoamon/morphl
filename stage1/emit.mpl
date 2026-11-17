@@ -38,6 +38,7 @@ $decl IR $import "ir"
 // §8's operations that allocate a string, reached through `$primitives` (TEXT.md).
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
+$decl array      $primitives.array
 
 $decl not P.not
 $decl and P.and
@@ -5184,9 +5185,9 @@ $decl cut_file $func ($decl st proto_est, $decl ts T.tys.node, $decl next "",
 // many, never a missing one. Each is guarded by its key, so the outputs still concatenate
 // into one valid unit (`sole_text`, which also drops the repeats).
 
-// An entry of the three tries below: a name and the chunks declaring it (`ints`), a chunk
-// by its position (`idx`; its key as `name`, its `text`, and as `ints` what it names), or a
-// position in a set.
+// An entry of the name tries below (a name and the chunks declaring it, `ints`), or of the
+// store, a chunk by its position (`idx`; its key as `name`, its `text`, and as `ints` what
+// it names).
 $decl dent $func ($decl k 0, $decl n "", $decl t "", $decl xs IR.ints.node)
   { $decl idx k  $decl name n  $decl text t  $decl ints xs }
 $decl proto_dent $call dent (-1, "", "", IR.ints.nil)
@@ -5225,11 +5226,6 @@ $decl by_name $func ($decl xs dents.node, $decl n "") $match xs (
     $if ($call eq_str (xs.head.name, n)) xs.head ($call by_name ($call dents.val (xs.tail), n)),
   $case xs proto_dent
 )
-$decl by_idx $func ($decl xs dents.node, $decl k 0) $match xs (
-  $case {$prop tag "cons"}
-    $if ($call eq_int (xs.head.idx, k)) xs.head ($call by_idx ($call dents.val (xs.tail), k)),
-  $case xs proto_dent
-)
 $decl name_b $func ($decl n "") $call mod ($call T.key_hash (n), 1021)
 // A name's entry, or `proto_dent` (`idx` -1).
 $decl nm_get $func ($decl tr dtrie, $decl n "")
@@ -5240,11 +5236,23 @@ $decl nm_add $func ($decl tr dtrie, $decl n "", $decl k 0) {
   $decl ret $call dt_add (tr, $call name_b (n), 0,
                 $call dent (0, n, "", $call IR.ints.cons (k, $call IR.ints.val (e.ints))))
 }.ret
-$decl at_k $func ($decl tr dtrie, $decl k 0)
-  $call by_idx ($call dt_items (tr, $call mod (k, 1021), 0), k)
-$decl has_k $func ($decl tr dtrie, $decl k 0) $call lt (-1, ($call at_k (tr, k)).idx)
-$decl put_k $func ($decl tr dtrie, $decl e proto_dent)
-  $call dt_add (tr, $call mod (e.idx, 1021), 0, e)
+
+// A finished name trie as an array of its 1,021 buckets, and the chunks as an array by
+// position: `with_decls` asks for a name at every identifier of every output, and ten
+// branches a lookup were 8% of a warm `mplc build morphl-lsp`. Both are made once per
+// program, after the tries are complete, and never change.
+$decl fl_empty $call array (0, dents.node)
+$decl st_empty $call array (0, proto_dent)
+$decl fl_fill $func ($decl tr dtrie, $decl a fl_empty, $decl b 0)
+  $if ($call lt (b, 1021))
+      ($do ($set ($call at (a, b)) ($call dt_items (tr, b, 0)))
+           ($call fl_fill (tr, a, $call add (b, 1))))
+      a
+$decl flat_of $func ($decl tr dtrie) $call fl_fill (tr, $call array (1021, dents.node), 0)
+// A name's entry, or `proto_dent`, as `nm_get`. `fl_empty` holds nothing.
+$decl fl_get $func ($decl a fl_empty, $decl n "")
+  $if ($call lt (0, $call alen (a)))
+      ($call by_name ($call dents.val ($call at (a, $call name_b (n))), n)) proto_dent
 
 // The `mpl_` identifiers in C text `s`, newest first, repeats and all: a letter, digit, `_`
 // or `$` run that starts with `mpl_` — `$` because a default's wrapper is named after the
@@ -5256,17 +5264,17 @@ $decl is_idc $func ($decl c 0)
   ($if ($call lt (c, 97)) false ($call lt (c, 123))))))))
 // With `xs`, a C symbol an `$extern` declares (`xsyms`) is taken too: a direct call
 // names the symbol and nothing `mpl_`.
-$decl took $func ($decl s "", $decl from 0, $decl i 0, $decl acc strs.node, $decl xs dtrie,
+$decl took $func ($decl s "", $decl from 0, $decl i 0, $decl acc strs.node, $decl xs fl_empty,
                   $decl anyx P.boolean) {
   $decl mp  $if ($call lt ($call add (from, 4), i))
                 ($call eq_str ($call slice (s, from, $call add (from, 4)), "mpl_")) false
   $decl ret $if mp ($call strs.cons ($call slice (s, from, i), acc))
-                ($if anyx ($if ($call lt (-1, ($call nm_get (xs, $call slice (s, from, i))).idx))
+                ($if anyx ($if ($call lt (-1, ($call fl_get (xs, $call slice (s, from, i))).idx))
                                ($call strs.cons ($call slice (s, from, i), acc)) acc)
                      acc)
 }.ret
 $decl ids_go $func ($decl s "", $decl n 0, $decl i 0, $decl from -1, $decl acc strs.node,
-                    $decl xs dtrie, $decl anyx P.boolean)
+                    $decl xs fl_empty, $decl anyx P.boolean)
   $if ($call lt (i, n))
       ($if ($call is_idc ($call byte (s, i)))
            ($call ids_go (s, n, $call add (i, 1), $if ($call lt (from, 0)) i from, acc, xs, anyx))
@@ -5274,9 +5282,9 @@ $decl ids_go $func ($decl s "", $decl n 0, $decl i 0, $decl from -1, $decl acc s
                           $if ($call lt (from, 0)) acc ($call took (s, from, i, acc, xs, anyx)),
                           xs, anyx)))
       ($if ($call lt (from, 0)) acc ($call took (s, from, i, acc, xs, anyx)))
-$decl ids_x $func ($decl s "", $decl xs dtrie, $decl anyx P.boolean)
+$decl ids_x $func ($decl s "", $decl xs fl_empty, $decl anyx P.boolean)
   $call ids_go (s, $call len (s), 0, -1, strs.nil, xs, anyx)
-$decl ids_of $func ($decl s "") $call ids_x (s, dt_nil, false)
+$decl ids_of $func ($decl s "") $call ids_x (s, fl_empty, false)
 
 $decl names_in $func ($decl tr dtrie, $decl ns strs.node) $match ns (
   $case {$prop tag "cons"} $call names_in ($call nm_add (tr, ns.head, -1), ns.tail),
@@ -5313,20 +5321,20 @@ $decl ints_onto $func ($decl xs IR.ints.node, $decl acc IR.ints.node) $match xs 
     $call ints_onto ($call IR.ints.val (xs.tail), $call IR.ints.cons (xs.head, acc)),
   $case xs acc
 )
-$decl refs $func ($decl tr dtrie, $decl ns strs.node, $decl acc IR.ints.node) $match ns (
+$decl refs $func ($decl tr fl_empty, $decl ns strs.node, $decl acc IR.ints.node) $match ns (
   $case {$prop tag "cons"}
-    $call refs (tr, ns.tail, $call ints_onto ($call IR.ints.val (($call nm_get (tr, ns.head)).ints),
+    $call refs (tr, ns.tail, $call ints_onto ($call IR.ints.val (($call fl_get (tr, ns.head)).ints),
                                               acc)),
   $case ns acc
 )
 // Each chunk by position: its key, its text, and the chunks it names.
-$decl build_store $func ($decl tr dtrie, $decl cs chunks.node, $decl k 0, $decl acc dtrie,
-                         $decl xs dtrie, $decl anyx P.boolean)
+$decl build_store $func ($decl tr fl_empty, $decl cs chunks.node, $decl k 0, $decl acc st_empty,
+                         $decl xs fl_empty, $decl anyx P.boolean)
   $match cs (
     $case {$prop tag "cons"}
-      $call build_store (tr, $call chunks.val (cs.tail), $call add (k, 1),
-          $call put_k (acc, $call dent (k, cs.head.key, cs.head.text,
-              $call refs (tr, $call ids_x (cs.head.text, xs, anyx), IR.ints.nil))), xs, anyx),
+      $do ($set ($call at (acc, k)) ($call dent (k, cs.head.key, cs.head.text,
+              $call refs (tr, $call ids_x (cs.head.text, xs, anyx), IR.ints.nil))))
+          ($call build_store (tr, $call chunks.val (cs.tail), $call add (k, 1), acc, xs, anyx)),
     $case cs acc
   )
 // The C symbols `$extern`s declare: each `x_` chunk's first name (`emit_xts`).
@@ -5354,36 +5362,39 @@ $decl always_of $func ($decl cs chunks.node, $decl k 0, $decl acc IR.ints.node) 
   $case cs acc
 )
 
-$decl dctx $func ($decl s dtrie, $decl m dtrie, $decl a IR.ints.node, $decl n 0,
-                  $decl x dtrie, $decl ax P.boolean)
+$decl dctx $func ($decl s st_empty, $decl m fl_empty, $decl a IR.ints.node, $decl n 0,
+                  $decl x fl_empty, $decl ax P.boolean)
   { $decl store s  $decl map m  $decl always a  $decl count n  $decl xsyms x  $decl anyx ax }
-$decl proto_dctx $call dctx (dt_nil, dt_nil, IR.ints.nil, 0, dt_nil, false)
+$decl proto_dctx $call dctx (st_empty, fl_empty, IR.ints.nil, 0, fl_empty, false)
 
-// The chunks `work` names, and theirs, as a set of positions.
-$decl close $func ($decl store dtrie, $decl work IR.ints.node, $decl sel dtrie) $match work (
-  $case {$prop tag "cons"}
-    $if ($call has_k (sel, work.head)) ($call close (store, $call IR.ints.val (work.tail), sel))
-        ($call close (store,
-             $call ints_onto ($call IR.ints.val (($call at_k (store, work.head)).ints),
-                              $call IR.ints.val (work.tail)),
-                      $call put_k (sel, $call dent (work.head, "", "", IR.ints.nil)))),
-  $case work sel
-)
+// The chunks `work` names, and theirs, marked 1 in `sel` (one entry per chunk).
+$decl close $func ($decl store st_empty, $decl work IR.ints.node, $decl sel $call array (0, 0))
+  $match work (
+    $case {$prop tag "cons"}
+      $if ($call eq_int ($call at (sel, work.head), 1))
+          ($call close (store, $call IR.ints.val (work.tail), sel))
+          ($do ($set ($call at (sel, work.head)) 1)
+               ($call close (store,
+                   $call ints_onto ($call IR.ints.val (($call at (store, work.head)).ints),
+                                    $call IR.ints.val (work.tail)), sel))),
+    $case work sel
+  )
 $decl guarded $func ($decl e proto_dent)
   $call P.join_strs ($call strs.cons ("#ifndef MPLH_", $call strs.cons (e.name,
       $call strs.cons ("\n#define MPLH_", $call strs.cons (e.name, $call strs.cons ("\n",
       $call strs.cons (e.text, $call strs.cons ("#endif /* MPLH */\n", strs.nil))))))))
 // The chunks in `sel`, in order, newest first.
-$decl taken $func ($decl x proto_dctx, $decl sel dtrie, $decl k 0, $decl acc strs.node)
+$decl taken $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl k 0,
+                   $decl acc strs.node)
   $if ($call lt (k, x.count))
       ($call taken (x, sel, $call add (k, 1),
-          $if ($call has_k (sel, k))
-              ($call strs.cons ($call guarded ($call at_k (x.store, k)), acc)) acc))
+          $if ($call eq_int ($call at (sel, k), 1))
+              ($call strs.cons ($call guarded ($call at (x.store, k)), acc)) acc))
       acc
 // Output text `t` with the declarations it names in front.
 $decl with_decls $func ($decl x proto_dctx, $decl t "") {
   $decl sel $call close (x.store, $call refs (x.map, $call ids_x (t, x.xsyms, x.anyx), x.always),
-                         dt_nil)
+                         $call array (x.count, 0))
   $decl ret $call P.join_chunks ($call strs.cons (t, $call taken (x, sel, 0, strs.nil)))
 }.ret
 $decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl acc IR.ofiles.node)
@@ -6054,11 +6065,12 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   // why it is the one place `runtime_state` is defined.
   $decl bdy $call cut_file (st, ts, "h", false)
   $decl cs  $call chunks.reverse ($call chunks.val (st.chs), chunks.nil)
-  $decl dm  $call build_map (dt_nil, cs, 0)
-  $decl xsy $call xsyms_of (cs, dt_nil)
+  $decl dm  $call flat_of ($call build_map (dt_nil, cs, 0))
+  $decl xsy $call flat_of ($call xsyms_of (cs, dt_nil))
   $decl anx $call has_xchunk (cs)
-  $decl dx  $call dctx ($call build_store (dm, cs, 0, dt_nil, xsy, anx), dm,
-                $call always_of (cs, 0, IR.ints.nil), $call chunks.length (cs, 0), xsy, anx)
+  $decl nch $call chunks.length (cs, 0)
+  $decl dx  $call dctx ($call build_store (dm, cs, 0, $call array (nch, proto_dent), xsy, anx),
+                dm, $call always_of (cs, 0, IR.ints.nil), nch, xsy, anx)
   $decl ret   $call IR.ofiles.cons ($call IR.ofile ("mpl.h", hdr),
                 $call append_ofiles ($call decls_all (dx, mfs, IR.ofiles.nil),
                     $call IR.ofiles.cons ($call IR.ofile ("main.c", $call with_decls (dx, bdy)),

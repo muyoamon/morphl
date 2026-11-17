@@ -3360,3 +3360,27 @@ Each extra unit costs ~0.2s of fixed `cc` work — `lower.c`'s parts take 16.9�
 its 15.3–15.5s whole, measured back to back — so the cold build is now bound by throughput,
 not by the largest unit. The parts repeat only the runtime's statics, which `cc` drops.
 
+
+## A warm `mplc build morphl-lsp`, the tables: 4.23s → 3.80s (2026-11-17)
+
+Nothing edited, every object cached; five runs each, back to back, in two copies of
+the project (two compilers in one project prune each other's interface caches, which
+read as 5.7s). Medians 4.23s and 3.80s, −10%. With frame pointers, lowering is ~60% of the
+run and flat; what came off was the table walks, and the compiler now uses §8's arrays
+for the first time:
+
+| self | what | now |
+|---|---|---|
+| ~8% | emit's `with_decls`: a ten-level `dtrie` walk per identifier of every output (`nm_get` from `took` and `refs`) and per chunk (`at_k`, `has_k` in `close`/`taken`) | the finished name tries flattened to 1,021-bucket arrays (`flat_of`), the chunks an array by position, and the selection an `Int` array per output |
+| ~3% | `ir.mpl`'s trie (the type index `tytrie`, `tyix`, emit's `hx`/`ix`): ten levels, 840K lookups at ~2.8 entries a bucket | branches of 32 children in an array, two levels; `trie_add` copies the one it changes, so it stays persistent for `put_snap` |
+| ~2% | `types.mpl`'s eight class-keyed tables (`ctable`, `rtable`, `ktable`, `bttable`, `mktable`, `untable`, `cntable`, `xtable`): fourteen levels each | 16,381-bucket arrays written in place — a `cid` is never reused or rolled back, so they never needed to be persistent |
+
+The emitted C is byte-identical for the compiler and the language server. What is left is
+lowering's own walks — `lookup`'s environment scan and its `pt_find`, `find_fld`,
+`mx_find`, `dx_find`, each ~1–2% — which are persistent because `put_snap` rolls them
+back, and `unroll` (~1.9%), whose self time is the dispatch of calls that mostly answer a
+non-`μ` unchanged.
+
+A compiler built at `-O1` overflows the default 8 MB stack on `mplc
+lsp/morphl_lsp.mpl` (the committed one too; it runs with `ulimit -s unlimited`), which
+`-O2` does not: another reason the cold-build `-O1` stays opt-in.

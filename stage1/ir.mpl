@@ -45,6 +45,7 @@ $decl T $import "types"
 // §8's operations that allocate a string, reached through `$primitives` (TEXT.md).
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
+$decl array      $primitives.array
 
 $decl not P.not
 
@@ -524,8 +525,9 @@ $decl proto_program $call program (T.tys.nil, fns.nil, groups.nil, 0, effects.ni
 // `CLAUDE.md` named the fix and called it unreachable — "what interning actually
 // wants is a content-addressed map, hash to bucket, which needs integer arrays,
 // and BOOTSTRAP §2 keeps the root block's arrays monomorphic at `Str`". True of
-// an *array*; a **trie** needs no arrays, only blocks. Ten levels give 1,024
-// buckets, so ~6 entries a bucket against a 229-entry scan.
+// an *array*; a **trie** needs no arrays, only blocks. Ten levels gave 1,024
+// buckets, so ~6 entries a bucket against a 229-entry scan. (The arrays are
+// generic now, STDLIB.md P3, and a branch holds its children in one: below.)
 //
 // It is an *index*, not a replacement: §9.3 makes a type's identity its position,
 // so the banker's queue still answers `ty_at` and `all_types`. The trie answers
@@ -541,16 +543,17 @@ $decl tyent       $func ($decl i 0, $decl t T.proto_ty) { $decl idx i  $decl ty 
 $decl proto_tyent $call tyent (0, T.t_bot)
 $decl tyents      $specialize P.list proto_tyent
 
-// §5.5: the recursion passes through storage, which is what gives it a layout.
-// §4.8a makes this evaluate to the first member, an empty leaf — the empty trie.
+// §5.5: the recursion passes through storage — a leaf's list, and a branch's children
+// as an array's elements — which is what gives it a layout. §4.8a makes this evaluate to
+// the first member, an empty leaf: the empty trie. The `$union`'s second member is a
+// type-only position, so its array's example may name the trie in progress.
 $decl proto_trie $union (
   { $prop tag "leaf"   $decl items $alloc tyents.node },
-  { $prop tag "branch" $decl lo $alloc proto_trie  $decl hi $alloc proto_trie }
+  { $prop tag "branch" $decl kids $call array (0, proto_trie) }
 )
 
 $decl trie_leaf $func ($decl b tyents.node) { $prop tag "leaf" $decl items $alloc b }
-$decl trie_branch $func ($decl l proto_trie, $decl h proto_trie)
-  { $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h }
+$decl trie_branch $func ($decl ks $call array (0, proto_trie)) { $prop tag "branch" $decl kids ks }
 $decl trie_empty $call trie_leaf (tyents.nil)
 
 // §5.4 keeps a boxed field a reference where nothing expects a value, and a
@@ -561,7 +564,14 @@ $decl tval_trie $func ($decl x proto_trie) x
 // 1,021 is prime, which spreads the low bits: `hash_of` answers a small per-tag
 // constant for each of the nineteen leaf types, and those would otherwise all
 // land in one bucket.
-$decl trie_depth 10
+//
+// **A branch has 32 children, in an array, so a bucket is two levels down** (`trie_fan`,
+// `trie_depth`). It had two, in `lo`/`hi`, and ten levels: lowering the language server's
+// closure asks 840K times at ~2.8 entries a bucket, so the descent was the cost, ~5% of a
+// warm `mplc build`. An array is never written once its branch is built — `trie_add` copies
+// the one it changes — so the trie is as persistent as it was.
+$decl trie_fan   32
+$decl trie_depth 2
 $decl bucket_of  $func ($decl h 0) $call mod (h, 1021)
 
 // §4.7's catch-all pattern is a *name*, so it denotes the whole scrutinee and does
@@ -584,29 +594,33 @@ $decl trie_scan $func ($decl xs tyents.node, $decl t T.proto_ty) $match xs (
 // is correct.
 $decl trie_find $func ($decl tr proto_trie, $decl b 0, $decl t T.proto_ty) $match tr (
   $case {$prop tag "branch"}
-    $if ($call eq_int ($call mod (b, 2), 0))
-        ($call trie_find ($call tval_trie (tr.lo), $call div (b, 2), t))
-        ($call trie_find ($call tval_trie (tr.hi), $call div (b, 2), t)),
+    $call trie_find ($call tval_trie ($call at (tr.kids, $call mod (b, trie_fan))),
+                     $call div (b, trie_fan), t),
   $case tr ($call trie_scan ($call trie_items (tr), t))
 )
 
-$decl trie_kid $func ($decl tr proto_trie, $decl hi P.boolean) $match tr (
-  $case {$prop tag "branch"} ($call tval_trie ($if hi tr.hi tr.lo)),
-  $case tr trie_empty
-)
+// A fresh copy of a branch's children, or `trie_fan` empty ones under a leaf (which,
+// above the bottom, is an empty subtree).
+$decl kids_copy $func ($decl src $call array (0, proto_trie), $decl dst $call array (0, proto_trie),
+                       $decl i 0)
+  $if ($call lt (i, $call alen (src)))
+      ($do ($set ($call at (dst, i)) ($call at (src, i)))
+           ($call kids_copy (src, dst, $call add (i, 1))))
+      dst
+$decl kids_of $func ($decl tr proto_trie) {
+  $decl ks  $call array (trie_fan, proto_trie)
+  $decl ret $match tr ($case {$prop tag "branch"} ($call kids_copy (tr.kids, ks, 0)), $case tr ks)
+}.ret
 
-// Rebuilds one path of `trie_depth` nodes, which for 6,348 types is ~60k blocks
-// over the whole run — against the 275M comparisons it removes.
+// Rebuilds one path of `trie_depth` branches, copying each one's children.
 $decl trie_add $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_tyent)
   $if ($call not ($call lt (d, trie_depth)))
       ($call trie_leaf ($call tyents.cons (e, $call trie_items (tr)))) {
-        $decl lo $call trie_kid (tr, false)
-        $decl hi $call trie_kid (tr, true)
-        $decl up $call eq_int ($call mod (b, 2), 0)
-        $decl b2 $call div (b, 2)
-        $decl d2 $call add (d, 1)
-        $decl ret  $if up ($call trie_branch ($call trie_add (lo, b2, d2, e), hi))
-                        ($call trie_branch (lo, $call trie_add (hi, b2, d2, e)))
+        $decl ks  $call kids_of (tr)
+        $decl i   $call mod (b, trie_fan)
+        $decl w   $set ($call at (ks, i)) ($call trie_add ($call tval_trie ($call at (ks, i)),
+                      $call div (b, trie_fan), $call add (d, 1), e))
+        $decl ret $call trie_branch (ks)
       }.ret
 
 // The same trie as an **index**: entry `i` of a table, filed under `i mod 1021`, the
@@ -628,9 +642,8 @@ $decl ix_ty $func ($decl xs tyents.node, $decl i 0) $match xs (
 )
 $decl ix_leaf $func ($decl tr proto_trie, $decl b 0) $match tr (
   $case {$prop tag "branch"}
-    $if ($call eq_int ($call mod (b, 2), 0)) ($call ix_leaf ($call tval_trie (tr.lo), $call div (b,
-        2)))
-        ($call ix_leaf ($call tval_trie (tr.hi), $call div (b, 2))),
+    $call ix_leaf ($call tval_trie ($call at (tr.kids, $call mod (b, trie_fan))),
+                   $call div (b, trie_fan)),
   $case tr ($call trie_items (tr))
 )
 // Whether entry `i` is present, and the type at it (⊥ when absent — ask `ix_has` first

@@ -94,7 +94,7 @@ $decl tt_find $func ($decl tr ttrie, $decl b 0) $match tr (
         ($call tt_find ($call tt_val (tr.hi), $call div (b, 2))),
   $case tr ($call tt_items (tr))
 )
-// The one empty leaf every absent child shares, as `T.rt_nil`.
+// The one empty leaf every absent child shares.
 $decl tt_nil $call tt_leaf (tents.nil)
 $decl tt_kid $func ($decl tr ttrie, $decl hi P.boolean) $match tr (
   $case {$prop tag "branch"} ($call tt_val ($if hi tr.hi tr.lo)),
