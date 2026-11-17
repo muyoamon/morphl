@@ -270,6 +270,16 @@ and the build program still link one `.c`:
   every argument single-quoted. A failure is reported once all have finished, as `cc exited
   with status N compiling K units`; what compiled stays cached. A cold `mplc build
   morphl-lsp` (22 objects, 8 CPUs) went from 59.0s to 34.5s.
+- **A big module's output is several units** (`emit_parts`): a module of 400 functions or
+  more has its bodies cut after a function once a part holds 192 KB and the function's name
+  hashes to 0 mod 8, or once it holds 512 KB. The boundaries follow the text, so an edit
+  recompiles its own part and not the module, and the module's functions are all external,
+  since one part calls into another. The language server's 22 objects became 40: a cold
+  build went from ~27s to 21.5–23.7s on 4 cores (the `cc` phase is now bound by
+  throughput, 57s of CPU, not by `lower.c`'s 14s), and an edit to `lower.mpl` from 20.6s
+  to 7.1–7.7s. A target that wants a faster cold build more than a faster binary can pass
+  `-O1` through `cc`, which comes after the `-O2`: the `cc` phase takes 10.7s rather than
+  17.3s, and the compiler compiled so runs ~22% slower.
 - A unit's name is FNV-1a of its first line, the header and its text (`text_hash`), and the
   build program's of its C; a hit still compares the `.c` it names, so a collision costs a
   compile.

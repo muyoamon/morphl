@@ -3335,3 +3335,28 @@ What the time was, by direct caller, and what it is now (each a list scanned per
 The emitted C is byte-identical for the compiler, the language server and nine fixtures.
 Object and build-program names changed with the hash, so the first build after it
 recompiles everything once.
+
+## A cold `mplc build morphl-lsp`, and an edit to a big module (2026-11-17)
+
+4 cores, 8 threads (i7-8565U). A cold build was ~27s: `cc` took ~23s of it, 48s of CPU at
+`-O2` (27.6s at `-O1`), and one unit, `lower.c` (2.2 MB, 812 functions), took 14s alone,
+so 8 jobs finished everything else and waited for it. `-ftime-report` spread the 14s over
+every optimisation pass (parsing 0.2s, `scheduling 2` 14%), and no function was over 3,300
+lines, so nothing one flag or one function would fix. A compiler built at `-O1` emits
+the same C 22% slower (5.6s against 4.6s on a self-emit), so `-O1` is not the default.
+
+Cutting a module of 400+ functions into parts of 192–512 KB (`emit_parts`, boundaries by
+function-name hash) made 40 units of at most 2.85s each:
+
+| | before | after |
+|---|---|---|
+| cold build | ~27s | 21.5–23.7s |
+| warm, nothing edited | 3.96s | 3.87–4.03s |
+| warm, one string in `lower.mpl` | 20.6s | 7.1–7.7s |
+| `cc` phase alone, 8 jobs | 21.2s | 17.3s (10.7s at `-O1`) |
+| `cc` CPU, serial | 48s | 57s |
+
+Each extra unit costs ~0.2s of fixed `cc` work — `lower.c`'s parts take 16.9–17.4s against
+its 15.3–15.5s whole, measured back to back — so the cold build is now bound by throughput,
+not by the largest unit. The parts repeat only the runtime's statics, which `cc` drops.
+

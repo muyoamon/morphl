@@ -204,6 +204,9 @@ $decl estate $func () {
   $decl notes  $mut $alloc Pa.diags.node
   // The modules with an output, hence an `mpl_init_<mod>` an `$import` may call.
   $decl imods  $mut $alloc strs.node
+  // The modules whose bodies are cut into several outputs (`emit_parts`). Every function
+  // of one has external linkage, since a body in one part may call a function in another.
+  $decl splits $mut $alloc strs.node
   // §7.4's function adapters for the output being emitted: the module it is named
   // after, every pair seen so far, and the ones whose shim is not written yet.
   $decl admod  $mut $alloc ""
@@ -3280,6 +3283,10 @@ $decl has_str $func ($decl xs strs.node, $decl n "") $match xs (
     $if ($call eq_str (xs.head, n)) true ($call has_str (xs.tail, n)),
   $case xs false
 )
+// Whether another output may call `f`: a module member (`pub`), or any function of a module
+// whose bodies are cut into parts.
+$decl ext_fn $func ($decl st proto_est, $decl f IR.proto_fn)
+  $if f.pub true ($call has_str ($call strs.val (st.splits), f.mod))
 
 // §4.14's "effects run once, at first import": an `$import` is lowered to `init:<module>`
 // before its record (lowering's `init_first`), and this is the call — to the module's
@@ -4432,7 +4439,7 @@ $decl emit_fn $func ($decl st proto_est, $decl i 0, $decl f IR.proto_fn, $decl t
   // `static` unless the function is a module member. §4.14 makes a projection onto a
   // module the only way to name one across that edge, so `pub` is a property of the
   // function alone — which is what lets a module's text be cached on its own source.
-  $decl h0  $call say (st, $call concat ($if f.pub "\n" "\nstatic ",
+  $decl h0  $call say (st, $call concat ($if ($call ext_fn (st, f)) "\n" "\nstatic ",
                 $call concat ($call c_type (st, ts, f.result),
                 $call concat (" ", $call concat ($call fn_name (st, i), "(void *env")))))
   $decl h1 $call emit_params (st, f.params, ts, 0, false)
@@ -4521,7 +4528,7 @@ $decl emit_wrappers $func ($decl st proto_est, $decl fs IR.fns.node, $decl g IR.
     // `T.sub` are both members of one — and its linkage has to match what the header
     // declared. The group *function* (`mpl_grpN`) stays `static`: it has no name outside
     // this file, because §4.14 keeps a tail-call cycle inside one module.
-    $decl h0 $call say (st, $call concat ($if f.pub "\n" "\nstatic ",
+    $decl h0 $call say (st, $call concat ($if ($call ext_fn (st, f)) "\n" "\nstatic ",
                  $call concat ($call c_type (st, ts, f.result),
                  $call concat (" ", $call concat ($call fn_name (st, g.head), "(void *env")))))
     $decl h1 $call emit_params (st, $call IR.ints.val (f.params), ts, 0, false)
@@ -4643,7 +4650,7 @@ $decl emit_wrappers_gen $func ($decl st proto_est, $decl fs IR.fns.node, $decl g
   $case {$prop tag "cons"} {
     $decl f  $call fn_at (fs, g.head)
     $decl rc $call c_type (st, ts, f.result)
-    $decl h0 $call say (st, $call concat ($if f.pub "\n" "\nstatic ",
+    $decl h0 $call say (st, $call concat ($if ($call ext_fn (st, f)) "\n" "\nstatic ",
                  $call concat (rc, $call concat (" ",
                  $call concat ($call fn_name (st, g.head), "(void *env")))))
     $decl h1 $call emit_params (st, $call IR.ints.val (f.params), ts, 0, false)
@@ -4740,7 +4747,7 @@ $decl emit_groups $func ($decl st proto_est, $decl fs IR.fns.node, $decl gs IR.g
 $decl emit_protos $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
                          $decl i 0, $decl md "", $decl pub P.boolean) $match fs (
   $case {$prop tag "cons"} {
-    $decl ex   fs.head.pub
+    $decl ex   $call ext_fn (st, fs.head)
     $decl mine $if pub ex ($if ex false ($call eq_str (fs.head.mod, md)))
     $decl h0 $if ($call not (mine)) ()
         ($call say (st, $call concat ($if pub "" "static ",
@@ -5388,16 +5395,91 @@ $decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl acc IR
     $case fs ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
   )
 
+// ------------------------------------------------------- a big module in parts
+//
+// `cc` takes a module's output whole, so the largest one bounds a cold build however many
+// jobs it runs, and an edit to it recompiles all of it: `lower.c` was 14s of a 27s cold
+// `mplc build morphl-lsp`, the rest running beside it. A module of `split_fns` functions or
+// more is cut into parts as its bodies are emitted: after a function once the part holds
+// `part_min` bytes and the function's name hashes to 0 mod 8, or once it holds `part_max`.
+// The boundaries follow the text, not positions, so an edit moves at most the boundary after
+// it and the other parts keep their objects. Each part is an output like any other — the
+// declarations it names go in front (`with_decls`) and its §7.4 adapters behind
+// (`cut_file`, prefixed `<mod>__<k>` so the parts' `static` ones differ) — and the module's
+// groups and initialiser go in the last. A function of such a module may be called from
+// another part, so it is external (`ext_fn`); its name is unique in the program already,
+// since the outputs concatenate into one unit.
+$decl split_fns 400
+$decl part_min  196608
+$decl part_max  524288
+$decl count_mod $func ($decl fs IR.fns.node, $decl m "", $decl n 0) $match fs (
+  $case {$prop tag "cons"}
+    $call count_mod ($call IR.fns.val (fs.tail), m,
+        $if ($call eq_str (fs.head.mod, m)) ($call add (n, 1)) n),
+  $case fs n
+)
+$decl big_mods $func ($decl fs IR.fns.node, $decl ms strs.node, $decl acc strs.node)
+  $match ms (
+    $case {$prop tag "cons"}
+      $call big_mods (fs, $call strs.val (ms.tail),
+          $if ($call lt ($call count_mod (fs, ms.head, 0), split_fns)) acc
+              ($call strs.cons (ms.head, acc))),
+    $case ms acc
+  )
+$decl part_cut $func ($decl n 0, $decl nm "")
+  $if ($call lt (n, part_min)) false
+      ($if ($call lt (n, part_max)) ($call eq_int ($call mod ($call T.hash_str (nm, 0, 0), 8), 0))
+           true)
+$decl part_path $func ($decl md "", $decl k 0)
+  $if ($call eq_int (k, 0)) ($call concat (md, ".c"))
+      ($call concat (md, $call concat (".", $call concat ($call int_to_str (k), ".c"))))
+// Where the walk is: the part's number, its bodies so far (newest first) and their size,
+// and the outputs finished.
+$decl pstate $func ($decl kk 0, $decl ys strs.node, $decl nn 0, $decl os IR.ofiles.node)
+  { $decl k kk  $decl xs ys  $decl n nn  $decl acc os }
+$decl proto_pstate $call pstate (0, strs.nil, 0, IR.ofiles.nil)
+$decl part_step $func ($decl st proto_est, $decl f IR.proto_fn, $decl i 0, $decl ts T.tys.node,
+                       $decl gs IR.groups.node, $decl md "", $decl r proto_pstate) {
+  $decl mine $if ($call eq_str (f.mod, md)) ($call not ($call in_a_group (gs, i))) false
+  $decl d    $if mine ($call emit_fn (st, i, f, ts)) ()
+  $decl t    $call cut_out (st)
+  $decl xs   $if ($call eq_str (t, "")) r.xs ($call strs.cons (t, r.xs))
+  $decl n    $call add (r.n, $call len (t))
+  $decl cut  $if mine ($call part_cut (n, $call fn_name (st, i))) false
+  $decl ret  $if cut {
+      $decl w    $call say (st, $call P.join_chunks (xs))
+      $decl nx   $call concat (md, $call concat ("__", $call int_to_str ($call add (r.k, 1))))
+      $decl o    $call IR.ofile ($call part_path (md, r.k), $call cut_file (st, ts, nx, false))
+      $decl ret2 $call pstate ($call add (r.k, 1), strs.nil, 0, $call IR.ofiles.cons (o, r.acc))
+    }.ret2
+    ($call pstate (r.k, xs, n, r.acc))
+}.ret
+// Module `md`'s bodies, the finished parts consed onto `r.acc`, and the last part's bodies
+// said again for its groups and initialiser to follow.
+$decl emit_parts $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
+                        $decl i 0, $decl gs IR.groups.node, $decl md "",
+                        $decl r proto_pstate) $match fs (
+  $case {$prop tag "cons"}
+    $call emit_parts (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1), gs, md,
+        $call part_step (st, fs.head, i, ts, gs, md, r)),
+  $case fs $do ($call say (st, $call P.join_chunks (r.xs))) r
+)
+
 // One output per module: that module's function bodies and its contified groups; the
 // declarations they name go in front of each afterwards (`with_decls`), guarded, which is
-// what makes the outputs valid to concatenate *and* separately compilable.
+// what makes the outputs valid to concatenate *and* separately compilable. A big module's
+// bodies are several outputs (`emit_parts`).
 $decl emit_mod_files $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
                             $decl gs  IR.groups.node, $decl ms strs.node,
                             $decl efs IR.effects.node, $decl fb 0, $decl nf 0,
                             $decl acc IR.ofiles.node) $match ms (
   $case {$prop tag "cons"} {
     $decl pr $call emit_protos (st, fs, ts, 0, ms.head, false)
-    $decl d0 $call emit_fns (st, fs, ts, 0, gs, ms.head)
+    $decl sp $call has_str ($call strs.val (st.splits), ms.head)
+    $decl pt $if sp ($call emit_parts (st, fs, ts, 0, gs, ms.head,
+                         $call pstate (0, strs.nil, 0, acc)))
+                    ($do ($call emit_fns (st, fs, ts, 0, gs, ms.head))
+                         ($call pstate (0, strs.nil, 0, acc)))
     $decl d1 $call emit_groups (st, fs, gs, 0, ts, ms.head)
     // This module's own initialiser: §4.10's source order over *its* globals and
     // effects. It exists so a module's thunks and effect functions can stay private —
@@ -5410,9 +5492,9 @@ $decl emit_mod_files $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T
     $decl j2 $call say (st, "}\n")
     $decl mr $call strs.val (ms.tail)
     $decl nx $match mr ($case {$prop tag "cons"} mr.head, $case mr "e")
-    $decl f  $call IR.ofile ($call concat (ms.head, ".c"), $call cut_file (st, ts, nx, false))
+    $decl f  $call IR.ofile ($call part_path (ms.head, pt.k), $call cut_file (st, ts, nx, false))
     $decl ret  $call emit_mod_files (st, fs, ts, gs, ms.tail, efs, fb, nf,
-                 $call IR.ofiles.cons (f, acc))
+                 $call IR.ofiles.cons (f, pt.acc))
   }.ret,
   $case ms ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
 )
@@ -5880,6 +5962,8 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   // after the structs, because a signature may name one, and before the prototypes.
   // One chunk per symbol, taken by an output that names it (`emit_xts`, `xsyms`).
   $decl xs  $call emit_xts (st, ts, $call xts_of_fns (fs, xts.nil))
+  // Before any prototype: which modules are cut into parts decides who is external.
+  $decl spl $set st.splits ($call big_mods (fs, $call mods_of (fs, strs.nil), strs.nil))
   $decl d0  $call emit_protos (st, fs, ts, 0, "", true)
   $decl tr  $call emit_tramp (st, ts)
   $decl en  $call emit_envs (st, fs, ts, 0)
