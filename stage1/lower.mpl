@@ -6855,10 +6855,215 @@ $decl lower_prop_thunk $func ($decl st proto_lst, $decl m proto_mod, $decl nm ""
   $decl mrest $call leave_mod (st, msave)
 }.ret
 
+// ------------------------------------------------- a member's own dependencies first
+//
+// **A member reached inside another's first pass is thrown away with it.** §5.5's retry
+// (`lower_prop_func`) rolls back everything lowered since its snapshot, not only what read
+// the member being retried: `types.mpl`'s `show_to` reaches `sort_key`, which reaches the
+// rendering cache's helpers, and each retry of the `show` group lowered those helpers again.
+// The language server's 3,848 member functions took 10,319 member lowerings. So when a
+// `$func` member of an imported module is lowered, the members its strongly connected
+// component names outside itself (`ext`) are lowered first, outside its snapshot. None of
+// them can reach the component back, so none reads it unsettled, and each would have been
+// lowered inside the pass anyway; a module lowers every member (`force_props`), so only the
+// order changes — which is all an on-demand projection ever chose. A block's or a
+// specialisation's module lowers a member only when it is projected, so it is left alone
+// (`eager_mod`).
+//
+// The components come from the members' source (`Pa.free_names`; a name that is a local
+// only adds an edge), by Tarjan's walk over member positions, once per module (`mod_scc_memo`).
+// If an edge is missed the nested projection lowers the member as before, and `lower_prop`
+// finds it done: the order is only ever a matter of time.
+$decl eager_mod $func ($decl m proto_mod) {
+  $decl n   $call len (m.path)
+  $decl ret $if ($call lt (4, n))
+                ($call eq_str ($call slice (m.path, $call isub (n, 4), n), ".mpl")) false
+}.ret
+// The module as it is now: `note_prop` rebuilds the entry, so one read earlier is stale.
+$decl cur_mod $func ($decl st proto_lst, $decl m proto_mod) {
+  $decl ms  $call find_mod_st (st, m.id)
+  $decl ret $match ms ($case {$prop tag "cons"} ms.head, $case ms m)
+}.ret
+$decl is_func_src $func ($decl src mprops.node) $match src (
+  $case {$prop tag "cons"} ($call is_form (src.head.node, "func")),
+  $case src false
+)
+$decl not_lowered $func ($decl m proto_mod, $decl y "")
+  $call mdones.is_nil ($call find_mdone_m (m, y))
+
+// One module's walk: its members' names and sources by position, Tarjan's arrays, and
+// `ctr` holding the next index, the next component and the stack's height.
+$decl sgraph $func ($decl nm $call array (0, ""), $decl ss $call array (0, mprops.node),
+                    $decl ix $call array (0, 0), $decl lo $call array (0, 0),
+                    $decl on $call array (0, 0), $decl cp $call array (0, 0),
+                    $decl sk $call array (0, 0), $decl ct $call array (0, 0), $decl mx mptrie)
+  { $decl names nm  $decl srcs ss  $decl idx ix  $decl low lo  $decl onst on  $decl comp cp
+    $decl stk sk  $decl ctr ct  $decl mix mx }
+$decl proto_sgraph $call sgraph ($call array (0, ""), $call array (0, mprops.node),
+    $call array (0, 0), $call array (0, 0), $call array (0, 0), $call array (0, 0),
+    $call array (0, 0), $call array (0, 0), mp_nil)
+$decl sg_fill $func ($decl g proto_sgraph, $decl xs mprops.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $do ($set ($call at (g.names, i)) xs.head.name)
+        ($do ($set ($call at (g.srcs, i)) xs)
+             ($call sg_fill (g, $call mprops.val (xs.tail), $call add (i, 1)))),
+  $case xs g
+)
+$decl sg_new $func ($decl m proto_mod) {
+  $decl ps  $call mprops.val (m.props)
+  $decl n   $call mprops.length (ps, 0)
+  $decl g   $call sgraph ($call array (n, ""), $call array (n, mprops.node),
+                $call array (n, -1), $call array (n, 0), $call array (n, 0), $call array (n, -1),
+                $call array (n, 0), $call array (3, 0), $call mp_val (m.mix))
+  $decl ret $call sg_fill (g, ps, 0)
+}.ret
+// The names member `v`'s source mentions.
+$decl sg_names $func ($decl g proto_sgraph, $decl v 0) {
+  $decl src $call mprops.val ($call at (g.srcs, v))
+  $decl ret $match src (
+      $case {$prop tag "cons"} ($call Pa.free_names (src.head.node, Pa.pstrs.nil)),
+      $case src Pa.pstrs.nil
+    )
+}.ret
+$decl sg_pos $func ($decl g proto_sgraph, $decl f "") ($call mp_find (g.mix, f)).pos
+$decl imin $func ($decl a 0, $decl b 0) $if ($call lt (a, b)) a b
+$decl sg_pop $func ($decl g proto_sgraph, $decl v 0, $decl c 0) {
+  $decl h   $call isub ($call at (g.ctr, 2), 1)
+  $decl w   $call P.ival ($call at (g.stk, h))
+  $decl s1  $set ($call at (g.ctr, 2)) h
+  $decl s2  $set ($call at (g.onst, w)) 0
+  $decl s3  $set ($call at (g.comp, w)) c
+  $decl ret $if ($call eq_int (w, v)) 0 ($call sg_pop (g, v, c))
+}.ret
+$fwd sg_visit
+$decl sg_edges $func ($decl g proto_sgraph, $decl v 0, $decl fs Pa.pstrs.node) $match fs (
+  $case {$prop tag "cons"} {
+    $decl w   $call sg_pos (g, fs.head)
+    $decl d   $if ($call lt (w, 0)) 0
+                  ($if ($call lt ($call at (g.idx, w), 0))
+                       ($do ($call sg_visit (g, w))
+                            ($set ($call at (g.low, v)) ($call imin ($call at (g.low, v),
+                                                                     $call at (g.low, w)))))
+                       ($if ($call eq_int ($call at (g.onst, w), 1))
+                            ($set ($call at (g.low, v)) ($call imin ($call at (g.low, v),
+                                                                     $call at (g.idx, w))))
+                            0))
+    $decl ret $call sg_edges (g, v, $call Pa.pstrs.val (fs.tail))
+  }.ret,
+  $case fs 0
+)
+$decl sg_visit $func ($decl g proto_sgraph, $decl v 0) {
+  $decl k   $call P.ival ($call at (g.ctr, 0))
+  $decl s1  $set ($call at (g.idx, v)) k
+  $decl s2  $set ($call at (g.low, v)) k
+  $decl s3  $set ($call at (g.ctr, 0)) ($call add (k, 1))
+  $decl h   $call P.ival ($call at (g.ctr, 2))
+  $decl s4  $set ($call at (g.stk, h)) v
+  $decl s5  $set ($call at (g.ctr, 2)) ($call add (h, 1))
+  $decl s6  $set ($call at (g.onst, v)) 1
+  $decl e   $call sg_edges (g, v, $call sg_names (g, v))
+  $decl ret $if ($call eq_int ($call at (g.low, v), $call at (g.idx, v))) {
+      $decl c    $call P.ival ($call at (g.ctr, 1))
+      $decl s7   $set ($call at (g.ctr, 1)) ($call add (c, 1))
+      $decl ret2 $call sg_pop (g, v, c)
+    }.ret2 0
+}.ret
+$decl sg_all $func ($decl g proto_sgraph, $decl v 0)
+  $if ($call lt (v, $call alen (g.idx)))
+      ($do ($if ($call lt ($call at (g.idx, v), 0)) ($call sg_visit (g, v)) 0)
+           ($call sg_all (g, $call add (v, 1))))
+      g
+// Each component's `$func` members named outside it, by component, once each.
+$decl sg_ext_names $func ($decl g proto_sgraph, $decl x $call array (0, strs.node), $decl v 0,
+                          $decl fs Pa.pstrs.node) $match fs (
+  $case {$prop tag "cons"} {
+    $decl w   $call sg_pos (g, fs.head)
+    $decl c   $call P.ival ($call at (g.comp, v))
+    $decl d   $if ($call lt (w, 0)) 0
+                  ($if ($call eq_int ($call at (g.comp, w), c)) 0
+                  ($if ($call not ($call is_func_src ($call mprops.val ($call at (g.srcs, w))))) 0
+                  ($if ($call mem_str ($call strs.val ($call at (x, c)), fs.head)) 0
+                       ($do ($set ($call at (x, c)) ($call strs.cons (fs.head,
+                                 $call strs.val ($call at (x, c))))) 0))))
+    $decl ret $call sg_ext_names (g, x, v, $call Pa.pstrs.val (fs.tail))
+  }.ret,
+  $case fs 0
+)
+$decl sg_ext $func ($decl g proto_sgraph, $decl x $call array (0, strs.node), $decl v 0)
+  $if ($call lt (v, $call alen (g.idx)))
+      ($do ($call sg_ext_names (g, x, v, $call sg_names (g, v)))
+           ($call sg_ext (g, x, $call add (v, 1))))
+      x
+
+// A module's components, kept by path and member count (the source never changes), and per
+// component the run (`lower_epoch`) in which its `ext` was last found all lowered — after
+// which it is not looked at again in that run. A rollback can undo one of them; it is then
+// lowered when it is projected, as it always was.
+$decl lower_epoch $mut $alloc 0
+$decl sent $func ($decl k "", $decl cp $call array (0, 0), $decl x $call array (0, strs.node),
+                  $decl fl $call array (0, 0))
+  { $decl key k  $decl comp cp  $decl ext x  $decl full fl }
+$decl proto_sent $call sent ("", $call array (0, 0), $call array (0, strs.node),
+    $call array (0, 0))
+$decl sents      $specialize P.list proto_sent
+$decl mod_scc_memo   $call array (509, sents.node)
+$decl sm_scan $func ($decl xs sents.node, $decl k "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (xs.head.key, k)) xs ($call sm_scan ($call sents.val (xs.tail), k)),
+  $case xs xs
+)
+$decl mod_sccs $func ($decl m proto_mod) {
+  $decl k   $call concat (m.path, $call concat ("\t",
+                $call int_to_str ($call mprops.length ($call mprops.val (m.props), 0))))
+  $decl b   $call mod ($call T.key_hash (k), 509)
+  $decl f   $call sm_scan ($call sents.val ($call at (mod_scc_memo, b)), k)
+  $decl ret $match f (
+      $case {$prop tag "cons"} f.head,
+      $case f {
+        $decl g    $call sg_all ($call sg_new (m), 0)
+        $decl nc   $call P.ival ($call at (g.ctr, 1))
+        $decl x    $call sg_ext (g, $call array (nc, strs.node), 0)
+        $decl e    $call sent (k, g.comp, x, $call array (nc, 0))
+        $decl put  $set ($call at (mod_scc_memo, b))
+                       ($call sents.cons (e, $call sents.val ($call at (mod_scc_memo, b))))
+        $decl ret2 e
+      }.ret2
+    )
+}.ret
+
+// Each member named in `ns` and not lowered yet, lowered (`m` read again after each);
+// whether any was.
+$decl pre_each $func ($decl st proto_lst, $decl m proto_mod, $decl ns strs.node,
+                      $decl n Pa.proto_node, $decl any P.boolean) $match ns (
+  $case {$prop tag "cons"}
+    $if ($call not_lowered (m, ns.head))
+        ($do ($call lower_prop (st, m.id, ns.head, n))
+             ($call pre_each (st, $call cur_mod (st, m), $call strs.val (ns.tail), n, true)))
+        ($call pre_each (st, m, $call strs.val (ns.tail), n, any)),
+  $case ns any
+)
+$decl pre_lower $func ($decl st proto_lst, $decl m proto_mod, $decl x "", $decl n Pa.proto_node) {
+  $decl e   $call mod_sccs (m)
+  $decl v   $call mp_find (m.mix, x)
+  $decl ep  $call P.ival (lower_epoch)
+  $decl c   $if ($call lt (v.pos, 0)) -1 ($call P.ival ($call at (e.comp, v.pos)))
+  $decl ret $if ($call lt (c, 0)) false
+                ($if ($call eq_int ($call at (e.full, c), ep)) false {
+                  $decl any  $call pre_each (st, m, $call strs.val ($call at (e.ext, c)), n, false)
+                  $decl mark $if any 0 ($set ($call at (e.full, c)) ep)
+                  $decl ret2 any
+                }.ret2)
+}.ret
+$decl member_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
+                         $decl pn Pa.proto_node, $decl n Pa.proto_node)
+  $if ($if ($call eager_mod (m)) ($call pre_lower (st, m, nm, n)) false)
+      ($call lower_prop (st, m.id, nm, n))
+      ($call lower_prop_func (st, m, nm, pn, n))
+
 $decl lower_prop_ast $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                             $decl pn Pa.proto_node, $decl n Pa.proto_node, $decl kd "")
   $if ($call is_form (pn, "template")) ($call lower_prop_tmpl (st, m, nm, pn, n))
-      ($if ($call is_form (pn, "func")) ($call lower_prop_func (st, m, nm, pn, n))
+      ($if ($call is_form (pn, "func")) ($call member_func (st, m, nm, pn, n))
            ($if ($call eq_str (kd, "decl")) ($call lower_prop_thunk (st, m, nm, pn, n))
                 ($call lower_prop_value (st, m, nm, pn, n))))
 
@@ -9825,6 +10030,9 @@ $decl resolve_late $func ($decl st proto_lst, $decl top IR.fns.node, $decl round
 
 $decl lower_file $func ($decl st proto_lst, $decl items Pa.nodes.node, $decl fty T.proto_ty,
                         $decl prims benv.node, $decl base "") {
+  // A run of its own for `pre_lower`'s marks: a member lowered in another program is not
+  // lowered in this one.
+  $decl ep0  $set lower_epoch ($call add ($call P.ival (lower_epoch), 1))
   $decl flds $match fty ($case {$prop tag "block"} ($call T.fields.val (fty.fields)),
                          $case fty T.fields.nil)
   $decl env0 $call globals_from (flds, 0, prims)

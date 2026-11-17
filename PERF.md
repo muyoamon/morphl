@@ -3384,3 +3384,36 @@ non-`μ` unchanged.
 A compiler built at `-O1` overflows the default 8 MB stack on `mplc
 lsp/morphl_lsp.mpl` (the committed one too; it runs with `ulimit -s unlimited`), which
 `-O2` does not: another reason the cold-build `-O1` stays opt-in.
+
+## A warm `mplc build morphl-lsp`, member lowerings: 3.77s → 2.87s (2026-11-17)
+
+Counted in the emitted C: lowering the language server's closure ran `lower_prop_func`
+**10,319** times and lowered **13,827** member bodies, for **3,848** member functions in the
+output. §5.5's retry rolls back everything lowered since the member's snapshot, and that
+was mostly members that never read it: `types.mpl`'s `show_to` reaches `sort_key`, which
+reaches the rendering cache's seven helpers, and each retry of the `show` group lowered all
+of them again — 34 times over the run. Halving the walks per lookup could not touch that;
+not redoing the work could.
+
+Before a `$func` member of an imported module is lowered, the `$func` members its strongly
+connected component names outside itself are lowered first, outside its snapshot
+(`pre_lower`). They cannot reach the component back, so none reads it unsettled; each would
+have been lowered inside the pass anyway, and `force_props` lowers every member, so only
+the order changes. The components are Tarjan's over member positions, edges from each
+body's `Pa.free_names`, once per module (`mod_sccs`); a component whose list was found all
+lowered is not looked at again in that run (`lower_epoch`). A block's or a specialisation's
+module lowers members only as they are projected and is left alone.
+
+| | before | after |
+|---|---|---|
+| `lower_prop_func` | 10,319 | 4,366 |
+| member bodies lowered | 13,827 | 5,737 |
+| `intern` | 840,255 | 435,024 |
+| warm, nothing edited (medians of five, back to back) | 3.77s | 2.87s |
+| self-emit | 4.17s | 3.55s |
+
+The first cut walked each member's reach and blocked set per entry and gained ~5%: the
+walk over a large recursive group was redone by every member of it (`reach_go` 9.6%,
+`block_pass` 5.9%). Precomputing the components made the per-entry cost one list. The
+emitted C changes — lambdas take their per-module ranks in the new order — so the first
+build after it recompiles most objects.
