@@ -264,6 +264,12 @@ and the build program still link one `.c`:
   `.morphl/` holds what the latest build of each target used rather than every version ever
   compiled; deleting `.morphl/` is still the clean. Two builds of one project run side by
   side may now fail at the link, one having removed what the other compiled.
+- **The units a build must compile are compiled in parallel.** Each is written as its `.c`
+  first; then one is compiled by `cc` itself, and several by one `sh -c` script running
+  `$MORPHL_JOBS` (else `nproc`) subshells, each taking every n-th unit, largest first, with
+  every argument single-quoted. A failure is reported once all have finished, as `cc exited
+  with status N compiling K units`; what compiled stays cached. A cold `mplc build
+  morphl-lsp` (22 objects, 8 CPUs) went from 59.0s to 34.5s.
 - **Inference reads unchanged modules' interfaces** (§9's cache, `C.cached`), in
   `.morphl/iface/<n>`, `n` a checksum of the compiler's own binary (`/proc/$PPID/exe`), so a
   rebuilt compiler never reads another's. The cache is pruned as it is used (`C.cache_for`):

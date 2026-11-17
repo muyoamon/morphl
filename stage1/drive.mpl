@@ -622,8 +622,9 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
 // compares with the text it has: so a hash collision costs a compile, never a wrong object.
 // A module's C depends on its own source (`zig build test-stable`) and carries only the
 // declarations it names (emit's `with_decls`; `mpl.h` is the runtime alone), so an edit
-// recompiles the modules whose C it changed. What no executable was last linked from is
-// removed after the command (`prune`).
+// recompiles the modules whose C it changed. The units not found are compiled together once
+// every output is through, in parallel (`compile_all`). What no executable was last linked
+// from is removed after the command (`prune`).
 
 // `cc`'s arguments for compiling a unit: its flags, not the files to link or how to link
 // them (`-l`, `-L`, `-Wl,`), which only the link takes. A flag with a separate argument
@@ -647,11 +648,23 @@ $decl flag_text $func ($decl xs strs.node, $decl acc strs.node) $match xs (
   $case xs ($call P.join_chunks (acc))
 )
 
+// A unit written and not yet compiled: its `.c`, its `.o`, and its size in bytes.
+$decl job_r $func ($decl s "", $decl o "", $decl n 0) { $decl src s  $decl obj o  $decl size n }
+$decl proto_job $call job_r ("", "", 0)
+$decl jobs $specialize P.list proto_job
+
 // The objects so far, newest first; how many were compiled rather than found, of how many;
-// and "" or what stopped it.
-$decl objs_r $func ($decl o strs.node, $decl b 0, $decl n 0, $decl m "")
-  { $decl objs o  $decl built b  $decl total n  $decl msg m }
-$decl proto_objs $call objs_r (strs.nil, 0, 0, "")
+// "" or what stopped it; and the units still to compile, largest first (`job_in`).
+$decl objs_r $func ($decl o strs.node, $decl b 0, $decl n 0, $decl m "", $decl j jobs.node)
+  { $decl objs o  $decl built b  $decl total n  $decl msg m  $decl todo j }
+$decl proto_objs $call objs_r (strs.nil, 0, 0, "", jobs.nil)
+
+$decl job_in $func ($decl j proto_job, $decl xs jobs.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lt (xs.head.size, j.size)) ($call jobs.cons (j, xs))
+        ($call jobs.cons (xs.head, $call job_in (j, $call jobs.val (xs.tail)))),
+  $case xs ($call jobs.cons (j, jobs.nil))
+)
 
 $decl same_text $func ($decl p "", $decl t "") {
   $decl r   $call read_file (p)
@@ -664,23 +677,83 @@ $decl unit_ctx $func ($decl d "", $decl l "", $decl h "", $decl hh 0, $decl f st
   { $decl dir d  $decl listing l  $decl hdr h  $decl hhash hh  $decl flags f  $decl line ln }
 $decl proto_unit $call unit_ctx ("", "", "", 0, strs.nil, "")
 
-// Unit `tu` written to `src` and compiled to `obj`.
+// Unit `tu` written to `src`, to be compiled to `obj` once every output is through
+// (`compile_all`).
 $decl obj_build $func ($decl u proto_unit, $decl src "", $decl obj "", $decl tu "",
                        $decl k proto_objs) {
   $decl w   $call write_file (src, tu)
   $decl ret $match w (
       $case {$prop tag "err"} ($call objs_r (k.objs, k.built, k.total,
-                                   $call concat ("cannot write ", src))),
-      $case w {
-        $decl st   $call status_of ($call strs.cons ("cc", $call strs.cons ("-O2",
-                       $call strs.cons ("-c", $call strs.cons ("-o", $call strs.cons (obj,
-                       $call strs.cons (src, u.flags)))))))
-        $decl ret2 $if ($call eq (st, 0))
-            ($call objs_r ($call strs.cons (obj, k.objs), $call add (k.built, 1),
-                           $call add (k.total, 1), ""))
+                                   $call concat ("cannot write ", src), k.todo)),
+      $case w ($call objs_r ($call strs.cons (obj, k.objs), $call add (k.built, 1),
+                             $call add (k.total, 1), "",
+                             $call job_in ($call job_r (src, obj, $call len (tu)), k.todo))))
+}.ret
+
+// `s` as one word to `sh`: in single quotes, each `'` in it written `'\''`.
+$decl quote_go $func ($decl s "", $decl i 0, $decl from 0, $decl cs strs.node)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), 39))
+           ($call quote_go (s, $call add (i, 1), $call add (i, 1),
+                $call strs.cons ("'\\''", $call strs.cons ($call slice (s, from, i), cs))))
+           ($call quote_go (s, $call add (i, 1), from, cs)))
+      ($call P.join_chunks ($call strs.cons ("'", $call strs.cons ($call slice (s, from, i),
+                                                                    cs))))
+$decl sh_quote $func ($decl s "") $call quote_go (s, 0, 0, $call strs.cons ("'", strs.nil))
+$decl sh_words $func ($decl xs strs.node, $decl acc strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call sh_words ($call strs.val (xs.tail),
+        $call strs.cons ($call sh_quote (xs.head), $call strs.cons (" ", acc))),
+  $case xs acc
+)
+$decl cc_argv $func ($decl u proto_unit, $decl j proto_job)
+  $call strs.cons ("cc", $call strs.cons ("-O2", $call strs.cons ("-c", $call strs.cons ("-o",
+      $call strs.cons (j.obj, $call strs.cons (j.src, u.flags))))))
+
+// The script compiling the units `js` in parallel: unit `i` is a function `j<i>`, and
+// `$MORPHL_JOBS` (else `nproc`) subshells each take every n-th from its own, so the
+// largest units start first. It fails when any `cc` does, after every subshell is done.
+$decl job_defs $func ($decl u proto_unit, $decl js jobs.node, $decl i 1, $decl acc strs.node)
+  $match js (
+    $case {$prop tag "cons"}
+      $call job_defs (u, $call jobs.val (js.tail), $call add (i, 1),
+          $call strs.cons (" ; }\n", $call sh_words ($call cc_argv (u, js.head),
+              $call strs.cons ("() { ", $call strs.cons ($call int_to_str (i),
+              $call strs.cons ("j", acc)))))),
+    $case js acc
+  )
+$decl jobs_script $func ($decl u proto_unit, $decl js jobs.node) {
+  $decl n   $call jobs.length (js, 0)
+  $decl ret $call P.join_strs ($call strs.cons ($call P.join_chunks (
+      $call job_defs (u, js, 1, strs.nil)), $call strs.cons ($call P.join_strs ($call strs.cons (
+      "k=", $call strs.cons ($call int_to_str (n), $call strs.cons ("\n",
+      $call strs.cons ("n=${MORPHL_JOBS:-$(nproc 2>/dev/null || echo 4)}\n",
+      $call strs.cons ("case $n in ''|*[!0-9]*|0) n=1 ;; esac\n",
+      $call strs.cons ("g=0; p=\n",
+      $call strs.cons ("while [ $g -lt $n ] && [ $g -lt $k ]; do\n",
+      $call strs.cons ("  ( i=$((g + 1)); while [ $i -le $k ]; do j$i || exit 1; ",
+      $call strs.cons ("i=$((i + n)); done ) &\n",
+      $call strs.cons ("  p=\"$p $!\"; g=$((g + 1))\ndone\n",
+      $call strs.cons ("s=0; for x in $p; do wait $x || s=1; done; exit $s\n",
+                       strs.nil)))))))))))), strs.nil)))
+}.ret
+
+// Every unit `k` holds to compile: one by `cc` itself, several by `jobs_script`.
+$decl compile_all $func ($decl u proto_unit, $decl k proto_objs) {
+  $decl js  k.todo
+  $decl ret $match js (
+      $case {$prop tag "cons"} {
+        $decl one  $call jobs.is_nil ($call jobs.val (js.tail))
+        $decl st   $if one ($call status_of ($call cc_argv (u, js.head)))
+                       ($call status_of ($call strs.cons ("sh", $call strs.cons ("-c",
+                           $call strs.cons ($call jobs_script (u, js), strs.nil)))))
+        $decl ret2 $if ($call eq (st, 0)) ($call objs_r (k.objs, k.built, k.total, "", jobs.nil))
             ($call objs_r (k.objs, k.built, k.total, $call concat ("cc exited with status ",
-                $call concat ($call int_to_str (st), $call concat (" on ", src)))))
-      }.ret2)
+                $call concat ($call int_to_str (st), $if one ($call concat (" on ", js.head.src))
+                    ($call concat (" compiling ", $call concat ($call int_to_str (k.built),
+                        " units")))))))
+      }.ret2,
+      $case js k)
 }.ret
 
 // Output `f` as an object in `u.dir`: the one there already, or compiled.
@@ -694,7 +767,8 @@ $decl obj_one $func ($decl u proto_unit, $decl f IR.proto_ofile, $decl k proto_o
   $decl hit $if ($call has_go (u.listing, $call concat (nm, ".o"), 0, 0))
                 ($call same_text (src, tu)) false
   $decl ret $if hit
-      ($call objs_r ($call strs.cons (obj, k.objs), k.built, $call add (k.total, 1), ""))
+      ($call objs_r ($call strs.cons (obj, k.objs), k.built, $call add (k.total, 1), "",
+                     k.todo))
       ($call obj_build (u, src, obj, tu, k))
 }.ret
 
@@ -746,14 +820,15 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
   $decl fl  $call cflags (cc, strs.nil)
   $decl ln  $call concat ("/* cc -O2 -c", $call concat ($call flag_text (fl, strs.nil), " */\n"))
   $decl u   $call unit_ctx (dir, ls, hdr, $call T.hash_str (hdr, 0, 0), fl, ln)
-  $decl k   $call objs_go (u, fs, proto_objs)
+  $decl k0  $call objs_go (u, fs, proto_objs)
+  $decl k   $if ($call eq_str (k0.msg, "")) ($call compile_all (u, k0)) k0
   $decl ret $if ($call eq_str (k.msg, "")) {
       $decl st   $call status_of ($call strs.cons ("cc", $call strs.cons ("-O2",
                      $call strs.cons ("-o", $call strs.cons (exe,
                      $call strs.reverse (k.objs, cc))))))
       $decl ret2 $if ($call eq (st, 0)) ($do ($call record_use (dir, own, k.objs)) k)
           ($call objs_r (k.objs, k.built, k.total, $call concat ("cc exited with status ",
-              $call concat ($call int_to_str (st), $call concat (" linking ", exe)))))
+              $call concat ($call int_to_str (st), $call concat (" linking ", exe))), jobs.nil))
     }.ret2 k
 }.ret
 
