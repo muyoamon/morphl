@@ -71,37 +71,86 @@ $decl tent       $func ($decl i 0, $decl t T.proto_ty) { $decl idx i  $decl ty t
 $decl proto_tent $call tent (0, T.t_bot)
 $decl tents      $specialize P.list proto_tent
 
+// The types seen so far, filed twice: by index (`R<n>` is read back by it) and by
+// structural hash (`same` implies an equal `hash_of`, so a type already written is in its
+// hash's bucket). Each list was scanned whole per lookup, which made reading an interface
+// quadratic in its types: 5.5% of a warm `mplc build` (PERF.md).
+$decl ttrie $union (
+  { $prop tag "leaf"   $decl items $alloc tents.node },
+  { $prop tag "branch" $decl lo $alloc ttrie  $decl hi $alloc ttrie }
+)
+$decl tt_leaf   $func ($decl xs tents.node) { $prop tag "leaf" $decl items $alloc xs }
+$decl tt_branch $func ($decl l ttrie, $decl h ttrie) {
+  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+}
+$decl tt_val   $func ($decl x ttrie) x
+$decl tt_items $func ($decl tr ttrie)
+    $match tr ($case {$prop tag "leaf"} ($call tents.val (tr.items)), $case tr tents.nil)
+// The bucket's entries, newest first.
+$decl tt_find $func ($decl tr ttrie, $decl b 0) $match tr (
+  $case {$prop tag "branch"}
+    $if ($call eq_int ($call mod (b, 2), 0))
+        ($call tt_find ($call tt_val (tr.lo), $call div (b, 2)))
+        ($call tt_find ($call tt_val (tr.hi), $call div (b, 2))),
+  $case tr ($call tt_items (tr))
+)
+// The one empty leaf every absent child shares, as `T.rt_nil`.
+$decl tt_nil $call tt_leaf (tents.nil)
+$decl tt_kid $func ($decl tr ttrie, $decl hi P.boolean) $match tr (
+  $case {$prop tag "branch"} ($call tt_val ($if hi tr.hi tr.lo)),
+  $case tr tt_nil
+)
+$decl tt_add $func ($decl tr ttrie, $decl b 0, $decl d 0, $decl e proto_tent)
+  $if ($call not ($call lt (d, 10))) ($call tt_leaf ($call tents.cons (e, $call tt_items (tr)))) {
+    $decl lo  $call tt_kid (tr, false)
+    $decl hi  $call tt_kid (tr, true)
+    $decl ret $if ($call eq_int ($call mod (b, 2), 0))
+        ($call tt_branch ($call tt_add (lo, $call div (b, 2), $call add (d, 1), e), hi))
+        ($call tt_branch (lo, $call tt_add (hi, $call div (b, 2), $call add (d, 1), e)))
+  }.ret
+// 1,021 buckets, prime as the IR's index is, so the leaves' small hashes spread.
+$decl tt_bucket $func ($decl k 0) {
+  $decl m   $call mod (k, 1021)
+  $decl ret $if ($call lt (m, 0)) ($call add (m, 1021)) m
+}.ret
+
 // One state for both directions: the chunks being written, the types seen so far, and
 // how many. The mutable block is this codebase's idiom for a walk that has to thread
 // state through a recursion (`est`, `lstate`).
 $decl cst $func () {
   $decl out  $mut $alloc strs.node
-  $decl ents $mut $alloc tents.node
+  $decl byi  $mut $alloc ttrie
+  $decl byh  $mut $alloc ttrie
   $decl n    $mut $alloc 0
 }
 $decl proto_cst $call cst ()
 
-$decl eval_ents $func ($decl x tents.node) x
-
 // The index of a type already seen, or -1.
-$decl seen_at $func ($decl xs tents.node, $decl t T.proto_ty) $match xs (
+$decl seen_go $func ($decl xs tents.node, $decl t T.proto_ty) $match xs (
   $case {$prop tag "cons"}
     $if ($call T.same ($call T.tval (xs.head.ty), t)) xs.head.idx
-        ($call seen_at ($call tents.val (xs.tail), t)),
+        ($call seen_go ($call tents.val (xs.tail), t)),
   $case xs -1
 )
+$decl seen_at $func ($decl st proto_cst, $decl t T.proto_ty)
+  $call seen_go ($call tt_find ($call tt_val (st.byh), $call tt_bucket ($call T.hash_of (t))), t)
 
-$decl ent_at $func ($decl xs tents.node, $decl i 0) $match xs (
+$decl ent_go $func ($decl xs tents.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
     $if ($call eq_int (xs.head.idx, i)) ($call T.tval (xs.head.ty))
-        ($call ent_at ($call tents.val (xs.tail), i)),
+        ($call ent_go ($call tents.val (xs.tail), i)),
   $case xs T.t_bot
 )
+$decl ent_at $func ($decl st proto_cst, $decl i 0)
+  $call ent_go ($call tt_find ($call tt_val (st.byi), $call tt_bucket (i)), i)
 
 // Registered after the children, so the writer's numbering and the reader's agree.
 $decl note_ty $func ($decl st proto_cst, $decl t T.proto_ty) {
   $decl i   $call P.ival (st.n)
-  $decl e   $set st.ents ($call tents.cons ($call tent (i, t), $call eval_ents (st.ents)))
+  $decl e   $call tent (i, t)
+  $decl a   $set st.byi ($call tt_add ($call tt_val (st.byi), $call tt_bucket (i), 0, e))
+  $decl c   $set st.byh ($call tt_add ($call tt_val (st.byh),
+                              $call tt_bucket ($call T.hash_of (t)), 0, e))
   $decl b   $set st.n ($call add (i, 1))
   $decl ret i
 }.ret
@@ -248,7 +297,7 @@ $decl put_body $func ($decl st proto_cst, $decl t T.proto_ty) $match t (
 // A type already written is one back-reference; otherwise its tag and children, and
 // then it is registered — **after**, so the reader can number identically.
 $decl put_ty $func ($decl st proto_cst, $decl t T.proto_ty) {
-  $decl at $call seen_at ($call eval_ents (st.ents), t)
+  $decl at $call seen_at (st, t)
   $decl ret  $if ($call lt (at, 0)) {
     $decl w    $call put_body (st, t)
     $decl ret2 $call note_ty (st, t)
@@ -485,7 +534,7 @@ $decl read_body $func ($decl st proto_cst, $decl s "", $decl i 0) {
 $decl read_at $func ($decl st proto_cst, $decl s "", $decl i 0)
   $if ($call one (s, i, "R")) {
     $decl n   $call read_n (s, $call add (i, 1))
-    $decl ret $call rt (n.at, $call ent_at ($call eval_ents (st.ents), n.val))
+    $decl ret $call rt (n.at, $call ent_at (st, n.val))
   }.ret {
     $decl e   $call read_body (st, s, i)
     $decl w   $call note_ty (st, $call T.tval (e.val))

@@ -270,6 +270,9 @@ and the build program still link one `.c`:
   every argument single-quoted. A failure is reported once all have finished, as `cc exited
   with status N compiling K units`; what compiled stays cached. A cold `mplc build
   morphl-lsp` (22 objects, 8 CPUs) went from 59.0s to 34.5s.
+- A unit's name is FNV-1a of its first line, the header and its text (`text_hash`), and the
+  build program's of its C; a hit still compares the `.c` it names, so a collision costs a
+  compile.
 - **Inference reads unchanged modules' interfaces** (§9's cache, `C.cached`), in
   `.morphl/iface/<n>`, `n` a checksum of the compiler's own binary (`/proc/$PPID/exe`), so a
   rebuilt compiler never reads another's. The cache is pruned as it is used (`C.cache_for`):

@@ -430,6 +430,19 @@ $decl status_of $func ($decl xs strs.node) {
   $decl ret $match r ($case {$prop tag "some"} r.v, $case r -1)
 }.ret
 
+// A hash of `s` continuing from `h`, for naming what `.morphl/` caches: FNV-1a over its bytes,
+// in §8's wrapping arithmetic, made non-negative so a name is digits (`prune` keeps to
+// those). `T.hash_str` scrambles every byte without overflowing, which a type's hash needs
+// and a cache key does not — a hit compares the text it names (`same_text`) — and it was
+// 6.5% of a warm `mplc build`, over every unit's C.
+$decl fnv_go $func ($decl s "", $decl i 0, $decl n 0, $decl h 0)
+  $if ($call lt (i, n))
+      ($call fnv_go (s, $call add (i, 1), n,
+           $call mul_wrap ($call bxor (h, $call byte (s, i)), 1099511628211)))
+      ($call band (h, 9223372036854775807))
+$decl text_hash $func ($decl s "", $decl h 0)
+  $call fnv_go (s, 0, $call len (s), $call bxor (h, -3750763034362895579))
+
 // ------------------------------------------------------------- the command
 
 $decl starts_with $func ($decl s "", $decl p "")
@@ -587,7 +600,7 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
   $decl e    $call emit_file (path, $call strs.cons ($if ($call eq_str (r, "")) "." r, c.libs),
                  strs.nil, $call iface_dir (r), no_passes, false)
   $decl g1   $if ($call eq_str (e.msg, "")) () ($call panic ($call concat ("mplc build: ", e.msg)))
-  $decl h    $call T.hash_str ($call C.sole_text (e.out), 0, 0)
+  $decl h    $call text_hash ($call C.sole_text (e.out), 0)
   $decl nm   $call concat ("build-", $call int_to_str (h))
   $decl exe  $call rooted (dot, nm)
   // A path with a `/` in it, so `run` does not look for it on the PATH.
@@ -758,7 +771,7 @@ $decl compile_all $func ($decl u proto_unit, $decl k proto_objs) {
 
 // Output `f` as an object in `u.dir`: the one there already, or compiled.
 $decl obj_one $func ($decl u proto_unit, $decl f IR.proto_ofile, $decl k proto_objs) {
-  $decl h   $call T.hash_str (f.text, 0, $call T.hash_str (u.line, 0, u.hhash))
+  $decl h   $call text_hash (f.text, $call text_hash (u.line, u.hhash))
   $decl nm  $call int_to_str (h)
   $decl src $call rooted (u.dir, $call concat (nm, ".c"))
   $decl obj $call rooted (u.dir, $call concat (nm, ".o"))
@@ -819,7 +832,7 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
   $decl hdr $call header_of (fs)
   $decl fl  $call cflags (cc, strs.nil)
   $decl ln  $call concat ("/* cc -O2 -c", $call concat ($call flag_text (fl, strs.nil), " */\n"))
-  $decl u   $call unit_ctx (dir, ls, hdr, $call T.hash_str (hdr, 0, 0), fl, ln)
+  $decl u   $call unit_ctx (dir, ls, hdr, $call text_hash (hdr, 0), fl, ln)
   $decl k0  $call objs_go (u, fs, proto_objs)
   $decl k   $if ($call eq_str (k0.msg, "")) ($call compile_all (u, k0)) k0
   $decl ret $if ($call eq_str (k.msg, "")) {

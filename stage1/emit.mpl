@@ -52,6 +52,49 @@ $decl fnal $func ($decl f 0, $decl t 0, $decl pn "", $decl xn "")
 $decl proto_fnal $call fnal (0, 0, "", "")
 $decl fnals      $specialize P.list proto_fnal
 
+// Each thunk's `fnal`, resolved (`thunk_ix`), by its index: `from` the thunk, `to` what
+// `res_fn` answers, `prim` and `xsym` what `alias_prim` and `alias_xsym` do. They are asked
+// at every global callee, and each was a scan of every thunk and a walk along the alias
+// chain: 10% of a warm `mplc build` (PERF.md).
+$decl fatrie $union (
+  { $prop tag "leaf"   $decl items $alloc fnals.node },
+  { $prop tag "branch" $decl lo $alloc fatrie  $decl hi $alloc fatrie }
+)
+$decl fa_leaf   $func ($decl xs fnals.node) { $prop tag "leaf" $decl items $alloc xs }
+$decl fa_branch $func ($decl l fatrie, $decl h fatrie) {
+  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+}
+$decl fa_val   $func ($decl x fatrie) x
+$decl fa_items $func ($decl tr fatrie)
+    $match tr ($case {$prop tag "leaf"} ($call fnals.val (tr.items)), $case tr fnals.nil)
+$decl fa_nil $call fa_leaf (fnals.nil)
+$decl fa_kid $func ($decl tr fatrie, $decl hi P.boolean) $match tr (
+  $case {$prop tag "branch"} ($call fa_val ($if hi tr.hi tr.lo)),
+  $case tr fa_nil
+)
+$decl fa_add $func ($decl tr fatrie, $decl b 0, $decl d 0, $decl e proto_fnal)
+  $if ($call not ($call lt (d, 10))) ($call fa_leaf ($call fnals.cons (e, $call fa_items (tr)))) {
+    $decl lo  $call fa_kid (tr, false)
+    $decl hi  $call fa_kid (tr, true)
+    $decl ret $if ($call eq_int ($call mod (b, 2), 0))
+        ($call fa_branch ($call fa_add (lo, $call div (b, 2), $call add (d, 1), e), hi))
+        ($call fa_branch (lo, $call fa_add (hi, $call div (b, 2), $call add (d, 1), e)))
+  }.ret
+$decl fa_scan $func ($decl xs fnals.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_int (xs.head.from, i)) xs.head ($call fa_scan ($call fnals.val (xs.tail), i)),
+  $case xs ($call fnal (-1, -1, "", ""))
+)
+$decl fa_go $func ($decl tr fatrie, $decl b 0, $decl i 0) $match tr (
+  $case {$prop tag "branch"}
+    $if ($call eq_int ($call mod (b, 2), 0))
+        ($call fa_go ($call fa_val (tr.lo), $call div (b, 2), i))
+        ($call fa_go ($call fa_val (tr.hi), $call div (b, 2), i)),
+  $case tr ($call fa_scan ($call fa_items (tr), i))
+)
+// Thunk `i`'s entry, or one whose `from` is -1 when `i` is no thunk.
+$decl fa_find $func ($decl tr fatrie, $decl i 0) $call fa_go (tr, $call mod (i, 1021), i)
+
 // A §7.4 function adapter: the coercion of a function value from type `from` to type
 // `want` (interned indices) whose C signatures differ, and the shim that makes it. Held
 // on `estate` per output file; `adapt_fn` below says why one is needed at all.
@@ -131,6 +174,8 @@ $decl estate $func () {
   // `global` is a call to a compile-time-constant target, so it is direct
   // (§6a, and `res_fn` above says why).
   $decl aliases $mut $alloc fnals.node
+  // Each thunk resolved, by index (`thunk_ix`).
+  $decl thix $mut $alloc fatrie
   // §6a's indirect case. `reps` is the functions that *report* an indirect
   // tail call rather than make it, `tsigs` the callee types a driver has to be
   // able to call, and `inrep` whether the function being emitted right now is
@@ -141,7 +186,8 @@ $decl estate $func () {
   // The struct definitions already written. A type is defined after
   // everything it contains *by value*, which is not index order — a `μ` is
   // interned before the members it embeds, because they name it.
-  $decl emitted $mut $alloc IR.ints.node
+  // An index, since a list made `emit_struct_at` quadratic (3% of a warm `mplc build`).
+  $decl emitted $mut $alloc IR.proto_trie
   // The §4.16 function-pointer typedefs already written, by interned index.
   $decl fps $mut $alloc IR.ints.node
   // One C name per function, computed once from the table. §7.3's pair, §4.10's
@@ -350,6 +396,8 @@ $decl ft_fill $func ($decl tr ftrie, $decl fs IR.fns.node, $decl ks strs.node,
 $decl em_fnix $mut $alloc ftrie
 $decl em_tyix $mut $alloc IR.proto_trie
 $decl em_tyhx $mut $alloc IR.proto_trie
+// Each `μ` entry's unrolling, by content (`rec_hx`), for `alias_of`.
+$decl em_rechx $mut $alloc IR.proto_trie
 // `IR.find_ty` through `em_tyhx`, the table by content, right inside an `emit_program` call
 // as `type_at` is.
 $decl find_ty $func ($decl ts T.tys.node, $decl t T.proto_ty)
@@ -644,10 +692,6 @@ $decl is_structy $func ($decl t T.proto_ty) $match t (
 // Nothing but a `μ` can match here. Two structurally identical types that are
 // not one are impossible — `intern` would have returned the first — so the
 // only pairs this finds are a binder and its unrolling.
-// Walks the table rather than indexing it: `type_at` is `nth` on a linked
-// list, so indexing from inside this loop made it O(n^3) over the table and
-// the whole compiler interns about 1,500 types. The target arrives already
-// unrolled for the same reason — it does not change as the walk proceeds.
 $decl is_rec $func ($decl t T.proto_ty) $match t (
   $case {$prop tag "rec"} true,
   $case t false
@@ -655,34 +699,37 @@ $decl is_rec $func ($decl t T.proto_ty) $match t (
 
 // One side of the pair must be the `μ` — a `μ` is interned *before* the members
 // it embeds, so it is usually the earlier index and its unrolling the later.
-// Only `rec` entries are unrolled, and the target's unrolling is computed once
-// by `alias_of`: unrolling every entry on every scan would be O(n^2) calls to
-// `T.unroll`, and `T.unroll` of a `rec` is a whole `remap` traversal.
-// Split out of `alias_at` so that its recursion stays in **tail position**.
-// §7.7 makes a call inside a block a real frame, and this walks the whole type
-// table: at the whole compiler's 6,348 types the block form cost a frame per
-// entry and died with `call depth limit exceeded at 8763 nested calls`, 48 MB
-// into the interpreter's 64 MB stack. Nothing about the work changed — only
-// where the bindings live.
-$decl alias_hit $func ($decl h T.proto_ty, $decl ut T.proto_ty, $decl tr P.boolean) {
-  $decl e  $call T.tval (h)
-  $decl er $call is_rec (e)
-  $decl ret  $if ($call and ($call is_structy (e), $if er true tr))
-      ($call T.same ($if er ($call T.unroll (e)) e, ut)) false
-}.ret
-
-$decl alias_at $func ($decl xs T.tys.node, $decl ut T.proto_ty, $decl tr P.boolean,
-                      $decl j 0, $decl i 0) $match xs (
-  $case {$prop tag "cons"}
-    $if ($call not ($call lt (j, i))) -1
-        ($if ($call alias_hit (xs.head, ut, tr)) j
-             ($call alias_at ($call T.tys.val (xs.tail), ut, tr,
-                  $call add (j, 1), i))),
-  $case xs -1
+// Only `rec` entries are unrolled: every structured `μ` entry, filed by its unrolling's
+// content (`T.unroll` is memoised, so `alias_of` meets the same terms).
+$decl rec_fill $func ($decl tr IR.proto_trie, $decl xs T.tys.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"} {
+    $decl e   $call T.tval (xs.head)
+    $decl tr2 $if ($call and ($call is_structy (e), $call is_rec (e)))
+                  ($call IR.hx_put (tr, i, $call T.unroll (e))) tr
+    $decl ret $call rec_fill (tr2, $call T.tys.val (xs.tail), $call add (i, 1))
+  }.ret,
+  $case xs tr
 )
+$decl rec_hx $func ($decl xs T.tys.node) $call rec_fill (IR.trie_empty, xs, 0)
+$decl in_bucket $func ($decl tr IR.proto_trie, $decl t T.proto_ty)
+  $call IR.hx_scan ($call IR.ix_leaf (tr, $call IR.bucket_of ($call T.hash_of (t))), t, false, 0)
 
-$decl alias_of $func ($decl all T.tys.node, $decl t T.proto_ty, $decl j 0, $decl i 0)
-  $call alias_at (all, $call T.unroll (t), $call is_rec (t), j, i)
+// The first index below `i` that is the same type as `t` to C: one whose own type is `t`'s
+// unrolling when `t` is a `μ` (interning makes it the only one, `em_tyhx`), or a `μ` entry
+// whose unrolling is (`em_rechx`). It used to compare every entry below `i` with `T.same`,
+// once per structured type: quadratic in the table, 4% of a warm `mplc build`.
+$decl alias_of $func ($decl all T.tys.node, $decl t T.proto_ty, $decl j 0, $decl i 0) {
+  $decl ut  $call T.unroll (t)
+  $decl a   $if ($call is_rec (t)) {
+    $decl f    $call in_bucket ($call IR.tval_trie (em_tyhx), ut)
+    $decl e    $call T.tval ($call type_at (all, f.id))
+    $decl ret2 $if f.hit ($if ($call is_rec (e)) -1 ($if ($call is_structy (e)) f.id -1)) -1
+  }.ret2 -1
+  $decl r   $call in_bucket ($call IR.tval_trie (em_rechx), ut)
+  $decl b   $if r.hit r.id -1
+  $decl lo  $if ($call lt (a, 0)) b ($if ($call lt (b, 0)) a ($if ($call lt (a, b)) a b))
+  $decl ret $if ($call lt (lo, i)) lo -1
+}.ret
 
 // Every struct is declared before any is defined, so a field that is a
 // *pointer* to one needs nothing else — §5.5 makes every recursive edge a
@@ -718,7 +765,7 @@ $decl emit_fwds $func ($decl st proto_est, $decl all T.tys.node, $decl ts T.tys.
 )
 
 $decl mark_emitted $func ($decl st proto_est, $decl i 0) {
-  $decl m   $set st.emitted ($call IR.ints.cons (i, st.emitted))
+  $decl m   $set st.emitted ($call IR.ix_put ($call IR.tval_trie (st.emitted), i, T.t_bot))
   $decl ret 0
 }.ret
 
@@ -807,7 +854,7 @@ $decl emit_array_struct $func ($decl st proto_est, $decl all T.tys.node,
 // something it embeds: every recursive edge is a pointer, so it is not an
 // embedding.
 $decl emit_struct_at $func ($decl st proto_est, $decl all T.tys.node, $decl i 0)
-  $if ($call mem_int (st.emitted, i)) () {
+  $if ($call IR.ix_has ($call IR.tval_trie (st.emitted), i)) () {
     $decl t $call T.tval ($call type_at (all, i))
     $decl m $call mark_emitted (st, i)
     // An index the forward pass aliased has no struct of its own — it *is*
@@ -1865,8 +1912,8 @@ $decl state_of $func ($decl g IR.ints.node, $decl f 0, $decl i 0) $match g (
   $case g -1
 )
 
-$decl is_thunk $func ($decl st proto_est, $decl i 0)
-  $call mem_int (st.thunks, i)
+$decl thunk_at $func ($decl st proto_est, $decl i 0) $call fa_find ($call fa_val (st.thix), i)
+$decl is_thunk $func ($decl st proto_est, $decl i 0) $call lt (-1, ($call thunk_at (st, i)).from)
 
 $decl thunk_ids $func ($decl fs IR.fns.node, $decl i 0, $decl acc IR.ints.node) $match fs (
   $case {$prop tag "cons"}
@@ -1949,23 +1996,33 @@ $decl end_of_alias $func ($decl st proto_est, $decl i 0) {
   $decl ret $call chase_alias (as, i, $call fnals.length (as, 0))
 }.ret
 
+// Each thunk in `ts` resolved: the end of its alias chain, -1 for `to` when that is a thunk
+// still — a static holding a function value computed at run time, §6a's genuinely indirect
+// case — and the intrinsic or C symbol the end aliases. Once per program, before anything
+// is emitted.
+$decl thunk_ix $func ($decl st proto_est, $decl ts IR.ints.node, $decl tr fatrie) $match ts (
+  $case {$prop tag "cons"} {
+    $decl i   ts.head
+    $decl j   $call end_of_alias (st, i)
+    $decl a   $call fnal_at ($call fnals.val (st.aliases), j)
+    $decl e   $call fnal (i, $if ($call mem_int (st.thunks, j)) -1 j, $call P.sval (a.prim),
+                          $call P.sval (a.xsym))
+    $decl ret $call thunk_ix (st, $call IR.ints.val (ts.tail),
+                  $call fa_add (tr, $call mod (i, 1021), 0, e))
+  }.ret,
+  $case ts tr
+)
+
 // The index a global callee really names: itself when it is an ordinary
 // function, the end of the alias chain when it is one, and -1 when it is a thunk
-// this cannot see through — a static holding a function value computed at run
-// time, which is §6a's genuinely indirect case.
-$decl res_fn $func ($decl st proto_est, $decl i 0)
-  $if ($call not ($call is_thunk (st, i))) i {
-    $decl j   $call end_of_alias (st, i)
-    $decl ret $if ($call is_thunk (st, j)) -1 j
-  }.ret
+// this cannot see through (`thunk_ix`).
+$decl res_fn $func ($decl st proto_est, $decl i 0) {
+  $decl e   $call thunk_at (st, i)
+  $decl ret $if ($call lt (e.from, 0)) i e.to
+}.ret
 
 // The intrinsic a global callee names, if it aliases one.
-$decl alias_prim $func ($decl st proto_est, $decl i 0)
-  $if ($call not ($call is_thunk (st, i))) "" {
-    $decl as  $call fnals.val (st.aliases)
-    $decl a   $call fnal_at (as, $call end_of_alias (st, i))
-    $decl ret $call P.sval (a.prim)
-  }.ret
+$decl alias_prim $func ($decl st proto_est, $decl i 0) $call P.sval (($call thunk_at (st, i)).prim)
 
 // The intrinsic a callee names, directly or through an alias — "" when it names none.
 // A `global` is a thunk whose whole body is a `prim`, which is what `$decl isub sub`
@@ -1983,12 +2040,7 @@ $decl callee_prim $func ($decl st proto_est, $decl c IR.proto_expr) $match c (
 )
 
 // And the C symbol, if it aliases a §4.16 extern.
-$decl alias_xsym $func ($decl st proto_est, $decl i 0)
-  $if ($call not ($call is_thunk (st, i))) "" {
-    $decl as  $call fnals.val (st.aliases)
-    $decl a   $call fnal_at (as, $call end_of_alias (st, i))
-    $decl ret $call P.sval (a.xsym)
-  }.ret
+$decl alias_xsym $func ($decl st proto_est, $decl i 0) $call P.sval (($call thunk_at (st, i)).xsym)
 
 // An alias resolves to its target here too, so a tail call through one gets the
 // same treatment its target would: the group's state if the target is a member,
@@ -5799,10 +5851,12 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
       0))
   $decl tx $set em_tyix ($call IR.ix_of (ts))
   $decl hx $set em_tyhx ($call IR.hx_of (ts))
+  $decl rx $set em_rechx ($call rec_hx (ts))
   $decl ex $do ($set em_envin IR.ints.nil) ($set em_envout IR.ints.nil)
   $decl tk $set st.thunks ($call thunk_ids (fs, 0, IR.ints.nil))
   // Before anything is emitted: `res_fn` is asked at every global callee.
   $decl al $set st.aliases ($call collect_aliases (fs, 0, fnals.nil))
+  $decl ti $set st.thix ($call thunk_ix (st, $call IR.ints.val (st.thunks), fa_nil))
   $decl gs $call IR.groups.val (p.groups)
   // §6a's indirect case, both halves of it, before any body is emitted: a call
   // site has to know whether its callee reports, and the driver's switch has to

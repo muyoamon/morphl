@@ -4657,9 +4657,10 @@ $decl racc $func ($decl sl IR.bslots.node, $decl fl T.fields.node, $decl pr T.pr
 $decl proto_racc $call racc (IR.bslots.nil, T.fields.nil, T.props.nil, IR.ints.nil, true)
 
 // A `$decl` member's node at the type index `ti`. A `$template` member has no runtime
-// value (§4.9), so its slot holds the empty block.
-$decl member_ir $func ($decl ds mdones.node, $decl nm "", $decl ti 0) {
-  $decl d $call find_mdone (ds, nm)
+// value (§4.9), so its slot holds the empty block. Found through the module's `dix`: a scan
+// of `done` per member made a record quadratic in its module (3% of a warm `mplc build`).
+$decl member_ir $func ($decl md proto_mod, $decl nm "", $decl ti 0) {
+  $decl d $call find_mdone_m (md, nm)
   $decl ret $match d (
       $case {$prop tag "cons"}
         $if ($call eq_str (d.head.kind, "global")) ($call IR.e_global (ti, d.head.idx))
@@ -4668,8 +4669,8 @@ $decl member_ir $func ($decl ds mdones.node, $decl nm "", $decl ti 0) {
     )
 }.ret
 
-$decl member_ty $func ($decl ds mdones.node, $decl nm "") {
-  $decl d $call find_mdone (ds, nm)
+$decl member_ty $func ($decl md proto_mod, $decl nm "") {
+  $decl d $call find_mdone_m (md, nm)
   $decl ret $match d (
       $case {$prop tag "cons"}
         $if ($call eq_str (d.head.kind, "global")) ($call T.tval (d.head.ty)) T.t_unit,
@@ -4680,17 +4681,17 @@ $decl member_ty $func ($decl ds mdones.node, $decl nm "") {
 // The first build: everything interned, and whether every member had settled — a
 // member still holding §5.5's placeholder (a cycle, which inference reports) is not
 // a layout, so that build is used once and not remembered.
-$decl rec_build $func ($decl st proto_lst, $decl ds mdones.node, $decl xs mprops.node,
+$decl rec_build $func ($decl st proto_lst, $decl md proto_mod, $decl xs mprops.node,
                        $decl a proto_racc) $match xs (
   $case {$prop tag "cons"} {
     $decl m  xs.head
     $decl a2 $if ($call eq_str (m.kind, "decl")) {
-      $decl t  $call member_ty (ds, m.name)
+      $decl t  $call member_ty (md, m.name)
       $decl ok $call not ($call T.has_var (t, 0))
       $decl ti $if ok ($call intern (st, t)) ($call intern (st, T.t_unit))
       $decl sl $call fresh_slot (st, ti)
       // A constructor member's value is its shim (`ctor_value`), as a name's is.
-      $decl mv $call lval ($call ctor_value (st, $call lres ($call member_ir (ds, m.name, ti), t),
+      $decl mv $call lval ($call ctor_value (st, $call lres ($call member_ir (md, m.name, ti), t),
                    m.node))
       $decl ret2  $call racc ($call IR.bslots.cons ($call IR.bslot (sl, mv.ir),
                                                  $call IR.bslots.val (a.slots)),
@@ -4706,7 +4707,7 @@ $decl rec_build $func ($decl st proto_lst, $decl ds mdones.node, $decl xs mprops
                                       $call T.props.val (a.prps)),
                   $call IR.ints.val (a.fids), a.settled))
              a)
-    $decl ret  $call rec_build (st, ds, $call mprops.val (xs.tail), a2)
+    $decl ret  $call rec_build (st, md, $call mprops.val (xs.tail), a2)
   }.ret,
   $case xs a
 )
@@ -4718,17 +4719,17 @@ $decl ints_tail $func ($decl xs IR.ints.node) $match xs (
 )
 
 // Every later build: the slots alone, at the indices the first one found.
-$decl rec_slots $func ($decl st proto_lst, $decl ds mdones.node, $decl xs mprops.node,
+$decl rec_slots $func ($decl st proto_lst, $decl md proto_mod, $decl xs mprops.node,
                        $decl fs IR.ints.node, $decl acc IR.bslots.node) $match xs (
   $case {$prop tag "cons"}
     $if ($call eq_str (xs.head.kind, "decl")) {
       $decl ti $call ps_int (fs)
       $decl sl $call fresh_slot (st, ti)
-      $decl ret  $call rec_slots (st, ds, $call mprops.val (xs.tail), $call ints_tail (fs),
-                   $call IR.bslots.cons ($call IR.bslot (sl, $call member_ir (ds, xs.head.name,
+      $decl ret  $call rec_slots (st, md, $call mprops.val (xs.tail), $call ints_tail (fs),
+                   $call IR.bslots.cons ($call IR.bslot (sl, $call member_ir (md, xs.head.name,
                        ti)), acc))
     }.ret
-        ($call rec_slots (st, ds, $call mprops.val (xs.tail), fs, acc)),
+        ($call rec_slots (st, md, $call mprops.val (xs.tail), fs, acc)),
   $case xs ($call IR.bslots.reverse (acc, IR.bslots.nil))
 )
 
@@ -4741,7 +4742,7 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
         $decl ps $call mprops.val (m.props)
         $decl ds $call mdones.val (m.done)
         $decl ret2  $if mr.has
-            ($call lres3 ($call IR.e_block (mr.id, $call rec_slots (st, ds, ps, mr.fids,
+            ($call lres3 ($call IR.e_block (mr.id, $call rec_slots (st, m, ps, mr.fids,
                 IR.bslots.nil)),
                          mr.ty, mid)) {
               // The module is entered while its props' identities are minted, so
@@ -4749,7 +4750,7 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
               // opaque prop by `curmod`.
               $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx,
                               m.bfile)
-              $decl a     $call rec_build (st, ds, ps, proto_racc)
+              $decl a     $call rec_build (st, m, ps, proto_racc)
               $decl reg   $call note_opaqs (st, mid, ps)
               $decl back  $call leave_mod (st, msave)
               // Fields in layout order; props as `lower_block` leaves them.

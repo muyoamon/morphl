@@ -3309,3 +3309,29 @@ Cycles 8.77G → 6.18G (−30%), task-clock 2.37s → 1.77s. The emitted C is by
 What is left is spread out: `lookup` 6% (locals and the last 32 file entries), `h`'s
 hashing 5% at type construction (`raw_block`'s field and prop names, which name structs and
 stay), `ct_find` 2.5%, `recheck_defers` 2.6%.
+
+## A warm `mplc build morphl-lsp`: 5.45s → 3.96s (2026-11-16)
+
+One edit to `lsp/morphl_lsp.mpl`, every other interface and object cached, 8 CPUs, three
+runs each (5.34–5.53s before, 3.96–3.97s after). `perf` with frame pointers (a scratch
+`cc -O2 -fno-omit-frame-pointer` of `bootstrap/mplc.c`) put **inference at 7.5%** of it,
+lowering at ≥45% and emit at ~17%. So "inference's `lookup`" was the wrong target: the
+symbol the self profile showed was lowering's. Mind gcc's `-fipa-icf` when reading a
+profile: identical functions fold into one symbol, so emit's `mem_int` reads as
+`types`' `ci_mem`, `tyio`'s `ent_at` as `ir`'s `ix_ty`, and lowering's `find_mdone` as
+`dx_scan`. Name the callers before believing the leaf.
+
+What the time was, by direct caller, and what it is now (each a list scanned per query):
+
+| self | what | now |
+|---|---|---|
+| 11.1% | emit's `is_thunk` (`mem_int` over every thunk) and the alias chain behind `res_fn`, `alias_prim`, `alias_xsym`, at every global callee | each thunk resolved once (`thunk_ix`) into a trie by index |
+| 5.5% | `tyio`'s `ent_at`: an interface's `R<n>` back-reference scanned every type read so far | `byi`, a trie by index; the writer's `seen_at` by `T.hash_of` (`byh`) |
+| 6.5% | `obj_one` hashing every unit's C through `T.hash_str`, which scrambles each byte | FNV-1a in `mul_wrap`/`bxor` (`text_hash`); a hit still compares the text |
+| 3.7% | `alias_of`: `T.same` against every earlier entry, per structured type | `em_tyhx` for the unrolling itself, `em_rechx` for a `μ` entry's |
+| 3.0% | `emit_struct_at`'s `st.emitted`, a list | an IR index |
+| 3.4% | a module record's members through `find_mdone` on `done` | the module's `dix` |
+
+The emitted C is byte-identical for the compiler, the language server and nine fixtures.
+Object and build-program names changed with the hash, so the first build after it
+recompiles everything once.
