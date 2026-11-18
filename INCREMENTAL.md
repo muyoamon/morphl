@@ -1,6 +1,6 @@
 # Incremental lowering: a cache of what an unchanged module lowered to
 
-Status: design, nothing built. Measurements are from 2026-11-17, on the committed
+Status: design. Step 2 is done (PERF.md, 2026-11-17: −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
 compiler (`1f483cd`), `mplc build morphl-lsp` in a warm copy of the repository.
 
 ## Why
@@ -66,10 +66,10 @@ semantics; `test-split`'s declared file lists change.
 
 Check: the stub/server pair differs in exactly the entry and `req.c`.
 
-### Step 2: no second parse
+### Step 2: no second parse (done)
 
-`load_module` takes the AST the pipeline parsed (`compiler.parse` has it) instead of
-reading and parsing the file again. Worth ~3.6% alone. It also matters for step 3: a
+`load_module` takes the items inference parsed (`st.srcs`, handed over by `check`)
+instead of reading and parsing the file again. Worth ~3.6% alone. It also matters for step 3: a
 cache hit should parse nothing, and lowering being the only place that re-reads source
 would make that hard to see.
 

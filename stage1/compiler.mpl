@@ -321,13 +321,16 @@ $decl parse $func ($decl src "", $decl path "", $decl roots I.strs.node) {
 // has no use for the tree. `check` is this followed by lowering.
 // `ualloc` is inference's record of the `$alloc` sites drawing from an allocator other
 // than the root's (§7.6), which lowering follows.
-$decl typed $func ($decl t T.proto_ty, $decl d Pa.diags.node, $decl ua I.strs.node)
-  { $decl ty t  $decl diagnostics d  $decl ualloc ua }
+// `srcs` is every module inference loaded, as parsed, so lowering need not parse it again.
+$decl typed $func ($decl t T.proto_ty, $decl d Pa.diags.node, $decl ua I.strs.node,
+                   $decl ms Pa.srcs.node)
+  { $decl ty t  $decl diagnostics d  $decl ualloc ua  $decl srcs $alloc ms }
 
 $decl infer_ok $func ($decl items Pa.nodes.node, $decl base "", $decl path "",
                       $decl roots I.strs.node, $decl dir "") {
   $decl r   $call I.infer_file_c (items, I.root_env, base, path, roots, dir)
-  $decl ret $call typed (r.ty, $call Pa.diags.val (r.errs), $call I.strs.val (r.ualloc))
+  $decl ret $call typed (r.ty, $call Pa.diags.val (r.errs), $call I.strs.val (r.ualloc),
+                $call Pa.srcs.val (r.srcs))
 }.ret
 
 // The language server's half of `infer` (lsp/README.md): the diagnostics, and every name
@@ -367,9 +370,10 @@ $decl infer $func ($decl p proto_parsed)
 
 
 $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl base "",
-    $decl path "", $decl ua I.strs.node, $decl roots I.strs.node) {
+    $decl path "", $decl ua I.strs.node, $decl roots I.strs.node, $decl ms Pa.srcs.node) {
   $decl st    $call L.lstate ()
   $decl uas   $set st.ualloc ua
+  $decl srs   $set st.srcs ms
   $decl rts   $set st.roots roots
   // The entry file's name, so lowering identifies the entry file's function-valued
   // props exactly as inference does (`opaque_at`) — inference has the path, and a
@@ -386,7 +390,8 @@ $decl check_ok $func ($decl items Pa.nodes.node, $decl base "", $decl path "",
                       $decl roots I.strs.node, $decl dir "") {
   $decl r   $call infer_ok (items, base, path, roots, dir)
   $decl ret $if ($call Pa.diags.is_nil ($call Pa.diags.val (r.diagnostics)))
-      ($call lower_ok (items, r.ty, base, path, $call I.strs.val (r.ualloc), roots))
+      ($call lower_ok (items, r.ty, base, path, $call I.strs.val (r.ualloc), roots,
+          $call Pa.srcs.val (r.srcs)))
       ($call checked (empty_program, $call Pa.diags.val (r.diagnostics)))
 }.ret
 

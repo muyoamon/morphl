@@ -3439,3 +3439,20 @@ costs followed the first cut down:
 | imports off the bytes, lexing only an oddly written one; the build program keyed too | 0.065s |
 
 An edited build gains nothing from this; it still pays the pipeline above.
+
+## An edited `mplc build morphl-lsp`: parse each module once, −3.4% (2026-11-17)
+
+INCREMENTAL.md's step 2. Lowering's `load_module` read and parsed every module the
+pipeline's inference had already parsed: 3.6% of an edited build, all of it under
+`lower_ok`. Inference now keeps each module's items as parsed (`cx.msrcs`, `Pa.src_ent`,
+by resolved path), `check` hands them to lowering (`st.srcs`), and `load_module` takes them
+from there, reading the file only when lowering was not handed them (`lower_test`, a pass).
+The emitted C is unchanged. Parse under `lower_ok` went from 3.6% of the samples to 0.
+
+| edited build (a comment in the entry), medians of ten, interleaved | time |
+|---|---|
+| before | 2.74s |
+| after | 2.65s |
+
+The two compilers ran alternately, each in its own copy of the tree so neither pruned the
+other's interface cache (`cache_for`); five back-to-back runs of each had not separated them.

@@ -607,6 +607,16 @@ $decl parse_tokens $func ($decl ts L.toks.node) {
 
 $decl parse $func ($decl src "") $call parse_tokens ($call L.tokenize (src))
 
+// A module's items as `parse` gave them, by its resolved path: inference parses every module
+// it loads, and hands them on so lowering does not read and parse each file again (`parsed_at`).
+$decl src_ent $func ($decl p "", $decl xs nodes.node) { $decl path p  $decl exprs $alloc xs }
+$decl proto_src $call src_ent ("", nodes.nil)
+$decl srcs $specialize P.list proto_src
+$decl parsed_at $func ($decl xs srcs.node, $decl p "") $match xs (
+  $case {$prop tag "cons"} $if ($call eq_str (xs.head.path, p)) xs ($call parsed_at (xs.tail, p)),
+  $case xs srcs.nil
+)
+
 $decl dump_file $func ($decl xs nodes.node, $decl acc "") $match xs (
   $case {$prop tag "cons"}
     $call dump_file (xs.tail, $call concat (acc, $call concat ($call dump (xs.head), "\n"))),

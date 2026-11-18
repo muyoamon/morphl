@@ -762,6 +762,8 @@ $decl ctx $func () {
   // again for §5.3a's hints keeps these in §4.9's memo and drops the ones its own first
   // typing made, which were typed before the hint and so are typed again.
   $decl lmemo    $mut $alloc memo_list.node
+  // Every module loaded, as parsed (`Pa.src_ent`), for lowering (`compiler.check_ok`).
+  $decl msrcs    $mut $alloc Pa.srcs.node
 }
 
 $decl proto_ctx $call ctx ()
@@ -5478,6 +5480,8 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
       $case {$prop tag "some"} {
         $decl src rf.v
         $decl p   $call Pa.parse (src)
+        $decl kp  $set cx.msrcs ($call Pa.srcs.cons ($call Pa.src_ent (key,
+                      $call Pa.nodes.val (p.exprs)), $call Pa.srcs.val (cx.msrcs)))
         // A module's own syntax errors are reported against the import site,
         // tagged with the module's path: the diagnostic type carries a line
         // and column but not a file.
@@ -6893,8 +6897,9 @@ $decl dry_tmpls $func ($decl cx proto_ctx)
 
 // ---------------------------------------------------------------------- entry
 
-$decl result $func ($decl t T.proto_ty, $decl ds Pa.diags.node, $decl ua strs.node)
-  { $decl ty t  $decl errs ds  $decl ualloc ua }
+$decl result $func ($decl t T.proto_ty, $decl ds Pa.diags.node, $decl ua strs.node,
+                    $decl ms Pa.srcs.node)
+  { $decl ty t  $decl errs ds  $decl ualloc ua  $decl srcs $alloc ms }
 
 // The parser leaves `file` empty; this fills it in once the reader is known.
 $decl stamp_file $func ($decl xs Pa.diags.node, $decl path "", $decl acc Pa.diags.node) $match xs (
@@ -6916,7 +6921,7 @@ $decl infer_file_c $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl ba
   $decl cached $set cx.cdir dir
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
   $decl ret    $call result (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
-                   $call strs.val (cx.ualloc))
+                   $call strs.val (cx.ualloc), $call Pa.srcs.val (cx.msrcs))
 }.ret
 
 $decl infer_file $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",

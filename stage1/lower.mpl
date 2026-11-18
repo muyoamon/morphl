@@ -973,6 +973,10 @@ $decl lstate $func () {
   // Where the region handed to the constructing call being lowered is kept (`enc_bind`), for
   // its `drop`, which takes it last: -1 for none.
   $decl rgcr    $mut $alloc -1
+  // Every module inference loaded, as parsed (`Pa.src_ent`): `load_module` takes a module's
+  // items from here rather than reading and parsing the file again. Empty for a direct
+  // `lower_file`, which then reads each one.
+  $decl srcs    $mut $alloc Pa.srcs.node
 }
 
 $decl proto_lst $call lstate ()
@@ -4777,30 +4781,37 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
     )
 }.ret
 
+// §4.14: "A file sees the root block plus what it imports, nothing else" — so a module is
+// lowered in the root environment, never in the importer's.
+$decl load_items $func ($decl st proto_lst, $decl key "", $decl xs Pa.nodes.node,
+                        $decl n Pa.proto_node) {
+  $decl mid $call fresh_mod_at (st, $call file_props (xs, mprops.nil), $call benv.val (st.rootenv),
+                $call P.dirname (key), key)
+  $decl f   $call force_props (st, mid, $call mod_props (st, mid), n, 0)
+  $decl ret $call mod_value (st, mid)
+}.ret
+// The items inference parsed (`st.srcs`), or the file read and parsed here when lowering was
+// not handed them — parsing every module twice was 3.6% of an edited `mplc build`.
 $decl load_module $func ($decl st proto_lst, $decl key "", $decl nm "", $decl n Pa.proto_node) {
-  $decl rf  $call read_file (key)
-  // On the option, not on the text. Flattening it to a string made a file that could
-  // not be read and a file that is *empty* the same case, so importing an empty
-  // module reported "cannot read" for a file that was read perfectly well — and §3.3
-  // makes an empty file a valid empty block. Matched on `some` rather than through a
-  // catch-all, since §4.7's catch-all pattern is a name and does not narrow.
-  $decl ret $match rf (
-      $case {$prop tag "some"} {
-        $decl src rf.v
-        $decl p   $call Pa.parse (src)
-        // §4.14: "A file sees the root block plus what it imports, nothing
-        // else" — so a module is lowered in the root environment, never in
-        // the importer's.
-        $decl mid $call fresh_mod_at (st, $call file_props ($call Pa.nodes.val (p.exprs),
-            mprops.nil),
-                      $call benv.val (st.rootenv), $call P.dirname (key), key)
-        $decl f   $call force_props (st, mid, $call mod_props (st, mid), n, 0)
-        $decl ret2   $call mod_value (st, mid)
-      }.ret2,
-      $case rf
-        ($call lres ($call IR.e_unit ($call err (st,
-             $call concat ("cannot read the file for $import \"",
-             $call concat (nm, $call concat ("\" (", $call concat (key, ")")))), n)), T.t_bot))
+  $decl got $call Pa.parsed_at ($call Pa.srcs.val (st.srcs), key)
+  $decl ret $match got (
+      $case {$prop tag "cons"} ($call load_items (st, key, $call Pa.nodes.val (got.head.exprs), n)),
+      $case got {
+        $decl rf   $call read_file (key)
+        // On the option, not on the text. Flattening it to a string made a file that could
+        // not be read and a file that is *empty* the same case, so importing an empty
+        // module reported "cannot read" for a file that was read perfectly well — and §3.3
+        // makes an empty file a valid empty block. Matched on `some` rather than through a
+        // catch-all, since §4.7's catch-all pattern is a name and does not narrow.
+        $decl ret2 $match rf (
+            $case {$prop tag "some"}
+              ($call load_items (st, key, $call Pa.nodes.val (($call Pa.parse (rf.v)).exprs), n)),
+            $case rf
+              ($call lres ($call IR.e_unit ($call err (st,
+                   $call concat ("cannot read the file for $import \"",
+                   $call concat (nm, $call concat ("\" (", $call concat (key, ")")))), n)), T.t_bot))
+          )
+      }.ret2
     )
 }.ret
 
