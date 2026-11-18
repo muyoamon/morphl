@@ -3456,3 +3456,35 @@ The emitted C is unchanged. Parse under `lower_ok` went from 3.6% of the samples
 
 The two compilers ran alternately, each in its own copy of the tree so neither pruned the
 other's interface cache (`cache_for`); five back-to-back runs of each had not separated them.
+
+## What a lowering-cache hit would pay to load types: ~0.05s against ~1.3s (2026-11-18)
+
+INCREMENTAL.md's third risk: a hit binds a module's members from a record instead of
+lowering them, so it must intern their types into the table itself. If that cost what
+lowering the module did, step 3 would buy nothing. A scratch driver (not committed) checked
+`lsp/morphl_lsp.mpl`, wrote types with `tyio` (one writer, so `R` back-references span the
+whole file), and a second run read them back and `L.intern`ed each into a fresh `lstate`,
+the way a hit would. Compiled, roots `stage1` and `.`, no interface cache, best of three:
+
+| run | time |
+|---|---|
+| parse + infer | 1.69s |
+| parse + infer + lower | 3.00s, so lowering ~1.31s |
+| the same for a stub entry importing the same ten modules | 1.51s / 2.81s, lowering ~1.28s |
+| read 653 types, the parameters and results of the non-entry modules' 3,600 functions (66 KB), and intern them: 1,266 entries once their parts are in | 0.06s |
+| the same with every frame slot's type: 1,156 written, 1,288 entries | 0.06s |
+| every type in the program's table: 4,534 written (231 KB), 4,534 entries | 0.09s |
+| reading alone, any of the three files (mostly process start) | 0.02–0.04s |
+
+So interning even the **whole** table costs ~0.05–0.07s, against ~1.3s of lowering the
+modules, and the entry's own lowering is the difference between the two programs, a few
+hundredths of a second. Reading back the whole table gives exactly as many entries as were
+written, so the round trip neither splits nor merges a type.
+
+The other cost of a hit is lowering again what loaded modules request of each other:
+312 of the server's 4,094 functions are in `mpl_req`. `spec_with`, every specialisation
+lowered anywhere, is 3.2% of the run's samples inclusive (`perf --call-graph fp`, which
+undercounts through tail calls), so ~0.1s at most. A hit should therefore cost ~0.15s
+where lowering the modules costs ~1.3s: an edited build of the server ~2.55s → ~1.4s, before
+caching emitted text as well (emit is ~20% of an edited build, nearly all of it for the
+unchanged modules).

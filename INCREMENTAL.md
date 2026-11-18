@@ -133,7 +133,11 @@ debugging mode.
 ## What it should buy
 
 A leaf edit pays the entry's pipeline, the records' loading and `req.c`: from the stub
-measurement, ~0.2s plus loading, against 2.55s. An edit to `types.mpl` invalidates every
+measurement, ~0.2s plus loading, against 2.55s. That was optimistic. A hit still parses
+every module and reads its interface (parse is ~7% of an edited build, inference ~10%), and
+computes the target's key. Removing the modules' lowering (~1.3s) and their emit (~0.45s)
+and adding loading (~0.15s, PERF.md 2026-11-18) gives **~1.0s**; ~1.4s with lowering
+cached alone. An edit to `types.mpl` invalidates every
 module importing it and gains little. An edit to `lower.mpl` re-lowers `lower`,
 `compiler`, `drive` and the entry and loads the rest.
 
@@ -145,4 +149,8 @@ module importing it and gains little. An edit to `lower.mpl` re-lowers `lower`,
   where the value is used"). A hit path in `load_module` is that region.
 - Lowering is super-additive (CLAUDE.md): the stub measurement suggests the entry's own
   share is small, but loading many types into the table may cost interning time a lowered
-  module would also have spent. Step 3 measures it before step 4 is written.
+  module would also have spent. Measured (PERF.md, 2026-11-18): interning every type of the
+  server's program into a fresh table takes ~0.07s, and the signatures of the modules'
+  functions ~0.05s, against ~1.3s of lowering them. Lowering the specialisations that
+  modules request of each other again (312 functions in `mpl_req`) is at most ~0.1s. That
+  makes the estimate an edited server build of ~1.4s, from 2.55s, before caching emitted text.
