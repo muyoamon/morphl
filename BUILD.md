@@ -298,6 +298,17 @@ and the build program still link one `.c`:
   6.8s, the same after a comment in the entry file or in `std/json`; the C is byte-identical
   with the cache off, cold or warm. `test-build`'s second build compiles nothing for `open`,
   whose module's member facts it has to replay — emptying them fails its check.
+- **A target nothing it is made from has changed is not built at all** (`target_key`). Its
+  key hashes the files its entry imports, transitively and at any depth (each `$import`'s
+  string, read off the bytes, or the tokens when an import is written oddly), this
+  compiler's checksum, and the target's resolver, levels, `cc` arguments with the contents
+  of any file among them, and verify flag; it is the second line of the target's `.used`
+  record. A build whose key is the one there, with the executable still in `.morphl/bin/`,
+  says `(up to date)` and does nothing — no parse, no emit, no warnings. The build program
+  is keyed the same way in `.morphl/build.key` (key, tab, its name), so an unchanged
+  `build.mpl` is run without being emitted. A no-op `mplc build morphl-lsp` went from 2.7s
+  to 0.065s; an edited build is unchanged. `test-build` removes the executables before the
+  build that has to read every interface from the cache, since otherwise it would not run.
 
 ## B8. Passes
 

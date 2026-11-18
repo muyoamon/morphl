@@ -25,6 +25,7 @@
 $decl C  $import "compiler"
 $decl I  $import "infer"
 $decl IR $import "ir"
+$decl L  $import "lexer"
 $decl Pa $import "parser"
 $decl P  $import "prelude"
 $decl T  $import "types"
@@ -478,7 +479,12 @@ $decl mem $func ($decl xs strs.node, $decl x "") $match xs (
 // Where §9's interface cache is kept for this compiler: `.morphl/iface/<n>`, `n` from a
 // checksum of the running compiler's binary (`C.cache_for`, which removes every other
 // compiler's), or "" when there is none and the cache is off.
-$decl self_sum $func ($decl r "") $call C.self_sum ($call rooted (r, ".morphl/iface"))
+// Once a command: a process works under one root, and each sum is a `cksum` of the binary.
+$decl sum_memo $mut $alloc -2
+$decl self_sum $func ($decl r "")
+  $if ($call eq ($call P.ival (sum_memo), -2))
+      ($set sum_memo ($call C.self_sum ($call rooted (r, ".morphl/iface"))))
+      ($call P.ival (sum_memo))
 $decl iface_dir $func ($decl r "") $call C.cache_for ($call rooted (r, ".morphl/iface"))
 
 // ------------------------------------------------------------- pruning
@@ -592,23 +598,174 @@ $decl prune $func ($decl r "") {
   $decl ret  $call I.remove_in (obj, $call unkept (os, k.keep, k.gone))
 }.ret
 
+// ------------------------------------------------------------- up to date
+//
+// A target is built again only when something it is made from has changed: the files its
+// entry imports, transitively, this compiler's binary, and the target's resolver, levels,
+// `cc` arguments and verify flag (`target_key`). The key is kept in the target's record of
+// what it used (`record_use`), and a build whose key is the one there, with the executable
+// still in `.morphl/bin/`, does nothing at all — a warm `mplc build morphl-lsp` with no edit
+// otherwise parsed, typed, lowered and emitted the whole closure to find every object cached.
+
+// Every file the names `ns` resolve to from `from` (`Pa.resolve_from`, as `parse` does),
+// onto `acc`.
+$decl resolve_all $func ($decl from "", $decl base "", $decl rs strs.node, $decl ns strs.node,
+                         $decl acc strs.node) $match ns (
+  $case {$prop tag "cons"}
+    $call resolve_all (from, base, rs, $call strs.val (ns.tail),
+        $call strs.cons ($call Pa.resolve_from (from, base, rs, ns.head), acc)),
+  $case ns acc
+)
+// Every name `text` imports, at any depth: each `$import` keyword's string. Read off the
+// tokens, not the parse, since an `$import` may stand anywhere an expression may and
+// `I.imports_of` reads only the top level; one in a comment is no token, and one that is
+// not followed by a string imports nothing.
+$decl import_after $func ($decl ts L.toks.node, $decl acc strs.node) $match ts (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (ts.head.kind, "str")) ($call strs.cons (ts.head.text, acc)) acc,
+  $case ts acc
+)
+$decl tok_imports $func ($decl ts L.toks.node, $decl acc strs.node) $match ts (
+  $case {$prop tag "cons"}
+    $call tok_imports ($call L.toks.val (ts.tail),
+        $if ($if ($call eq_str (ts.head.kind, "keyword")) ($call eq_str (ts.head.text, "import"))
+                 false)
+            ($call import_after ($call L.toks.val (ts.tail), acc)) acc),
+  $case ts acc
+)
+// The same off the bytes, which is most of an up-to-date build's time saved: `$import`,
+// blanks, and a string with no backslash in it, the name as written. Any other shape after
+// an `$import` (a comment, an escape, a name going on) answers `ok` false, and the file is
+// lexed instead. One in a comment or a string is taken too, which only hashes one more file.
+$decl scan_r $func ($decl n strs.node, $decl k P.boolean) { $decl names n  $decl ok k }
+$decl is_word $func ($decl s "", $decl i 0, $decl w "", $decl k 0)
+  $if ($call eq (k, $call len (w))) true
+      ($if ($call eq ($call at_b (s, $call add (i, k)), $call byte (w, k)))
+           ($call is_word (s, i, w, $call add (k, 1))) false)
+// The index of the quote closing a string whose text starts at `i`, or -1 when a backslash,
+// a newline or the end comes first.
+$decl quote_end $func ($decl s "", $decl i 0) {
+  $decl c   $call at_b (s, i)
+  $decl ret $if ($call eq (c, 34)) i
+      ($if ($if ($call eq (c, 92)) true ($if ($call eq (c, 10)) true ($call lt (c, 0)))) -1
+           ($call quote_end (s, $call add (i, 1))))
+}.ret
+$decl raw_imports $func ($decl s "", $decl i 0, $decl acc strs.node)
+  $if ($call P.not ($call lt (i, $call len (s)))) ($call scan_r (acc, true))
+      ($if ($if ($call eq ($call byte (s, i), 36)) ($call is_word (s, i, "$import", 0)) false) {
+          $decl j   $call skip_ws (s, $call add (i, 7))
+          $decl e   $if ($call eq ($call at_b (s, j), 34)) ($call quote_end (s, $call add (j, 1)))
+                        -1
+          $decl ret $if ($call lt (e, 0)) ($call scan_r (acc, false))
+              ($call raw_imports (s, $call add (e, 1),
+                   $call strs.cons ($call slice (s, $call add (j, 1), e), acc)))
+        }.ret ($call raw_imports (s, $call add (i, 1), acc)))
+$decl text_imports $func ($decl text "") {
+  $decl r   $call raw_imports (text, 0, strs.nil)
+  $decl ret $if r.ok r.names ($call tok_imports ($call L.tokenize (text), strs.nil))
+}.ret
+// `h` with `s` and a NUL after it, so `("ab", "c")` and `("a", "bc")` differ: FNV-1a
+// (`text_hash`), since `T.hash_str`'s scrambling per byte, which a type's name needs, was
+// most of an up-to-date build's time over the closure's 1.5 MB.
+$decl piece_hash $func ($decl s "", $decl h 0) $call text_hash ("\u{0}", $call text_hash (s, h))
+// `h` with the path and text of each file in `todo`, and of everything they import, folded
+// in once each.
+$decl closure_hash $func ($decl todo strs.node, $decl seen strs.node, $decl base "",
+                          $decl rs strs.node, $decl h 0) $match todo (
+  $case {$prop tag "cons"} {
+    $decl p    todo.head
+    $decl rest $call strs.val (todo.tail)
+    $decl ret  $if ($call mem (seen, p)) ($call closure_hash (rest, seen, base, rs, h)) {
+        $decl rf   $call read_file (p)
+        $decl t    $match rf ($case {$prop tag "some"} rf.v, $case rf "")
+        $decl more $call resolve_all ($call P.dirname (p), base, rs, $call text_imports (t), rest)
+        $decl ret2 $call closure_hash (more, $call strs.cons (p, seen), base, rs,
+                       $call piece_hash (t, $call piece_hash (p, h)))
+      }.ret2
+  }.ret,
+  $case todo h
+)
+// `h` with each string of `xs` (`piece_hash`).
+$decl strs_hash $func ($decl xs strs.node, $decl h 0) $match xs (
+  $case {$prop tag "cons"}
+    $call strs_hash ($call strs.val (xs.tail), $call piece_hash (xs.head, h)),
+  $case xs h
+)
+// `h` with what each of `cc`'s arguments that is not a flag names: a host `.c`, an object or
+// a library given as a file, read from where `cc` will read it. One that cannot be read
+// counts as empty, which a later build finding it differs from.
+$decl files_hash $func ($decl xs strs.node, $decl h 0) $match xs (
+  $case {$prop tag "cons"}
+    $call files_hash ($call strs.val (xs.tail),
+        $if ($call starts_with (xs.head, "-")) h {
+          $decl rf  $call read_file (xs.head)
+          $decl ret $call piece_hash ($match rf ($case {$prop tag "some"} rf.v, $case rf ""),
+                        $call piece_hash (xs.head, h))
+        }.ret),
+  $case xs h
+)
+// The key a build of `entry` has to match to be skipped: "" when this compiler's checksum
+// cannot be had, which no record holds, so the target is built.
+$decl target_key $func ($decl r "", $decl entry "", $decl roots strs.node, $decl lv strs.node,
+                        $decl cc strs.node, $decl v P.boolean) {
+  $decl sum $call self_sum (r)
+  $decl ret $if ($call lt (sum, 0)) "" {
+      $decl h0   $call strs_hash (lv, $call strs_hash (roots, $call strs_hash (cc,
+                     $call add (sum, $if v 1 0))))
+      $decl h    $call files_hash (cc, $call closure_hash ($call strs.cons (entry, strs.nil),
+                     strs.nil, $call P.dirname (entry), roots, h0))
+      $decl ret2 $call concat ("#", $call int_to_str (h))
+    }.ret2
+}.ret
+// A record's key: its second line, after the executable's path.
+$decl used_key $func ($decl dir "", $decl own "") {
+  $decl rf  $call read_file ($call rooted (dir, $call concat ($call file_name (own), ".used")))
+  $decl ls  $match rf ($case {$prop tag "some"}
+                         $call strs.reverse ($call lines_go (rf.v, 0, 0, strs.nil), strs.nil),
+                       $case rf strs.nil)
+  $decl ret $match ls (
+      $case {$prop tag "cons"} {
+        $decl tl   $call strs.val (ls.tail)
+        $decl ret2 $match tl ($case {$prop tag "cons"} tl.head, $case tl "")
+      }.ret2,
+      $case ls "")
+}.ret
+
 // The build program compiled, unless its C is what made the binary already, and run.
 $decl run_program $func ($decl r "", $decl c proto_cmd) {
   $decl path $call rooted (r, "build.mpl")
   $decl dot  $call rooted (r, ".morphl")
   $decl md   $call make_dir (dot)
-  $decl e    $call emit_file (path, $call strs.cons ($if ($call eq_str (r, "")) "." r, c.libs),
-                 strs.nil, $call iface_dir (r), no_passes, false)
-  $decl g1   $if ($call eq_str (e.msg, "")) () ($call panic ($call concat ("mplc build: ", e.msg)))
-  $decl h    $call text_hash ($call C.sole_text (e.out), 0)
-  $decl nm   $call concat ("build-", $call int_to_str (h))
+  $decl rs   $call strs.cons ($if ($call eq_str (r, "")) "." r, c.libs)
+  // `build.key` holds the key the program now built was emitted under, a tab, and its name:
+  // an unchanged closure finds its program without emitting it.
+  $decl kf   $call rooted (dot, "build.key")
+  $decl key  $call target_key (r, path, rs, strs.nil, strs.nil, false)
+  $decl kr   $call read_file (kf)
+  $decl kt   $match kr ($case {$prop tag "some"} kr.v, $case kr "")
+  $decl kn   $call concat (key, "\t")
+  $decl old  $if ($call eq_str (key, "")) ""
+                 ($if ($call starts_with (kt, kn))
+                      ($call slice (kt, $call len (kn), $call len (kt))) "")
+  $decl hit  $if ($call eq_str (old, "")) false ($call has_entry (dot, old))
+  $decl nm   $if hit old {
+      $decl e    $call emit_file (path, rs, strs.nil, $call iface_dir (r), no_passes, false)
+      $decl g1   $if ($call eq_str (e.msg, "")) ()
+                     ($call panic ($call concat ("mplc build: ", e.msg)))
+      $decl n2   $call concat ("build-", $call int_to_str ($call text_hash (
+                     $call C.sole_text (e.out), 0)))
+      $decl made $if ($call has_entry (dot, n2)) ""
+          ($do ($call eprint ($call concat ("mplc build: compiling ", $call concat (path, "\n"))))
+               ($call link_to (e.out, $call rooted (dot, n2), $call array (0, ""), path)))
+      $decl g2   $if ($call eq_str (made, "")) ()
+                     ($call panic ($call concat ("mplc build: ", made)))
+      $decl w    $if ($call eq_str (key, "")) ()
+                     ($do ($call write_file (kf, $call concat (kn, n2))) ())
+      $decl ret2 n2
+    }.ret2
   $decl exe  $call rooted (dot, nm)
   // A path with a `/` in it, so `run` does not look for it on the PATH.
   $decl runp $if ($call eq_str (r, "")) ($call concat ("./", exe)) exe
-  $decl made $if ($call has_entry (dot, nm)) ""
-      ($do ($call eprint ($call concat ("mplc build: compiling ", $call concat (path, "\n"))))
-           ($call link_to (e.out, exe, $call array (0, ""), path)))
-  $decl g2   $if ($call eq_str (made, "")) () ($call panic ($call concat ("mplc build: ", made)))
   // Every other build program goes: its C was another `build.mpl`'s, or another compiler's.
   $decl pr   $call prune_builds (dot, nm)
   $decl out  $call rooted (dot, "project.json")
@@ -813,9 +970,9 @@ $decl used_lines $func ($decl xs strs.node, $decl acc strs.node) $match xs (
         $call strs.cons ("\n", $call strs.cons ($call base_of (xs.head), acc))),
   $case xs acc
 )
-$decl record_use $func ($decl dir "", $decl own "", $decl objs strs.node) {
+$decl record_use $func ($decl dir "", $decl own "", $decl objs strs.node, $decl key "") {
   $decl t   $call P.join_chunks ($call used_lines (objs, $call strs.cons ("\n",
-                $call strs.cons (own, strs.nil))))
+                $call strs.cons (key, $call strs.cons ("\n", $call strs.cons (own, strs.nil))))))
   $decl w   $call write_file ($call rooted (dir, $call concat ($call file_name (own), ".used")),
                 t)
   $decl ret $match w ($case {$prop tag "err"} 0, $case w 0)
@@ -824,7 +981,7 @@ $decl record_use $func ($decl dir "", $decl own "", $decl objs strs.node) {
 // The outputs `out` as objects in `dir`, linked into `exe` with `cc` — the target's flags and
 // files — after them; `own` names `exe` under `.morphl/`, for the record of what it used.
 $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
-                     $decl cc strs.node, $decl own "") {
+                     $decl cc strs.node, $decl own "", $decl key "") {
   $decl md  $call make_dir (dir)
   $decl l   $call list_dir (dir)
   $decl ls  $match l ($case {$prop tag "some"} l.v, $case l "")
@@ -839,7 +996,7 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
       $decl st   $call status_of ($call strs.cons ("cc", $call strs.cons ("-O2",
                      $call strs.cons ("-o", $call strs.cons (exe,
                      $call strs.reverse (k.objs, cc))))))
-      $decl ret2 $if ($call eq (st, 0)) ($do ($call record_use (dir, own, k.objs)) k)
+      $decl ret2 $if ($call eq (st, 0)) ($do ($call record_use (dir, own, k.objs, key)) k)
           ($call objs_r (k.objs, k.built, k.total, $call concat ("cc exited with status ",
               $call concat ($call int_to_str (st), $call concat (" linking ", exe))), jobs.nil))
     }.ret2 k
@@ -848,9 +1005,9 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
 // `path` compiled to `exe` through objects in `dir`, put through the passes `pipe`.
 $decl compile_objs $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
                           $decl exe "", $decl dir "", $decl cc strs.node, $decl cache "",
-                          $decl pipe no_passes, $decl v P.boolean, $decl own "") {
+                          $decl pipe no_passes, $decl v P.boolean, $decl own "", $decl key "") {
   $decl e   $call emit_file (path, roots, levels, cache, pipe, v)
-  $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc, own))
+  $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc, own, key))
                 ($call objs_r (strs.nil, 0, 0, e.msg))
 }.ret
 
@@ -862,14 +1019,26 @@ $decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots
   $decl bin   $call rooted (r, ".morphl/bin")
   $decl md    $call make_dir (bin)
   $decl exe   $call rooted (bin, $call file_name (nm))
-  $decl k     $call compile_objs (entry, roots, lv, exe, $call rooted (r, ".morphl/obj"), cc,
-                  $call iface_dir (r), pipe, v, $call concat ("bin/", $call file_name (nm)))
-  $decl g     $if ($call eq_str (k.msg, "")) ()
-      ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", k.msg)))))
-  $decl say   $call eprint ($call concat ("mplc build: ", $call concat (nm,
-                  $call concat (" -> ", $call concat (exe, $call concat (" (",
-                  $call concat ($call int_to_str (k.built), $call concat (" of ",
-                  $call concat ($call int_to_str (k.total), " objects compiled)\n")))))))))
+  $decl obj   $call rooted (r, ".morphl/obj")
+  $decl own   $call concat ("bin/", $call file_name (nm))
+  $decl key   $call target_key (r, entry, roots, lv, cc, v)
+  $decl fresh $if ($call eq_str (key, "")) false
+                  ($if ($call has_entry (bin, $call file_name (nm)))
+                       ($call eq_str ($call used_key (obj, own), key)) false)
+  $decl done  $if fresh
+      ($call eprint ($call concat ("mplc build: ", $call concat (nm,
+          $call concat (" -> ", $call concat (exe, " (up to date)\n")))))) {
+        $decl k    $call compile_objs (entry, roots, lv, exe, obj, cc, $call iface_dir (r), pipe,
+                       v, own, key)
+        $decl g    $if ($call eq_str (k.msg, "")) ()
+            ($call panic ($call concat ("mplc build: ", $call concat (nm,
+                $call concat (": ", k.msg)))))
+        $decl ret2 $call eprint ($call concat ("mplc build: ", $call concat (nm,
+                       $call concat (" -> ", $call concat (exe, $call concat (" (",
+                       $call concat ($call int_to_str (k.built), $call concat (" of ",
+                       $call concat ($call int_to_str (k.total),
+                           " objects compiled)\n")))))))))
+      }.ret2
   $decl ret   exe
 }.ret
 
@@ -883,38 +1052,6 @@ $decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots
 // text, every file it imports transitively, and this compiler's binary, so a hit costs a
 // parse of the closure and no emit. The driver then compiles the target as `mplc build`
 // would, the passes between `check` and `emit`, and says so on stderr.
-
-// Every file the names `ns` resolve to from `from` (`Pa.resolve_from`, as `parse` does),
-// onto `acc`.
-$decl resolve_all $func ($decl from "", $decl base "", $decl rs strs.node, $decl ns strs.node,
-                         $decl acc strs.node) $match ns (
-  $case {$prop tag "cons"}
-    $call resolve_all (from, base, rs, $call strs.val (ns.tail),
-        $call strs.cons ($call Pa.resolve_from (from, base, rs, ns.head), acc)),
-  $case ns acc
-)
-// The imports of `text` at its top level (`I.imports_of`, what §9's cache keys a module by).
-$decl text_imports $func ($decl text "") {
-  $decl p   $call Pa.parse (text)
-  $decl ret $call I.imports_of ($call Pa.nodes.val (p.exprs), strs.nil)
-}.ret
-// `h` with the path and text of each file in `todo`, and of everything they import, folded
-// in once each.
-$decl closure_hash $func ($decl todo strs.node, $decl seen strs.node, $decl base "",
-                          $decl rs strs.node, $decl h 0) $match todo (
-  $case {$prop tag "cons"} {
-    $decl p    todo.head
-    $decl rest $call strs.val (todo.tail)
-    $decl ret  $if ($call mem (seen, p)) ($call closure_hash (rest, seen, base, rs, h)) {
-        $decl rf   $call read_file (p)
-        $decl t    $match rf ($case {$prop tag "some"} rf.v, $case rf "")
-        $decl more $call resolve_all ($call P.dirname (p), base, rs, $call text_imports (t), rest)
-        $decl ret2 $call closure_hash (more, $call strs.cons (p, seen), base, rs,
-                       $call T.hash_str (t, 0, $call T.hash_str (p, 0, h)))
-      }.ret2
-  }.ret,
-  $case todo h
-)
 
 // A pass's name in the driver's text, or a refusal: it is written in a string literal.
 $decl pass_name $func ($decl nm "", $decl i 0)

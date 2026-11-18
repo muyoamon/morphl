@@ -3417,3 +3417,25 @@ walk over a large recursive group was redone by every member of it (`reach_go` 9
 `block_pass` 5.9%). Precomputing the components made the per-entry cost one list. The
 emitted C changes — lambdas take their per-module ranks in the new order — so the first
 build after it recompiles most objects.
+
+## A no-op `mplc build morphl-lsp`: 2.70s → 0.065s (2026-11-17)
+
+A profile after the member-lowering change was flat: lowering ~40%, emit ~19%, inference
+~12%, parse ~8%, verify ~5%, no symbol over 2.1% self. Widening the type index's tries from
+1,021 buckets to 16,381 changed nothing (2.70s against 2.70s, five each, back to back):
+scan length was not the cost, the per-lookup call was — the sixth time in this file. What
+the profile did say is that a build with nothing edited ran the whole pipeline to find all
+40 objects cached.
+
+So a target is keyed by what it is made from (BUILD.md, B7: `target_key`) and skipped when
+the key and the executable are both there; the build program likewise (`build.key`). Three
+costs followed the first cut down:
+
+| no-op build, medians of five | time |
+|---|---|
+| before | 2.70s |
+| target skipped; closure hashed with `T.hash_str`, imports by the lexer | 0.24s |
+| FNV-1a (`text_hash`) over the closure's 1.5 MB, not a scrambled mix per byte | 0.17s |
+| imports off the bytes, lexing only an oddly written one; the build program keyed too | 0.065s |
+
+An edited build gains nothing from this; it still pays the pipeline above.

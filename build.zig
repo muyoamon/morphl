@@ -1532,7 +1532,9 @@ pub fn build(b: *std.Build) void {
     // `build.mpl` finds `std/build` through `-L`. In order, since they share its `.morphl/`:
     // a build, the programs it made, a second build that compiles nothing — of the build
     // program, and of every target's objects (B7), the second reading every interface
-    // from §9's cache, `open`'s with the keys its typing gave lowering — a target only `-D` adds,
+    // from §9's cache, `open`'s with the keys its typing gave lowering; it is made to build by
+    // removing the executables, since a third, with nothing changed, does nothing at all —
+    // a target only `-D` adds,
     // a target's passes (B8) run by a driver compiled once, `verify` stopping a wrong pass,
     // a test passing and the whole run failing on the other,
     // a name no target has, and a command target.
@@ -1552,15 +1554,19 @@ pub fn build(b: *std.Build) void {
             .{ .args = &.{ "build", "-L", lib }, .err_has = &.{"mplc build: hello -> .morphl/bin/hello ("} },
             .{ .args = &.{".morphl/bin/hello"}, .out_is = "hello, build", .exe = true },
             .{ .args = &.{".morphl/bin/open"}, .out_is = "52431\n", .exe = true },
+            .{ .args = &.{ "rm", "-f", ".morphl/bin/hello", ".morphl/bin/open" }, .exe = true },
             .{ .args = &.{ "build", "-L", lib }, .err_is = "mplc build: hello -> .morphl/bin/hello (0 of 3 objects compiled)\nmplc build: open -> .morphl/bin/open (0 of 2 objects compiled)\n" },
             .{ .args = &.{".morphl/bin/open"}, .out_is = "52431\n", .exe = true },
+            .{ .args = &.{ "build", "-L", lib }, .err_is = "mplc build: hello -> .morphl/bin/hello (up to date)\nmplc build: open -> .morphl/bin/open (up to date)\n" },
             .{ .args = &.{ "build", "extra", "-Dextra", "-L", lib }, .err_has = &.{"mplc build: extra -> .morphl/bin/extra ("} },
-            // B8: a target's passes, through a generated driver compiled once and then found.
+            // B8: a target's passes, through a generated driver compiled once and then found;
+            // the executable removed first, or a build from an earlier run is up to date.
+            .{ .args = &.{ "rm", "-f", ".morphl/bin/folded" }, .exe = true },
             .{ .args = &.{ "build", "folded", "-Dpasses", "-L", lib }, .err_has = &.{
                 "passes/mark: ran\n", "mplc build: folded -> .morphl/bin/folded (",
             } },
             .{ .args = &.{".morphl/bin/folded"}, .out_is = "142\n", .exe = true },
-            .{ .args = &.{ "build", "folded", "-Dpasses", "-L", lib }, .err_is = "passes/mark: ran\nmplc build: folded -> .morphl/bin/folded (0 of 1 objects compiled)\n" },
+            .{ .args = &.{ "build", "folded", "-Dpasses", "-L", lib }, .err_is = "mplc build: folded -> .morphl/bin/folded (up to date)\n" },
             .{ .args = &.{ "build", "twice", "-Dpasses", "-L", lib }, .abort = true, .err_has = &.{
                 "mplc build: twice: verify after the passes: 1 error(s), first at src/arith.mpl: program node ",
                 "mplc build: twice: its passes' driver exited with status 134\n",
