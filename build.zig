@@ -1049,7 +1049,9 @@ pub fn build(b: *std.Build) void {
 
         for ([_]struct { src: []const u8, want: []const u8, mods: []const []const u8 }{
             // Two modules and a global read across the boundary.
-            .{ .src = "stage1/fixtures/import.mpl", .want = "57\n", .mods = &.{"import_util"} },
+            // `mpl_req.c` is a program's code one module asked of another — a template
+            // instance, a block member lowered on projection, a wrapper (INCREMENTAL.md).
+            .{ .src = "stage1/fixtures/import.mpl", .want = "57\n", .mods = &.{ "import_util", "mpl_req" } },
             // §3.3's effects, which is what per-module initialisers are for: each
             // module runs its own, in §4.10's order, and the answer pins the order.
             // Three outputs, not two: `effect_util` imports the prelude, so that is a
@@ -1078,9 +1080,9 @@ pub fn build(b: *std.Build) void {
             .{ .src = "stage1/fixtures/module_value.mpl", .want = "41\n", .mods = &.{ "modval_inner", "modval_util" } },
             // A prop read off a parameter is lowered where it is written and called from
             // the reader's output, so this is where that has to link.
-            .{ .src = "stage1/fixtures/prop_param.mpl", .want = "98\n", .mods = &.{ "prelude", "prop_param_util" } },
-            // A wrapper lives in its callee's output and is called from the caller's.
-            .{ .src = "stage1/fixtures/defaults.mpl", .want = "247\n", .mods = &.{ "prelude", "defaults_util" } },
+            .{ .src = "stage1/fixtures/prop_param.mpl", .want = "98\n", .mods = &.{ "prelude", "prop_param_util", "mpl_req" } },
+            // A wrapper the entry asks for lives in `mpl_req.c` and calls its callee in another.
+            .{ .src = "stage1/fixtures/defaults.mpl", .want = "247\n", .mods = &.{ "prelude", "defaults_util", "mpl_req" } },
             // A module's initialiser is its own output's, so source order has to hold there.
             .{ .src = "stage1/fixtures/init_fwd.mpl", .want = "22\n", .mods = &.{"init_fwd_util"} },
             // §6's tables are static in the shared header, and their shims call members
@@ -1103,7 +1105,7 @@ pub fn build(b: *std.Build) void {
             // A module constructor's members are reached from the entry's output through
             // the receiver, as any member is.
             .{ .src = "stage1/fixtures/ctor_recv.mpl", .want = "6652128997744",
-               .mods = &.{"ctor_recv_util"} },
+               .mods = &.{ "ctor_recv_util", "mpl_req" } },
             .{ .src = "stage1/fixtures/ctor_top.mpl", .want = "e init main 11\na3 a2 b1 c5\n",
                .mods = &.{"ctor_top_util"} },
             .{ .src = "stage1/fixtures/ctor_alias.mpl", .want = "uauaxafagaga 2 31",
@@ -1117,14 +1119,14 @@ pub fn build(b: *std.Build) void {
             .{ .src = "stage1/fixtures/fn_coerce.mpl", .want = "1243586789\n", .mods = &.{"fn_coerce_util"} },
             // A trait adapter is static in the shared header and calls a member's shim there,
             // whose member is defined in the module's output.
-            .{ .src = "stage1/fixtures/trait_coerce.mpl", .want = "7345869\n", .mods = &.{"trait_coerce_util"} },
-            // §4.12a: a template made by `$override` is emitted where the `$override` is, so
-            // its spliced body names the base's module members from another output.
+            .{ .src = "stage1/fixtures/trait_coerce.mpl", .want = "7345869\n", .mods = &.{ "trait_coerce_util", "mpl_req" } },
+            // §4.12a: a template made by `$override` is specialised from the entry, so its
+            // instances are in `mpl_req.c` and name the base's module members across outputs.
             .{ .src = "stage1/fixtures/override.mpl", .want = "4 33 30 4 4 2 7 1400 1010 101 101\n",
-               .mods = &.{"override_util"} },
+               .mods = &.{ "override_util", "mpl_req" } },
             // Three levels across two files: the spliced bodies are emitted where each
             // `$override` is, and name the module's members across outputs.
-            .{ .src = "stage1/fixtures/override2.mpl", .want = "31410\n", .mods = &.{"override2_util"} },
+            .{ .src = "stage1/fixtures/override2.mpl", .want = "31410\n", .mods = &.{ "override2_util", "mpl_req" } },
             // A wrapper table is static in the output that coerces, named after its module.
             .{ .src = "stage1/fixtures/trait_wrap.mpl", .want = "534168\n", .mods = &.{"trait_wrap_util"} },
             // An intrinsic named as a value in two outputs, each with its generated wrapper,

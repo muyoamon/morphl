@@ -977,6 +977,10 @@ $decl lstate $func () {
   // items from here rather than reading and parsing the file again. Empty for a direct
   // `lower_file`, which then reads each one.
   $decl srcs    $mut $alloc Pa.srcs.node
+  // The file of the module whose `$import` is being lowered (`load_items`), "" for the entry
+  // file's own lowering: a function made while it is not the file the function's source is
+  // in was asked for from outside, and goes to `req_file` (`placed`).
+  $decl loading $mut $alloc ""
 }
 
 $decl proto_lst $call lstate ()
@@ -1395,8 +1399,21 @@ $decl take_slots $func ($decl st proto_lst) {
   $decl ret xs
 }.ret
 
+// INCREMENTAL.md's step 1: code a module's own lowering did not make — a template instance,
+// a block literal's member lowered on first projection, a short call's wrapper, asked for
+// from elsewhere — is emitted in an output of its own, so each module's output is a function
+// of its own closure, as `test-stable` checks of a small program. Its names are content's,
+// so it is spelt the same in any output. A thunk stays where it is written, since its
+// module's initialiser (`mpl_init_<mod>`) is what assigns it.
+$decl req_file "mpl_req"
+$decl placed $func ($decl st proto_lst, $decl f IR.proto_fn)
+  $if ($if f.thunk true ($call eq_str (f.mod, $call P.sval (st.loading)))) f
+      ($call IR.fn_p (f.name, f.params, f.result, f.slots, $call IR.eval (f.body), f.self_tail,
+           f.thunk, f.env, req_file, f.rank, f.pub, f.nmod))
+
 // Lift a function out of an expression and hand back the index it will have.
-$decl add_lifted $func ($decl st proto_lst, $decl f IR.proto_fn) {
+$decl add_lifted $func ($decl st proto_lst, $decl f0 IR.proto_fn) {
+  $decl f   $call placed (st, f0)
   $decl i   $call P.ival (st.nlifted)
   $decl n   $set st.nlifted ($call add (i, 1))
   $decl l   $set st.lifted ($call IR.fns.cons (f, $call IR.fns.val (st.lifted)))
@@ -1694,7 +1711,8 @@ $decl replace_at $func ($decl xs IR.fns.node, $decl i 0, $decl f IR.proto_fn,
 // this is called: **position 0**. So the common case copies nothing and shares
 // the whole tail, and the worst case is no worse than one traversal where it
 // used to be three.
-$decl put_lifted $func ($decl st proto_lst, $decl idx 0, $decl f IR.proto_fn) {
+$decl put_lifted $func ($decl st proto_lst, $decl idx 0, $decl f0 IR.proto_fn) {
+  $decl f   $call placed (st, f0)
   $decl k   $call isub (idx, st.fnbase)
   $decl pos $call isub ($call isub ($call P.ival (st.nlifted), 1), k)
   $decl s   $set st.lifted
@@ -4785,10 +4803,13 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
 // lowered in the root environment, never in the importer's.
 $decl load_items $func ($decl st proto_lst, $decl key "", $decl xs Pa.nodes.node,
                         $decl n Pa.proto_node) {
+  $decl was $call P.sval (st.loading)
+  $decl ld  $set st.loading ($call mod_name (st, key))
   $decl mid $call fresh_mod_at (st, $call file_props (xs, mprops.nil), $call benv.val (st.rootenv),
                 $call P.dirname (key), key)
   $decl f   $call force_props (st, mid, $call mod_props (st, mid), n, 0)
   $decl ret $call mod_value (st, mid)
+  $decl bk  $set st.loading was
 }.ret
 // The items inference parsed (`st.srcs`), or the file read and parsed here when lowering was
 // not handed them — parsing every module twice was 3.6% of an edited `mplc build`.
@@ -4853,7 +4874,9 @@ $decl lower_import $func ($decl st proto_lst, $decl n proto_form) {
         $decl mn    $call mod_name (st, key)
         $decl other $call path_of ($call mods_list.val (st.mods), mn)
         $decl clash $if ($call eq_str (other, ""))
-                        ($if ($call eq_str (mn, $call P.sval (st.entry))) "the entry file" "")
+                        ($if ($call eq_str (mn, $call P.sval (st.entry))) "the entry file"
+                             ($if ($call eq_str (mn, req_file))
+                                  "the output of code modules ask of each other" ""))
                         ($call concat ("'", $call concat (other, "'")))
         $decl msg   $call concat ("'", $call concat (key, $call concat ("' and ",
                         $call concat (clash, $call concat (" are both named '", $call concat (mn,

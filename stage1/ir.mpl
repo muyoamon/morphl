@@ -400,8 +400,9 @@ $decl e_addr $func ($decl t 0, $decl x proto_expr)
 // bigger code, too few is a link error.
 // **`mod` is placement and `nmod` is the name, and conflating them was a mistake
 // worth recording.** `mod` is the **file** this function belongs in — its output —
-// and it is always a real source module, so the set of emitted files is exactly the
-// set of files compiled. `nmod` is what the function is *named* from, which may be
+// and it is a real source module or `mpl_req`, the output of code one module asked of
+// another (lowering's `placed`), so the set of emitted files is exactly the set of files
+// compiled. `nmod` is what the function is *named* from, which may be
 // finer: a `$specialize`'s member or a props-bearing block literal's is named from
 // the specialisation or the block, because that is its stable identity, but it is
 // still emitted in the file whose source produced it.

@@ -1,6 +1,6 @@
 # Incremental lowering: a cache of what an unchanged module lowered to
 
-Status: design. Step 2 is done (PERF.md, 2026-11-17: −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
+Status: design. Steps 1 and 2 are done (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
 compiler (`1f483cd`), `mplc build morphl-lsp` in a warm copy of the repository.
 
 ## Why
@@ -51,7 +51,7 @@ a part the program requested. A cache needs the two apart.
 
 ## Design
 
-### Step 1: requested code gets an output of its own
+### Step 1: requested code gets an output of its own (done)
 
 Every function whose *naming* module (`nmod`) is not the module whose own lowering made it —
 an instance, a lazily lowered block member, a wrapper — is emitted in one per-program
@@ -65,6 +65,15 @@ remove a use of a template — where today the template's own file is. Placement
 semantics; `test-split`'s declared file lists change.
 
 Check: the stub/server pair differs in exactly the entry and `req.c`.
+
+Done as `mpl_req.c` (`req_file`; lowering refuses a module of that name). The rule is
+lowering's `placed`, applied as a function enters the table (`add_lifted`, `put_lifted`): a
+function stays in the file its source is in only while that file's own module is being
+loaded (`st.loading`, set by `load_items`; "" for the entry), and a thunk always stays,
+since its module's initialiser assigns it. A wrapper built at the end of the file is made
+outside every module's load, so it is always requested code. Measured: the stub and the
+server now share 39 of 41 outputs, against 32 of 40 — the two that differ are the entry
+and `mpl_req.c`. Seven `test-split` programs have one.
 
 ### Step 2: no second parse (done)
 
