@@ -73,84 +73,15 @@ $decl warn_all $func ($decl ds Pa.diags.node, $decl path "") $match ds (
   $case ds ()
 )
 
-// ------------------------------------------------------------- the pipeline
+// ------------------------------------------------------------- linking
 
-// What emitting a file came to: the outputs, or the first error as `first_msg` puts it.
-$decl emitted_r $func ($decl m "", $decl o C.proto_emitted) { $decl msg m  $decl out o }
-
-// §9.2's passes (BUILD.md's B8): the program as the passes so far left it, or what stopped
-// them; whether `verify` runs after each, and whether it has run on the program as it is.
-$decl staged $func ($decl p IR.proto_program, $decl m "", $decl v P.boolean, $decl c P.boolean,
-                    $decl f "")
-  { $decl program p  $decl msg m  $decl verify v  $decl checked c  $decl path f }
-$decl proto_staged $call staged (IR.proto_program, "", false, true, "")
-// A pipeline of passes, from what `check` gave to what `emit` takes; none at all.
-$decl no_passes  $func ($decl s proto_staged) s
-// A pass: a module's `run`, from program to program.
-$decl proto_pass $func ($decl p IR.proto_program) p
-// Pass `f`, named `name`, applied to `s` — unless something before it failed — and verified
-// after when the target asks.
-$decl step $func ($decl s proto_staged, $decl name "", $decl f proto_pass)
-  $if ($call P.not ($call eq_str (s.msg, ""))) s {
-    $decl q   $call f (s.program)
-    $decl bad $if s.verify ($call C.verify (q)) Pa.diags.nil
-    $decl nv  $call Pa.diags.length (bad, 0)
-    $decl ret $call staged (q, $if ($call lt (0, nv))
-                  ($call first_msg (bad, $call concat ("verify after ", name), nv, s.path)) "",
-                  s.verify, s.verify, s.path)
-  }.ret
-
-$decl emit_go $func ($decl path "", $decl pr IR.proto_program, $decl levels strs.node) {
-  $decl out $call C.emit (pr)
-  $decl lv  $call C.levelled ($call Pa.diags.val (out.notes), levels)
-  $decl w   $call warn_all (lv.warnings, path)
-  $decl ed  $call Pa.diags.reverse ($call Pa.diags.val (out.diagnostics), lv.errors)
-  $decl ne  $call Pa.diags.length (ed, 0)
-  $decl ret $call emitted_r ($if ($call lt (0, ne)) ($call first_msg (ed, "emit", ne, path)) "",
-                             out)
-}.ret
-// What the passes left, emitted: `verify` runs once more unless it already has on this tree,
-// since emit must not be handed one a pass broke.
-$decl passed_go $func ($decl path "", $decl s proto_staged, $decl levels strs.node) {
-  $decl bad $if ($if s.checked true ($call P.not ($call eq_str (s.msg, "")))) Pa.diags.nil
-                ($call C.verify (s.program))
-  $decl nv  $call Pa.diags.length (bad, 0)
-  $decl ret $if ($call P.not ($call eq_str (s.msg, ""))) ($call emitted_r (s.msg, C.proto_emitted))
-      ($if ($call lt (0, nv))
-           ($call emitted_r ($call first_msg (bad, "verify after the passes", nv, path),
-                             C.proto_emitted))
-           ($call emit_go (path, s.program, levels)))
-}.ret
-$decl verify_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels strs.node,
-                       $decl pipe no_passes, $decl v P.boolean) {
-  $decl bad $call C.verify (ckd.program)
-  $decl nv  $call Pa.diags.length (bad, 0)
-  $decl ret $if ($call lt (0, nv))
-                ($call emitted_r ($call first_msg (bad, "verify", nv, path), C.proto_emitted))
-                ($call passed_go (path, $call pipe ($call staged (ckd.program, "", v, true, path)),
-                                  levels))
-}.ret
-// `src`, the text of `path`, checked, verified, put through the passes `pipe` (`v`: verified
-// after each) and emitted, its `-L`/`-I` resolver `roots` and its warning levels `levels`
-// (`code=level`, B6); `cache` is §9's interface cache, a directory or "" for none (`C.cached`).
-$decl emit_src $func ($decl src "", $decl path "", $decl roots strs.node, $decl levels strs.node,
-                      $decl cache "", $decl pipe no_passes, $decl v P.boolean) {
-  $decl ckd $call C.check ($call C.cached ($call C.parse (src, path, roots), cache))
-  $decl cd  $call Pa.diags.val (ckd.diagnostics)
-  $decl nc  $call Pa.diags.length (cd, 0)
-  $decl ret $if ($call lt (0, nc))
-                ($call emitted_r ($call first_msg (cd, "check", nc, path), C.proto_emitted))
-                ($call verify_go (path, ckd, levels, pipe, v))
-}.ret
-$decl emit_file $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
-                       $decl cache "", $decl pipe no_passes, $decl v P.boolean) {
-  $decl lb  $call C.bad_levels (levels)
-  $decl rf  $call read_file (path)
-  $decl ret $if ($call P.not ($call eq_str (lb, ""))) ($call emitted_r (lb, C.proto_emitted))
-      ($match rf (
-         $case {$prop tag "some"} $call emit_src (rf.v, path, roots, levels, cache, pipe, v),
-         $case rf ($call emitted_r ($call concat ("cannot read ", path), C.proto_emitted))))
-}.ret
+// The emitted-text cache (INCREMENTAL.md step 3c): where its entries are, the resolver, this
+// compiler's checksum, and whether to use it at all — not for a target with passes, which
+// rewrite the program, and not when the checksum cannot be had.
+$decl ecx   $func ($decl d "", $decl rs strs.node, $decl s 0, $decl on $union (false, true))
+  { $decl dir d  $decl roots rs  $decl sum s  $decl use on }
+$decl no_ec $call ecx ("", strs.nil, 0, false)
+$decl ec_res $func ($decl o C.proto_emitted, $decl es strs.node) { $decl out o  $decl ents es }
 
 // §9.1's `link` into `exe`, `cc` its extra arguments: "" or the first error.
 $decl link_to $func ($decl out C.proto_emitted, $decl exe "", $decl cc $call array (0, ""),
@@ -571,14 +502,17 @@ $decl kept_of $func ($decl obj "", $decl xs strs.node, $decl dots strs.node, $de
   }.ret,
   $case xs k
 )
-// An object or its unit, `<digits>.o` or `.c`, that no kept record names.
+// An object or its unit, `<digits>.o` or `.c`, that no kept record names, and an emitted-text
+// cache entry, `<digits>.e`, likewise.
 $decl unkept $func ($decl xs strs.node, $decl keep strs.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"} {
     $decl n    xs.head
     $decl stem $call I.less_suffix (n, ".o")
     $decl st2  $if ($call eq_str (stem, "")) ($call I.less_suffix (n, ".c")) stem
+    $decl ste  $call I.less_suffix (n, ".e")
     $decl gone $if ($call I.all_digits (st2, 0))
-                   ($call P.not ($call mem (keep, $call concat (st2, ".o")))) false
+                   ($call P.not ($call mem (keep, $call concat (st2, ".o"))))
+                   ($if ($call I.all_digits (ste, 0)) ($call P.not ($call mem (keep, n))) false)
     $decl ret  $call unkept ($call strs.val (xs.tail), keep,
                    $if gone ($call strs.cons (n, acc)) acc)
   }.ret,
@@ -717,6 +651,233 @@ $decl target_key $func ($decl r "", $decl entry "", $decl roots strs.node, $decl
       $decl ret2 $call concat ("#", $call int_to_str (h))
     }.ret2
 }.ret
+// ------------------------------------------------------------- the emitted-text cache
+//
+// INCREMENTAL.md step 3c's first piece. A module's outputs are a function of its closure
+// (steps 1 and 2, `test-stable`), so an unchanged one's are taken from `obj/<key>.e` and the
+// module is not emitted again (`C.emit_with`); lowering still runs. `key` hashes the module's
+// path and text and its imports' keys, under this compiler's checksum, the entry's directory
+// and the resolver, which name modules (`Pa.mod_name`). Entries are kept as objects are: the
+// target's record names the ones it used, and `prune` removes the rest.
+$decl mk_ent   $func ($decl p "", $decl n "", $decl k 0) { $decl path p  $decl name n  $decl key k }
+$decl proto_mk $call mk_ent ("", "", 0)
+$decl mk_ents  $specialize P.list proto_mk
+$decl mk_find  $func ($decl xs mk_ents.node, $decl p "") $match xs (
+  $case {$prop tag "cons"} $if ($call eq_str (xs.head.path, p)) xs ($call mk_find (xs.tail, p)),
+  $case xs xs
+)
+$fwd mk_go
+// `h` with each of `ps`'s keys, in order, the modules keyed into `memo` first.
+$decl mk_deps $func ($decl ps strs.node, $decl base "", $decl rs strs.node, $decl h0 0,
+                     $decl vis strs.node, $decl memo mk_ents.node) $match ps (
+  $case {$prop tag "cons"}
+    $call mk_deps ($call strs.val (ps.tail), base, rs, h0, vis,
+        $call mk_go (ps.head, base, rs, h0, vis, memo)),
+  $case ps memo
+)
+$decl mk_fold $func ($decl ps strs.node, $decl memo mk_ents.node, $decl h 0) $match ps (
+  $case {$prop tag "cons"} {
+    $decl e   $call mk_find (memo, ps.head)
+    $decl k   $match e ($case {$prop tag "cons"} e.head.key, $case e 0)
+    $decl ret $call mk_fold ($call strs.val (ps.tail), memo, $call piece_hash ($call int_to_str (k),
+                  h))
+  }.ret,
+  $case ps h
+)
+// `p` and everything it imports keyed onto `memo`; `vis` the files being keyed, so a cycle,
+// which `check` refuses anyway, ends.
+$decl mk_go $func ($decl p "", $decl base "", $decl rs strs.node, $decl h0 0, $decl vis strs.node,
+                   $decl memo mk_ents.node)
+  $if ($call P.or ($call P.not ($call mk_ents.is_nil ($call mk_find (memo, p))),
+                   $call mem (vis, p)))
+      memo {
+    $decl rf   $call read_file (p)
+    $decl t    $match rf ($case {$prop tag "some"} rf.v, $case rf "")
+    $decl ds   $call resolve_all ($call P.dirname (p), base, rs, $call text_imports (t), strs.nil)
+    $decl m1   $call mk_deps (ds, base, rs, h0, $call strs.cons (p, vis), memo)
+    $decl k    $call mk_fold (ds, m1, $call piece_hash (t, $call piece_hash (p, h0)))
+    $decl ret2 $call mk_ents.cons ($call mk_ent (p, $call Pa.mod_name (p, base, rs), k), m1)
+  }.ret2
+
+// Outputs as one text: each one's path, its length and its text, a line each before the text.
+$decl ec_ser $func ($decl fs IR.ofiles.node, $decl acc strs.node) $match fs (
+  $case {$prop tag "cons"}
+    $call ec_ser ($call IR.ofiles.val (fs.tail), $call strs.cons (fs.head.text,
+        $call strs.cons ("\n", $call strs.cons ($call int_to_str ($call len (fs.head.text)),
+        $call strs.cons ("\n", $call strs.cons (fs.head.path, acc)))))),
+  $case fs ($call P.join_chunks (acc))
+)
+$decl nl_at $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), 10)) i ($call nl_at (s, $call add (i, 1)))) -1
+// The outputs back, or nil if the text is not one `ec_ser` wrote.
+$decl ec_de $func ($decl s "", $decl i 0, $decl acc IR.ofiles.node)
+  $if ($call eq_int (i, $call len (s))) ($call IR.ofiles.reverse (acc, IR.ofiles.nil)) {
+    $decl a    $call nl_at (s, i)
+    $decl b    $if ($call lt (a, 0)) -1 ($call nl_at (s, $call add (a, 1)))
+    $decl ret2 $if ($call lt (b, 0)) IR.ofiles.nil {
+      $decl k    $call str_to_int ($call slice (s, $call add (a, 1), b))
+      $decl e    $match k ($case {$prop tag "some"} ($call add ($call add (b, 1), k.v)),
+                           $case k -1)
+      $decl ret3 $if ($call P.or ($call lt (e, 0), $call lt ($call len (s), e))) IR.ofiles.nil
+          ($call ec_de (s, e, $call IR.ofiles.cons ($call IR.ofile ($call slice (s, i, a),
+              $call slice (s, $call add (b, 1), e)), acc)))
+    }.ret3
+  }.ret2
+$decl ec_name $func ($decl k 0) $call concat ($call int_to_str (k), ".e")
+$decl ec_file $func ($decl ec no_ec, $decl k 0) $call rooted (ec.dir, $call ec_name (k))
+// The cached outputs of each module in `ks`, and the entries they came from onto `ns`.
+$decl hits_r $func ($decl h C.ehits.node, $decl n strs.node) { $decl hits h  $decl names n }
+$decl proto_hr $call hits_r (C.ehits.nil, strs.nil)
+$decl ec_hits $func ($decl ec no_ec, $decl ks mk_ents.node, $decl acc proto_hr) $match ks (
+  $case {$prop tag "cons"} {
+    $decl rf  $call read_file ($call ec_file (ec, ks.head.key))
+    $decl fs  $match rf ($case {$prop tag "some"} ($call ec_de (rf.v, 0, IR.ofiles.nil)),
+                         $case rf IR.ofiles.nil)
+    $decl ret $call ec_hits (ec, $call mk_ents.val (ks.tail),
+                  $if ($call IR.ofiles.is_nil (fs)) acc
+                      ($call hits_r ($call C.ehits.cons ($call C.ehit (ks.head.name, fs),
+                           $call C.ehits.val (acc.hits)), $call strs.cons ($call ec_name (
+                           ks.head.key), acc.names))))
+  }.ret,
+  $case ks acc
+)
+// Module `m`'s outputs among `fs`: `m.c` and its parts `m.<k>.c`.
+$decl of_mod $func ($decl p "", $decl m "") {
+  $decl pre $call concat (m, ".")
+  $decl ret $if ($call eq_str (p, $call concat (m, ".c"))) true
+      ($if ($call P.and ($call starts_with (p, pre), $call ends_with (p, ".c")))
+           ($call I.all_digits ($call slice (p, $call len (pre), $call sub ($call len (p), 2)), 0))
+           false)
+}.ret
+$decl mod_outs $func ($decl fs IR.ofiles.node, $decl m "", $decl acc IR.ofiles.node) $match fs (
+  $case {$prop tag "cons"}
+    $call mod_outs ($call IR.ofiles.val (fs.tail), m,
+        $if ($call of_mod (fs.head.path, m)) ($call IR.ofiles.cons (fs.head, acc)) acc),
+  $case fs ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
+)
+$decl hit_of $func ($decl xs C.ehits.node, $decl m "") $match xs (
+  $case {$prop tag "cons"} $if ($call eq_str (xs.head.mod, m)) true ($call hit_of (xs.tail, m)),
+  $case xs false
+)
+// Each module of `ks` that missed, emitted clean and has outputs, written; their entries onto
+// `acc`.
+$decl ec_store $func ($decl ec no_ec, $decl ks mk_ents.node, $decl hs C.ehits.node,
+                      $decl dirty strs.node, $decl fs IR.ofiles.node, $decl acc strs.node)
+    $match ks (
+  $case {$prop tag "cons"} {
+    $decl m   ks.head.name
+    $decl os  $if ($call P.or ($call hit_of (hs, m), $call mem (dirty, m))) IR.ofiles.nil
+                  ($call mod_outs (fs, m, IR.ofiles.nil))
+    $decl w   $if ($call IR.ofiles.is_nil (os)) false {
+      $decl wr   $call write_file ($call ec_file (ec, ks.head.key),
+                     $call ec_ser (os, strs.nil))
+      $decl ret2 $match wr ($case {$prop tag "err"} false, $case wr true)
+    }.ret2
+    $decl ret $call ec_store (ec, $call mk_ents.val (ks.tail), hs, dirty, fs,
+                  $if w ($call strs.cons ($call ec_name (ks.head.key), acc)) acc)
+  }.ret,
+  $case ks acc
+)
+$decl ec_emit $func ($decl path "", $decl pr IR.proto_program, $decl ec no_ec) {
+  $decl base $call P.dirname (path)
+  $decl h0   $call strs_hash (ec.roots, $call piece_hash (base, $call piece_hash ("emit", ec.sum)))
+  $decl ks   $call mk_go (path, base, ec.roots, h0, strs.nil, mk_ents.nil)
+  $decl md   $call make_dir (ec.dir)
+  $decl hr   $call ec_hits (ec, ks, proto_hr)
+  $decl hs   $call C.ehits.val (hr.hits)
+  $decl o    $call C.emit_with (pr, hs)
+  $decl ok   $call Pa.diags.is_nil ($call Pa.diags.val (o.diagnostics))
+  $decl st   $if ok ($call ec_store (ec, ks, hs, o.dirty, $call IR.ofiles.val (o.files),
+                 strs.nil)) strs.nil
+  $decl ret  $call ec_res (o, $call append (hr.names, st))
+}.ret
+
+// ------------------------------------------------------------- the pipeline
+
+// What emitting a file came to: the outputs, or the first error as `first_msg` puts it, and
+// the emitted-text cache's entries it read or wrote (`ec_emit`), for the record of what it used.
+$decl emitted_r $func ($decl m "", $decl o C.proto_emitted, $decl es strs.node)
+  { $decl msg m  $decl out o  $decl ents es }
+
+
+// §9.2's passes (BUILD.md's B8): the program as the passes so far left it, or what stopped
+// them; whether `verify` runs after each, and whether it has run on the program as it is.
+$decl staged $func ($decl p IR.proto_program, $decl m "", $decl v P.boolean, $decl c P.boolean,
+                    $decl f "")
+  { $decl program p  $decl msg m  $decl verify v  $decl checked c  $decl path f }
+$decl proto_staged $call staged (IR.proto_program, "", false, true, "")
+// A pipeline of passes, from what `check` gave to what `emit` takes; none at all.
+$decl no_passes  $func ($decl s proto_staged) s
+// A pass: a module's `run`, from program to program.
+$decl proto_pass $func ($decl p IR.proto_program) p
+// Pass `f`, named `name`, applied to `s` — unless something before it failed — and verified
+// after when the target asks.
+$decl step $func ($decl s proto_staged, $decl name "", $decl f proto_pass)
+  $if ($call P.not ($call eq_str (s.msg, ""))) s {
+    $decl q   $call f (s.program)
+    $decl bad $if s.verify ($call C.verify (q)) Pa.diags.nil
+    $decl nv  $call Pa.diags.length (bad, 0)
+    $decl ret $call staged (q, $if ($call lt (0, nv))
+                  ($call first_msg (bad, $call concat ("verify after ", name), nv, s.path)) "",
+                  s.verify, s.verify, s.path)
+  }.ret
+
+$decl emit_go $func ($decl path "", $decl pr IR.proto_program, $decl levels strs.node,
+                     $decl ec no_ec) {
+  $decl er  $if ec.use ($call ec_emit (path, pr, ec)) ($call ec_res ($call C.emit (pr), strs.nil))
+  $decl out er.out
+  $decl lv  $call C.levelled ($call Pa.diags.val (out.notes), levels)
+  $decl w   $call warn_all (lv.warnings, path)
+  $decl ed  $call Pa.diags.reverse ($call Pa.diags.val (out.diagnostics), lv.errors)
+  $decl ne  $call Pa.diags.length (ed, 0)
+  $decl ret $call emitted_r ($if ($call lt (0, ne)) ($call first_msg (ed, "emit", ne, path)) "",
+                             out, er.ents)
+}.ret
+// What the passes left, emitted: `verify` runs once more unless it already has on this tree,
+// since emit must not be handed one a pass broke.
+$decl passed_go $func ($decl path "", $decl s proto_staged, $decl levels strs.node,
+                       $decl ec no_ec) {
+  $decl bad $if ($if s.checked true ($call P.not ($call eq_str (s.msg, "")))) Pa.diags.nil
+                ($call C.verify (s.program))
+  $decl nv  $call Pa.diags.length (bad, 0)
+  $decl ret $if ($call P.not ($call eq_str (s.msg, ""))) ($call emitted_r (s.msg, C.proto_emitted))
+      ($if ($call lt (0, nv))
+           ($call emitted_r ($call first_msg (bad, "verify after the passes", nv, path),
+                             C.proto_emitted))
+           ($call emit_go (path, s.program, levels, ec)))
+}.ret
+$decl verify_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels strs.node,
+                       $decl pipe no_passes, $decl v P.boolean, $decl ec no_ec) {
+  $decl bad $call C.verify (ckd.program)
+  $decl nv  $call Pa.diags.length (bad, 0)
+  $decl ret $if ($call lt (0, nv))
+                ($call emitted_r ($call first_msg (bad, "verify", nv, path), C.proto_emitted))
+                ($call passed_go (path, $call pipe ($call staged (ckd.program, "", v, true, path)),
+                                  levels, ec))
+}.ret
+// `src`, the text of `path`, checked, verified, put through the passes `pipe` (`v`: verified
+// after each) and emitted, its `-L`/`-I` resolver `roots` and its warning levels `levels`
+// (`code=level`, B6); `cache` is §9's interface cache, a directory or "" for none (`C.cached`).
+$decl emit_src $func ($decl src "", $decl path "", $decl roots strs.node, $decl levels strs.node,
+                      $decl cache "", $decl pipe no_passes, $decl v P.boolean, $decl ec no_ec) {
+  $decl ckd $call C.check ($call C.cached ($call C.parse (src, path, roots), cache))
+  $decl cd  $call Pa.diags.val (ckd.diagnostics)
+  $decl nc  $call Pa.diags.length (cd, 0)
+  $decl ret $if ($call lt (0, nc))
+                ($call emitted_r ($call first_msg (cd, "check", nc, path), C.proto_emitted))
+                ($call verify_go (path, ckd, levels, pipe, v, ec))
+}.ret
+$decl emit_file $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
+                       $decl cache "", $decl pipe no_passes, $decl v P.boolean, $decl ec no_ec) {
+  $decl lb  $call C.bad_levels (levels)
+  $decl rf  $call read_file (path)
+  $decl ret $if ($call P.not ($call eq_str (lb, ""))) ($call emitted_r (lb, C.proto_emitted))
+      ($match rf (
+         $case {$prop tag "some"} $call emit_src (rf.v, path, roots, levels, cache, pipe, v, ec),
+         $case rf ($call emitted_r ($call concat ("cannot read ", path), C.proto_emitted))))
+}.ret
+
 // A record's key: its second line, after the executable's path.
 $decl used_key $func ($decl dir "", $decl own "") {
   $decl rf  $call read_file ($call rooted (dir, $call concat ($call file_name (own), ".used")))
@@ -970,8 +1131,9 @@ $decl used_lines $func ($decl xs strs.node, $decl acc strs.node) $match xs (
         $call strs.cons ("\n", $call strs.cons ($call base_of (xs.head), acc))),
   $case xs acc
 )
-$decl record_use $func ($decl dir "", $decl own "", $decl objs strs.node, $decl key "") {
-  $decl t   $call P.join_chunks ($call used_lines (objs, $call strs.cons ("\n",
+$decl record_use $func ($decl dir "", $decl own "", $decl objs strs.node, $decl key "",
+                        $decl ens strs.node) {
+  $decl t   $call P.join_chunks ($call used_lines ($call append (ens, objs), $call strs.cons ("\n",
                 $call strs.cons (key, $call strs.cons ("\n", $call strs.cons (own, strs.nil))))))
   $decl w   $call write_file ($call rooted (dir, $call concat ($call file_name (own), ".used")),
                 t)
@@ -981,7 +1143,7 @@ $decl record_use $func ($decl dir "", $decl own "", $decl objs strs.node, $decl 
 // The outputs `out` as objects in `dir`, linked into `exe` with `cc` — the target's flags and
 // files — after them; `own` names `exe` under `.morphl/`, for the record of what it used.
 $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
-                     $decl cc strs.node, $decl own "", $decl key "") {
+                     $decl cc strs.node, $decl own "", $decl key "", $decl ens strs.node) {
   $decl md  $call make_dir (dir)
   $decl l   $call list_dir (dir)
   $decl ls  $match l ($case {$prop tag "some"} l.v, $case l "")
@@ -996,7 +1158,7 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
       $decl st   $call status_of ($call strs.cons ("cc", $call strs.cons ("-O2",
                      $call strs.cons ("-o", $call strs.cons (exe,
                      $call strs.reverse (k.objs, cc))))))
-      $decl ret2 $if ($call eq (st, 0)) ($do ($call record_use (dir, own, k.objs, key)) k)
+      $decl ret2 $if ($call eq (st, 0)) ($do ($call record_use (dir, own, k.objs, key, ens)) k)
           ($call objs_r (k.objs, k.built, k.total, $call concat ("cc exited with status ",
               $call concat ($call int_to_str (st), $call concat (" linking ", exe))), jobs.nil))
     }.ret2 k
@@ -1005,17 +1167,21 @@ $decl objects $func ($decl out C.proto_emitted, $decl exe "", $decl dir "",
 // `path` compiled to `exe` through objects in `dir`, put through the passes `pipe`.
 $decl compile_objs $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
                           $decl exe "", $decl dir "", $decl cc strs.node, $decl cache "",
-                          $decl pipe no_passes, $decl v P.boolean, $decl own "", $decl key "") {
-  $decl e   $call emit_file (path, roots, levels, cache, pipe, v)
-  $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc, own, key))
+                          $decl pipe no_passes, $decl v P.boolean, $decl own "", $decl key "",
+                          $decl ec no_ec) {
+  $decl e   $call emit_file (path, roots, levels, cache, pipe, v, ec)
+  $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc, own, key,
+                                                           e.ents))
                 ($call objs_r (strs.nil, 0, 0, e.msg))
 }.ret
 
 // Target `nm`, its entry `entry`, compiled into `.morphl/bin/` under the project's root `r`
 // with its resolver, levels and `cc` arguments and the passes `pipe`: its path there.
+// `ec` uses the emitted-text cache, which a target with passes must not: they rewrite the
+// program its keys know nothing of.
 $decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots strs.node,
                             $decl lv strs.node, $decl cc strs.node, $decl pipe no_passes,
-                            $decl v P.boolean) {
+                            $decl v P.boolean, $decl ec $union (false, true)) {
   $decl bin   $call rooted (r, ".morphl/bin")
   $decl md    $call make_dir (bin)
   $decl exe   $call rooted (bin, $call file_name (nm))
@@ -1028,8 +1194,10 @@ $decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots
   $decl done  $if fresh
       ($call eprint ($call concat ("mplc build: ", $call concat (nm,
           $call concat (" -> ", $call concat (exe, " (up to date)\n")))))) {
+        $decl sum  $call self_sum (r)
         $decl k    $call compile_objs (entry, roots, lv, exe, obj, cc, $call iface_dir (r), pipe,
-                       v, own, key)
+                       v, own, key, $call ecx (obj, roots, sum,
+                           $call P.and (ec, $call P.not ($call lt (sum, 0)))))
         $decl g    $if ($call eq_str (k.msg, "")) ()
             ($call panic ($call concat ("mplc build: ", $call concat (nm,
                 $call concat (": ", k.msg)))))
@@ -1178,7 +1346,7 @@ $decl build_one $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl t jv)
   $decl ps    $call strs_of ($call get (t, "passes"))
   $decl v     $call is_true ($call get (t, "verify"))
   $decl ret   $if ($call strs.is_nil (ps))
-                  ($call compile_target (r, nm, entry, roots, lv, cc, no_passes, false))
+                  ($call compile_target (r, nm, entry, roots, lv, cc, no_passes, false, true))
                   ($call run_passes (r, nm, entry, roots, lv, cc, ps, v))
 }.ret
 

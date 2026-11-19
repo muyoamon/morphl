@@ -126,6 +126,15 @@ $decl chunks      $specialize P.list proto_chunk
 
 // ------------------------------------------------------------------- state
 
+// A module's outputs as an earlier emit of the same closure produced them (`hits`).
+$decl ehit     $func ($decl m "", $decl fs IR.ofiles.node) { $decl mod m  $decl files $alloc fs }
+$decl proto_eh $call ehit ("", IR.ofiles.nil)
+$decl ehits    $specialize P.list proto_eh
+$decl find_hit $func ($decl xs ehits.node, $decl m "") $match xs (
+  $case {$prop tag "cons"} $if ($call eq_str (xs.head.mod, m)) xs ($call find_hit (xs.tail, m)),
+  $case xs xs
+)
+
 $decl estate $func () {
   // The output, as the chunks `say` appended, newest first. Not one growing
   // `Str`: `concat` copies both operands, so appending n chunks totalling L
@@ -220,6 +229,13 @@ $decl estate $func () {
   // each one's C local is named by its position here (`new_local`), not by its node's
   // index, which every earlier function in the program moves.
   $decl newids $mut $alloc IR.ints.node
+  // INCREMENTAL.md step 3c's first piece: modules whose outputs the caller already has, as
+  // emitted for an unchanged closure (`ehit`), which are not emitted again; the paths of
+  // those outputs, which `decls_all` leaves as they are; and the modules whose emission
+  // raised a diagnostic or a note, which a caller must not keep, since a hit would drop it.
+  $decl hits   $mut $alloc ehits.node
+  $decl hitps  $mut $alloc strs.node
+  $decl dirty  $mut $alloc strs.node
 }
 
 $decl proto_est $call estate ()
@@ -2906,13 +2922,14 @@ $decl all_tail_sigs $func ($decl st proto_est, $decl fs IR.fns.node, $decl acc I
 
 $decl reports $func ($decl st proto_est, $decl i 0) $call mem_int (st.reps, i)
 
-// Whether the driver exists at all. It is emitted only for a program that has an
-// indirect *tail* call, since only one of those ever reports — so a program with
-// an ordinary indirect call and no tail call through a value must not drive after
-// it: there is nothing that could have left a pending block, and naming
-// `mpl_tcdrive` where it was never emitted is a link error.
-$decl any_reports $func ($decl st proto_est)
-  $call not ($call IR.ints.is_nil ($call IR.ints.val (st.tsigs)))
+// Whether an indirect call drives after it: always. It used to be only in a program with an
+// indirect *tail* call somewhere, since only one of those ever reports — which made a
+// module's text depend on the rest of the program: `std/test`'s output, emitted for a
+// program with one, drove, and linked against nothing in one without (INCREMENTAL.md 3c,
+// found by the emitted-text cache). So the driver is always declared and the block always
+// defined beside `main`; a program with nothing that reports pays a flag test per indirect
+// call.
+$decl any_reports $func ($decl st proto_est) true
 
 // Whether a *direct* call needs driving afterwards: the callee is resolved first,
 // because an alias reports exactly when the function it names does.
@@ -3008,14 +3025,13 @@ $decl emit_tcsigs $func ($decl st proto_est, $decl ts T.tys.node, $decl xs IR.in
     $case xs ()
   )
 
-// The pending block and the driver, emitted only when the program has an indirect
-// tail call at all — and then the same text in every program, so an output that
-// reports or drives depends on no other output's signatures. The block's arguments
-// are bytes, sized beside `main` (`tc_defs`), which is the one output that knows
-// every signature.
+// The pending block and the driver, in every program (`any_reports`) and the same text in
+// each, so an output that reports or drives depends on no other output's signatures. The
+// block's arguments are bytes, sized beside `main` (`tc_defs`), which is the one output that
+// knows every signature.
 $decl emit_tramp $func ($decl st proto_est, $decl ts T.tys.node) {
   $decl sg $call IR.ints.val (st.tsigs)
-  $decl ret  $if ($call IR.ints.is_nil (sg)) () {
+  $decl ret  {
     $decl d0 $call say (st,
         "\n/* 6a's indirect case: a tail call through a function value is reported\n   here rather than made, and driven by the loop below - one frame per hop,\n   reused. One block for the program because 7.8 gives the language no concurrency\n   of its own - and *one*: a callee in another output reports into it and this\n   output's caller drives it, so it is declared here and defined beside main. A\n   reporter names the caller for its signature (mpl_tcc...), which reads the\n   arguments back out of the block. */\nextern int mpl_tc;\nextern mpl_fun mpl_tc_fn;\nextern void (*mpl_tc_call)(void *);\nextern _Alignas(16) unsigned char mpl_tc_args[];\n\nstatic void mpl_tcdrive(void *out) {\n  while (mpl_tc) mpl_tc_call(out);\n}\n")
     $decl d1 $call mark_k (st, "tc", $call strs.cons ("mpl_tc", $call strs.cons ("mpl_tc_fn",
@@ -3038,7 +3054,8 @@ $decl tc_members $func ($decl ts T.tys.node, $decl xs IR.ints.node, $decl k 0, $
 // `join_chunks` reads newest first, so each member's pieces are consed in reverse.
 $decl tc_defs $func ($decl st proto_est, $decl ts T.tys.node) {
   $decl sg  $call IR.ints.val (st.tsigs)
-  $decl ret $if ($call IR.ints.is_nil (sg)) ""
+  $decl ret $if ($call IR.ints.is_nil (sg))
+      "int mpl_tc = 0;\nmpl_fun mpl_tc_fn;\nvoid (*mpl_tc_call)(void *);\n_Alignas(16) unsigned char mpl_tc_args[1];\n"
       ($call P.join_chunks ($call strs.cons (
           " })];\n", $call tc_members (ts, sg, 0, $call strs.cons (
           "int mpl_tc = 0;\nmpl_fun mpl_tc_fn;\nvoid (*mpl_tc_call)(void *);\n_Alignas(16) unsigned char mpl_tc_args[sizeof(union {",
@@ -5397,12 +5414,14 @@ $decl with_decls $func ($decl x proto_dctx, $decl t "") {
                          $call array (x.count, 0))
   $decl ret $call P.join_chunks ($call strs.cons (t, $call taken (x, sel, 0, strs.nil)))
 }.ret
-$decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl acc IR.ofiles.node)
+// An output in `hit` came from a cache with its declarations already in front.
+$decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl hit strs.node,
+                       $decl acc IR.ofiles.node)
   $match fs (
     $case {$prop tag "cons"}
-      $call decls_all (x, $call IR.ofiles.val (fs.tail),
-          $call IR.ofiles.cons ($call IR.ofile (fs.head.path, $call with_decls (x, fs.head.text)),
-                                acc)),
+      $call decls_all (x, $call IR.ofiles.val (fs.tail), hit,
+          $call IR.ofiles.cons ($if ($call has_str (hit, fs.head.path)) fs.head
+              ($call IR.ofile (fs.head.path, $call with_decls (x, fs.head.text))), acc)),
     $case fs ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
   )
 
@@ -5480,11 +5499,41 @@ $decl emit_parts $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys
 // declarations they name go in front of each afterwards (`with_decls`), guarded, which is
 // what makes the outputs valid to concatenate *and* separately compilable. A big module's
 // bodies are several outputs (`emit_parts`).
+$decl hit_paths $func ($decl fs IR.ofiles.node, $decl acc strs.node) $match fs (
+  $case {$prop tag "cons"}
+    $call hit_paths ($call IR.ofiles.val (fs.tail), $call strs.cons (fs.head.path, acc)),
+  $case fs acc
+)
+$fwd emit_mod_one
 $decl emit_mod_files $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
                             $decl gs  IR.groups.node, $decl ms strs.node,
                             $decl efs IR.effects.node, $decl fb 0, $decl nf 0,
                             $decl acc IR.ofiles.node) $match ms (
   $case {$prop tag "cons"} {
+    $decl hit $call find_hit ($call ehits.val (st.hits), ms.head)
+    $decl mr0 $call strs.val (ms.tail)
+    $decl nx0 $match mr0 ($case {$prop tag "cons"} mr0.head, $case mr0 "e")
+    $decl ret0 $match hit (
+        $case {$prop tag "cons"} {
+          $decl fl   $call IR.ofiles.val (hit.head.files)
+          $decl hp   $set st.hitps ($call hit_paths (fl, $call strs.val (st.hitps)))
+          $decl am   $set st.admod nx0
+          $decl ret2 $call emit_mod_files (st, fs, ts, gs, ms.tail, efs, fb, nf,
+                         $call IR.ofiles.reverse (fl, acc))
+        }.ret2,
+        $case hit ($call emit_mod_one (st, fs, ts, gs, ms, efs, fb, nf, acc))
+      )
+  }.ret0,
+  $case ms ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
+)
+// Module `ms.head` emitted, and marked dirty when it raised anything.
+$decl emit_mod_one $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
+                          $decl gs  IR.groups.node, $decl ms strs.node,
+                          $decl efs IR.effects.node, $decl fb 0, $decl nf 0,
+                          $decl acc IR.ofiles.node) $match ms (
+  $case {$prop tag "cons"} {
+    $decl nd0 $call add ($call Pa.diags.length ($call eval_diags (st.errs), 0),
+                  $call Pa.diags.length ($call eval_diags (st.notes), 0))
     $decl pr $call emit_protos (st, fs, ts, 0, ms.head, false)
     $decl sp $call has_str ($call strs.val (st.splits), ms.head)
     $decl pt $if sp ($call emit_parts (st, fs, ts, 0, gs, ms.head,
@@ -5504,6 +5553,10 @@ $decl emit_mod_files $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T
     $decl mr $call strs.val (ms.tail)
     $decl nx $match mr ($case {$prop tag "cons"} mr.head, $case mr "e")
     $decl f  $call IR.ofile ($call part_path (ms.head, pt.k), $call cut_file (st, ts, nx, false))
+    $decl nd1 $call add ($call Pa.diags.length ($call eval_diags (st.errs), 0),
+                  $call Pa.diags.length ($call eval_diags (st.notes), 0))
+    $decl dy  $if ($call eq_int (nd0, nd1)) ()
+                  ($set st.dirty ($call strs.cons (ms.head, $call strs.val (st.dirty))))
     $decl ret  $call emit_mod_files (st, fs, ts, gs, ms.tail, efs, fb, nf,
                  $call IR.ofiles.cons (f, pt.acc))
   }.ret,
@@ -6048,8 +6101,11 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
       ($call concat ("  ", $call concat (ct, $call concat (" mpl_r = ", $call concat (call,
           ";\n  mpl_tcdrive(&mpl_r);\n"))))) ""
   $decl body $if ($call lt (mi, 0)) "" ($call concat (pre, $call main_out (st, mt, ct, val)))
+  // A library defines §6a's pending block too: every indirect call drives (`any_reports`), and
+  // whoever supplies its `main` — a compiled suite's driver — could not size the block.
   $decl d2 $if ($call lt (mi, 0))
-      ($call enote (st, "no-main", "no top-level $decl named 'main'"))
+      ($do ($call enote (st, "no-main", "no top-level $decl named 'main'"))
+           ($call say (st, $call concat ("\n", $call tc_defs (st, ts)))))
       ($call say (st, $call concat ($call concat ("\n", $call concat (runtime_state,
            // §6a's pending block, when there is one: shared state, so defined once.
            $call tc_defs (st, ts))),
@@ -6072,7 +6128,8 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl dx  $call dctx ($call build_store (dm, cs, 0, $call array (nch, proto_dent), xsy, anx),
                 dm, $call always_of (cs, 0, IR.ints.nil), nch, xsy, anx)
   $decl ret   $call IR.ofiles.cons ($call IR.ofile ("mpl.h", hdr),
-                $call append_ofiles ($call decls_all (dx, mfs, IR.ofiles.nil),
+                $call append_ofiles ($call decls_all (dx, mfs, $call strs.val (st.hitps),
+                    IR.ofiles.nil),
                     $call IR.ofiles.cons ($call IR.ofile ("main.c", $call with_decls (dx, bdy)),
                                           IR.ofiles.nil)))
 }.ret

@@ -422,6 +422,23 @@ $decl emit $func ($decl pr IR.proto_program) {
   $decl ret $call emitted (c, $call E.emit_errs (st), $call E.emit_notes (st))
 }.ret
 
+// `emit` handed the outputs of modules whose closure is unchanged since they were emitted
+// (`E.ehit`, INCREMENTAL.md step 3c), which it does not emit again. `dirty` names the modules
+// whose emission raised a diagnostic or a note: their outputs are not to be kept, since a
+// later hit would lose what they said.
+$decl ehit  E.ehit
+$decl ehits E.ehits
+$decl emitted_h $func ($decl fs IR.ofiles.node, $decl d Pa.diags.node, $decl n Pa.diags.node,
+                       $decl dy E.strs.node)
+  { $decl files fs  $decl diagnostics d  $decl notes n  $decl dirty dy }
+$decl emit_with $func ($decl pr IR.proto_program, $decl hs E.ehits.node) {
+  $decl st  $call E.estate ()
+  $decl h   $set st.hits hs
+  $decl c   $call E.emit_program (st, pr)
+  $decl ret $call emitted_h (c, $call E.emit_errs (st), $call E.emit_notes (st),
+                $call E.strs.val (st.dirty))
+}.ret
+
 // -------------------------------------------------------------------- link
 //
 // §9.1's last step. The outputs are written as one translation unit, `<path>.c` —

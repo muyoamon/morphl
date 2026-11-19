@@ -1705,6 +1705,27 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&pz_run.step);
     }
 
+    // ---------------------------------------------- the emitted-text cache (INCREMENTAL.md 3c)
+    //
+    // `mplc build` takes an unchanged module's outputs from `.morphl/obj/<key>.e`, which is
+    // sound only while a module's output is one text in every program that has it: checked
+    // over every std test, the server and the importing fixtures. Then a server built through
+    // cached outputs — some cached by another program, some missed after an edit — must link
+    // from the same objects as one built with nothing cached (`tools/ecache_check.sh`). About
+    // two minutes, two cold builds.
+    const ecache_step = b.step("test-ecache", "Check builds through the emitted-text cache against uncached ones");
+    {
+        const ec_run = b.addSystemCommand(&.{ "bash", "tools/ecache_check.sh" });
+        ec_run.addFileArg(mplc_bin);
+        _ = ec_run.addOutputDirectoryArg("ecache");
+        ec_run.setCwd(b.path("."));
+        ec_run.has_side_effects = true;
+        ec_run.expectStdOutMatch("ecache_check: same ");
+        ec_run.expectExitCode(0);
+        ecache_step.dependOn(&ec_run.step);
+        test_step.dependOn(&ec_run.step);
+    }
+
     // ---------------------------------------------- the checking build (INCREMENTAL.md step 3)
     //
     // Each module's record — what lowering and emit read of it from outside — is written down

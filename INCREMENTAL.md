@@ -1,6 +1,6 @@
 # Incremental lowering: a cache of what an unchanged module lowered to
 
-Status: design. Steps 1, 2, 3a and 3b are done, and the record holds what 3b found (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
+Status: design. Steps 1, 2, 3a and 3b are done, the record holds what 3b found, and emitted text is cached per module (3c, first piece) (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
 compiler (`1f483cd`), `mplc build morphl-lsp` in a warm copy of the repository.
 
 ## Why
@@ -219,6 +219,41 @@ before importing it: two constructor records `fmt`'s load wrote before its `$imp
 another module's load, so what such a load writes is not all its own module's: on a hit of
 the writer, the reader lowers it itself. That is requested code, which step 1 put in
 `mpl_req`, and no record has to hold it.
+
+#### 3c, first piece: emitted text cached per module (done)
+
+Emit takes an unchanged module's outputs from a cache instead of emitting them again
+(`C.emit_with`, `E.ehit`); lowering still runs in full. It rests on the property steps 1 and 2
+made true: a module's outputs are a function of its closure. Rechecked on the stub/server pair
+before building it, on the current compiler: 41 of 43 outputs byte-identical, the two that
+differ `main.c` and `mpl_req.c`. A module's key (`mk_go` in `drive.mpl`) hashes its path and
+text and its imports' keys, under the compiler's checksum, the entry's directory and the
+resolver, which name modules. Its outputs (`<mod>.c` and its parts) are kept, declarations
+in front, as `.morphl/obj/<key>.e`, named on the target's `.used` record and pruned with the
+objects. A module whose emission raised a diagnostic or a note is not kept (`dirty`), since a
+hit would drop what it said; a target with passes does not use the cache, since its keys know
+nothing of what a pass does.
+
+**The premise did not hold, and the cache found it.** `mplc test` builds every std test
+through one cache, and `std/core_test` failed to link: `std/test`'s output, cached from a test
+with an indirect tail call, drove §6a's trampoline after its indirect calls, and `core_test`'s
+`main.c` defined no trampoline. An indirect call drove only in a program that had an indirect
+tail call somewhere (`any_reports`), so the text of every module with an indirect call depended
+on the program. Emitted for each std test with the old compiler, `str.c` and `vec.c` differ
+between tests. Step 1's stub/server pair could not show it: both programs have one. Now every
+indirect call drives and every program defines the block, a library's entry output too; the
+compiler has no indirect call, so its own C gains only those definitions.
+
+Measured where it was predicted (emit's per-module bodies and declarations were 9.3% of
+emitting the server, PERF.md's profile method): an edited server build, a comment in the
+entry, medians of five interleaved, **3.05s → 2.68s (−12%)**, compiling the same objects.
+`zig build test-ecache` (`tools/ecache_check.sh`, ~2 min, part of `test`) is step 4's check
+for this piece, in two halves. The premise: every std test, the server, a stub and every
+fixture that imports something are emitted, and each module's output is one text in every
+program that has it (22 outputs shared across 89 programs; with the old compiler it names
+`str.c` and `vec.c`). The cache: a server built through outputs another program cached, and
+again after `std/str.mpl` gains a member, links from the same objects as one built with nothing
+cached. With one comment byte of one cached entry changed it fails.
 
 ### Step 4: verification
 
