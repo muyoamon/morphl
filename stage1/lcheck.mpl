@@ -18,6 +18,7 @@ $decl P  $import "prelude"
 $decl T  $import "types"
 $decl Y  $import "tyio"
 $decl IR $import "ir"
+$decl E  $import "emit"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
 $decl read_file  $primitives.read_file
@@ -84,13 +85,15 @@ $decl is_tyf $func ($decl kd "", $decl k 0, $decl f2 "") $if ($call eq_str (kd, 
          ($call P.or ($call eq_int (k, 3), $call P.or ($call eq_int (k, 12), $call lt (13, k)))))
     ($if ($call eq_str (kd, "r")) ($call eq_int (k, 1))
     ($if ($call eq_str (kd, "F")) ($call P.or ($call eq_int (k, 7), $call lt (8, k)))
+    ($if ($call eq_str (kd, "v")) ($call lt (0, k))
     ($if ($call P.or ($call eq_str (kd, "R"), $call eq_str (kd, "q"))) ($call eq_int (k, 2))
-         false)))
+         false))))
 $decl inl_fields $func ($decl tys T.tys.node, $decl fs I.strs.node, $decl kd "", $decl f2 "",
                         $decl k 0, $decl acc I.strs.node) $match fs (
   $case {$prop tag "cons"} {
     $decl f   fs.head
-    $decl v   $if ($call P.and ($call eq_str (kd, "c"), $call eq_int (k, 1)))
+    $decl v   $if ($call P.or ($call P.and ($call eq_str (kd, "c"), $call eq_int (k, 1)),
+                      $call P.and ($call eq_str (kd, "C"), $call eq_int (k, 5))))
                   ($call concat ($call ty_at (tys, f, 0), $call concat (" | ", $call concat (
                   $call ty_at (tys, f, 1), $call concat (" | ", $call concat ($call ty_at (tys, f, 2),
                   $call concat (" | ", $call concat ($call ty_at (tys, f, 3), $call concat (" | ",
@@ -259,7 +262,7 @@ $decl round_trip $func ($decl st L.proto_lst, $decl x L.proto_lcx, $decl xs L.lc
     $decl r    xs.head
     $decl sm   $call ps_int (sms)
     $decl m0   $set x.miss I.strs.nil
-    $decl k    $call L.lc_load (st, x, sm, r.text)
+    $decl k    $call L.lc_load (st, x, sm, r.text, true)
     $decl ms   $call rt_misses (r.key, $call I.strs.reverse ($call I.strs.val (x.miss), I.strs.nil))
     $decl now  $call L.lc_render (st, sm, IR.fns.nil, false)
     $decl a    $call decode (r.text, 0, 0, I.strs.nil)
@@ -274,6 +277,122 @@ $decl round_trip $func ($decl st L.proto_lst, $decl x L.proto_lcx, $decl xs L.lc
                    $call add (n, 1))
   }.ret,
   $case xs n
+)
+
+// The second lowering's check: the program lowered again with every load read from its record
+// (`L.lc_replay`) must emit what the first did. A module's own outputs are taken from the first
+// emit, as the emitted-text cache would; `main.c` and `mpl_req.c` are emitted and compared.
+$decl modof $func ($decl p "", $decl i 0)
+  $if ($call lt (i, $call len (p)))
+      ($if ($call eq_str ($call slice (p, i, $call add (i, 1)), ".")) ($call slice (p, 0, i))
+           ($call modof (p, $call add (i, 1))))
+      p
+$decl own_out $func ($decl p "") {
+  $decl m   $call modof (p, 0)
+  $decl ret $if ($call eq_str (m, "main")) false
+                ($if ($call eq_str (m, "mpl_req")) false ($call P.not ($call eq_str (m, "mpl"))))
+}.ret
+$decl files_of $func ($decl fs IR.ofiles.node, $decl m "", $decl acc IR.ofiles.node) $match fs (
+  $case {$prop tag "cons"}
+    $call files_of ($call IR.ofiles.val (fs.tail), m,
+        $if ($call eq_str ($call modof (fs.head.path, 0), m)) ($call IR.ofiles.cons (fs.head, acc))
+            acc),
+  $case fs ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
+)
+$decl hits_of $func ($decl all IR.ofiles.node, $decl fs IR.ofiles.node, $decl acc E.ehits.node)
+    $match fs (
+  $case {$prop tag "cons"} {
+    $decl m   $call modof (fs.head.path, 0)
+    $decl new $if ($call own_out (fs.head.path))
+                  ($call E.ehits.is_nil ($call E.find_hit (acc, m))) false
+    $decl ret $call hits_of (all, $call IR.ofiles.val (fs.tail),
+                  $if new ($call E.ehits.cons ($call E.ehit (m, $call files_of (all, m,
+                      IR.ofiles.nil)), acc)) acc)
+  }.ret,
+  $case fs acc
+)
+$decl text_of $func ($decl fs IR.ofiles.node, $decl p "") $match fs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (fs.head.path, p)) fs.head.text
+        ($call text_of ($call IR.ofiles.val (fs.tail), p)),
+  $case fs "(none)"
+)
+$decl first_diff $func ($decl a "", $decl b "", $decl i 0, $decl ln 1)
+  $if ($call P.or ($call P.not ($call lt (i, $call len (a))),
+                   $call P.not ($call lt (i, $call len (b))))) ln
+      ($if ($call eq_str ($call slice (a, i, $call add (i, 1)),
+                         $call slice (b, i, $call add (i, 1))))
+           ($call first_diff (a, b, $call add (i, 1),
+                $if ($call eq_str ($call slice (a, i, $call add (i, 1)), "\n")) ($call add (ln, 1))
+                    ln))
+           ln)
+// What emit found of a load's functions (`L.lc_facts`): each one of its file's outputs that
+// reports a pending call and can be named from outside it (`Y`, by key), and the callee types
+// of their indirect tail calls (`G`).
+$decl fact_sigs $func ($decl st L.proto_lst, $decl a L.proto_lcacc, $decl sg IR.ints.node)
+    $match sg (
+  $case {$prop tag "cons"}
+    $call fact_sigs (st, $call L.lc_line ($call L.lc_ty (a, $call L.ty_at (st, sg.head)),
+        $call L.tj ("G", $call int_to_str (a.n))), $call IR.ints.val (sg.tail)),
+  $case sg a
+)
+$decl fact_walk $func ($decl st L.proto_lst, $decl est E.proto_est, $decl top IR.fns.node,
+                       $decl fs IR.fns.node, $decl i 0, $decl fl "", $decl a L.proto_lcacc,
+                       $decl sg IR.ints.node) $match fs (
+  $case {$prop tag "cons"} {
+    $decl f    fs.head
+    $decl mine $call eq_str ($call P.sval (f.mod), fl)
+    $decl a2   $if ($if mine ($if f.pub ($call E.mem_int ($call IR.ints.val (est.reps), i)) false)
+                       false)
+                   ($call L.lc_line (a, $call L.tj ("Y", $call L.lc_key (st, top, true, i)))) a
+    $decl sg2  $if mine ($call E.tail_sigs (est, $call IR.eval (f.body), sg)) sg
+    $decl ret  $call fact_walk (st, est, top, $call IR.fns.val (fs.tail), $call add (i, 1), fl, a2,
+                   sg2)
+  }.ret,
+  $case fs ($call fact_sigs (st, a, sg))
+)
+$decl facts_of $func ($decl st L.proto_lst, $decl est E.proto_est, $decl top IR.fns.node,
+                      $decl fl "") {
+  $decl a   $call fact_walk (st, est, top, top, 0, fl, L.proto_lcacc, IR.ints.nil)
+  $decl cs  $call Y.cst ()
+  $decl w   $call L.lc_put_tys (cs, $call T.tys.reverse ($call T.tys.val (a.tys), T.tys.nil))
+  $decl ret $call concat ($call P.join_strs ($call I.strs.reverse ($call I.strs.val (a.lines),
+                I.strs.nil)), $call concat ("T\t", $call concat ($call int_to_str (a.n),
+                $call concat (";", $call Y.out_of ($call Y.strs.val (cs.out))))))
+}.ret
+$decl with_facts $func ($decl st L.proto_lst, $decl est E.proto_est, $decl top IR.fns.node,
+                        $decl xs L.lcrec_list.node, $decl acc L.lcrec_list.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl r   xs.head
+    $decl r2  $if r.sub r ($call L.lcrec (r.key, r.text, r.delta, r.ord,
+                  $call IR.ints.val (r.blens), $call IR.ints.val (r.alens), r.mid, r.sub, r.reqs,
+                  $call facts_of (st, est, top, ($call L.lc_mem (st, r.mid)).file)))
+    $decl ret $call with_facts (st, est, top, $call L.lcrec_list.val (xs.tail),
+                  $call L.lcrec_list.cons (r2, acc))
+  }.ret,
+  $case xs ($call L.lcrec_list.reverse (acc, L.lcrec_list.nil))
+)
+// The second lowering's diagnostics, when the first had none.
+$decl rp_errs $func ($decl xs Pa.diags.node) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call rt_report ("(second lowering)", $call concat (xs.head.file, $call concat (":",
+            $call concat ($call int_to_str (xs.head.line), $call concat (": ", xs.head.msg))))))
+        ($call rp_errs ($call Pa.diags.val (xs.tail))),
+  $case xs 0
+)
+$decl replayed $mut $alloc 0
+$decl rp_cmp $func ($decl a IR.ofiles.node, $decl b IR.ofiles.node) $match a (
+  $case {$prop tag "cons"} {
+    $decl p   a.head.path
+    $decl t2  $call text_of (b, p)
+    $decl w   $if ($call own_out (p)) 0
+                  ($if ($call eq_str (a.head.text, t2))
+                       ($set replayed ($call add ($call ival (replayed), 1)))
+                       ($call rt_report (p, $call concat ("emitted differently from line ",
+                           $call int_to_str ($call first_diff (a.head.text, t2, 0, 1))))))
+    $decl ret $call rp_cmp ($call IR.ofiles.val (a.tail), b)
+  }.ret,
+  $case a 0
 )
 
 // `drop_records` empties a record's thunk that nothing reads, deciding over the whole program.
@@ -490,6 +609,25 @@ $decl main $func () {
     $decl rx    $call L.lcx ()
     $decl rrs   $call L.lcrec_list.reverse ($call L.lcrec_list.val (st.lcrecs), L.lcrec_list.nil)
     $decl rt    $call round_trip (st, rx, rrs, $call rt_make (st, rx, rrs, IR.ints.nil), 0)
+    // The second lowering, every load read from its record.
+    $decl st2   $call L.lstate ()
+    $decl ua2   $set st2.ualloc ($call I.strs.val (ty.ualloc))
+    $decl sr2   $set st2.srcs ($call Pa.srcs.val (ty.srcs))
+    $decl ro2   $set st2.roots roots
+    $decl en2   $set st2.entry ($call Pa.mod_name (p.path, p.base, roots))
+    $decl est1  $call E.estate ()
+    $decl e1f   $call E.emit_program (est1, prog)
+    $decl rrs2  $call with_facts (st, est1, $call IR.fns.val (prog.funcs), rrs, L.lcrec_list.nil)
+    $decl rx2   $call L.lcx ()
+    $decl rp1   $do ($set L.lc_rep true) ($do ($set L.lc_rrecs rrs2) ($set L.lc_x rx2))
+    $decl prog2 $call L.lower_file (st2, $call Pa.nodes.val (p.ast), ty.ty, prims, p.base)
+    $decl rp0   $set L.lc_rep false
+    $decl rms   $call rt_misses ("(second lowering)", $call I.strs.reverse ($call I.strs.val (
+                    rx2.miss), I.strs.nil))
+    $decl le2   $call Pa.diags.length ($call Pa.diags.val (st2.errs), 0)
+    $decl pe2   $if ($call eq_int (le, 0)) ($call rp_errs ($call Pa.diags.val (st2.errs))) 0
+    $decl e2    $call C.emit_with (prog2, $call hits_of (e1f, e1f, E.ehits.nil))
+    $decl rc    $call rp_cmp (e1f, e2.files)
     $decl lt0   $call nl ($call concat ("after load: members lowered ", $call concat (
                     $call int_to_str ($call ival (later)), $call concat (", identities registered ",
                     $call concat ($call int_to_str ($call ival (later_o)), $call concat (
@@ -501,12 +639,15 @@ $decl main $func () {
                     $call concat (", differences: ", $call concat ($call int_to_str ($call ival (bad)),
                     $call concat (", read back differently: ", $call concat (
                     $call int_to_str ($call ival (rt_bad)),
+                    $call concat (", lowered again from records with ", $call concat (
+                    $call int_to_str (le2), $call concat (" errors, outputs the same: ",
+                    $call concat ($call int_to_str ($call ival (replayed)),
                     $call concat (", emptied by drop_records: ", $call concat ($call int_to_str ($call ival (emptied)),
                     $call concat (", records read from another output: ", $call concat (
                     $call int_to_str (xr), $call concat (", reads across loads but mods: ",
                     $call concat ($call int_to_str ($call ival (crossed)), $call concat (
                     ", ranks drawn across loads outside mpl_req: ",
-                    $call int_to_str (xo)))))))))))))))))))
+                    $call int_to_str (xo)))))))))))))))))))))))
   }.ret2
   $decl w     $call nl (ret)
   $decl out   ""

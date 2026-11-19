@@ -783,6 +783,9 @@ $decl in_bucket $func ($decl tr IR.proto_trie, $decl t T.proto_ty)
 // unrolling when `t` is a `μ` (interning makes it the only one, `em_tyhx`), or a `μ` entry
 // whose unrolling is (`em_rechx`). It used to compare every entry below `i` with `T.same`,
 // once per structured type: quadratic in the table, 4% of a warm `mplc build`.
+$decl name_first $func ($decl all T.tys.node, $decl x 0, $decl y 0)
+  $if ($call lt (y, 0)) x
+      ($if ($call key_lt ($call ty_name (all, y), $call ty_name (all, x), 0)) y x)
 $decl alias_of $func ($decl all T.tys.node, $decl t T.proto_ty, $decl j 0, $decl i 0) {
   $decl ut  $call T.unroll (t)
   $decl a   $if ($call is_rec (t)) {
@@ -791,9 +794,11 @@ $decl alias_of $func ($decl all T.tys.node, $decl t T.proto_ty, $decl j 0, $decl
     $decl ret2 $if f.hit ($if ($call is_rec (e)) -1 ($if ($call is_structy (e)) f.id -1)) -1
   }.ret2 -1
   $decl r   $call in_bucket ($call IR.tval_trie (em_rechx), ut)
-  $decl b   $if r.hit r.id -1
-  $decl lo  $if ($call lt (a, 0)) b ($if ($call lt (b, 0)) a ($if ($call lt (a, b)) a b))
-  $decl ret $if ($call lt (lo, i)) lo -1
+  $decl b   $if ($if r.hit ($call not ($call eq_int (r.id, i))) false) r.id -1
+  // The struct is defined under the name that sorts first and the others alias it: by name,
+  // not index, which is the order the program interned them in (INCREMENTAL.md 3c).
+  $decl lo  $call name_first (all, $call name_first (all, i, a), b)
+  $decl ret $if ($call eq_int (lo, i)) -1 lo
 }.ret
 
 // Every struct is declared before any is defined, so a field that is a
@@ -809,8 +814,8 @@ $decl emit_fwd1 $func ($decl st proto_est, $decl all T.tys.node, $decl t0 T.prot
   $decl t $call T.tval (t0)
   $decl ret $if ($call is_structy (t)) {
     $decl k $call alias_of (all, t, 0, i)
-    // An alias always names a *lower* index, so the thing it names was
-    // declared on an earlier turn of this same walk.
+    // An alias names the type of the pair whose name sorts first (`alias_of`); an output
+    // takes its typedef before this one (`needs`).
     $decl ret2 $if ($call lt (-1, k))
         ($call say (st, $call concat ("typedef ", $call concat ($call ty_name (all, k),
              $call concat (" ", $call concat ($call ty_name (all, i), ";\n"))))))
@@ -2950,13 +2955,28 @@ $decl reporter_step $func ($decl st proto_est, $decl ts T.tys.node, $decl fs IR.
 // Who reports: a function with an indirect tail call, and — to a fixed point — one whose
 // direct tail call passes a chain up. Each step's set contains the last's, so the sizes
 // settle; without the second half `go` → value → `f` → `go` nests a frame per hop in `f`.
+$decl sigs_onto $func ($decl xs IR.ints.node, $decl acc IR.ints.node) $match xs (
+  $case {$prop tag "cons"}
+    $call sigs_onto ($call IR.ints.val (xs.tail),
+        $if ($call mem_int (acc, xs.head)) acc ($call IR.ints.cons (xs.head, acc))),
+  $case xs acc
+)
+$decl ints_union $func ($decl xs IR.ints.node, $decl acc IR.ints.node) $call sigs_onto (xs, acc)
+$decl reporter_ids_go $func ($decl st proto_est, $decl ts T.tys.node, $decl fs IR.fns.node,
+                             $decl gs IR.groups.node, $decl efs IR.ints.node,
+                             $decl seed IR.ints.node, $decl reps IR.ints.node) {
+  $decl nx  $call ints_union (seed, $call reporter_step (st, ts, fs, gs, efs, reps, 0,
+                IR.ints.nil))
+  $decl ret $if ($call eq_int ($call IR.ints.length (nx, 0), $call IR.ints.length (reps, 0)))
+      nx ($call reporter_ids_go (st, ts, fs, gs, efs, seed, nx))
+}.ret
+// `reps` starts as the program's `xreps`, functions known to report whose bodies it does not
+// hold, and every step keeps them (`seed`).
 $decl reporter_ids $func ($decl st proto_est, $decl ts T.tys.node, $decl fs IR.fns.node,
                           $decl gs IR.groups.node, $decl efs IR.ints.node,
                           $decl reps IR.ints.node) {
-  $decl nx  $call reporter_step (st, ts, fs, gs, efs, reps, 0, IR.ints.nil)
-  $decl ret $if ($call eq_int ($call IR.ints.length (nx, 0), $call IR.ints.length (reps, 0)))
-      nx ($call reporter_ids (st, ts, fs, gs, efs, nx))
-}.ret
+  $decl nx  $call reporter_ids_go (st, ts, fs, gs, efs, reps, reps)
+}.nx
 
 $decl all_tail_sigs $func ($decl st proto_est, $decl fs IR.fns.node, $decl acc IR.ints.node)
   $match fs (
@@ -4851,6 +4871,30 @@ $decl emit_globals $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.t
   $case fs ()
 )
 
+// The statics' definitions beside `main`, by name rather than index (INCREMENTAL.md 3c): the
+// index is the order the program lowered them in, and a module read from its record lowers
+// nothing.
+$decl globals_def $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
+                         $decl i 0, $decl acc chunks.node) $match fs (
+  $case {$prop tag "cons"}
+    $call globals_def (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1),
+        $if fs.head.thunk ($call chunks.cons ($call chunk ($call gbl_name (st, i), strs.nil,
+            $call concat ($call c_type (st, ts, fs.head.result), $call concat (" ",
+            $call concat ($call gbl_name (st, i), $call concat (";  /* ", $call concat (
+            fs.head.name, " */\n"))))), 0), acc)) acc),
+  $case fs acc
+)
+$decl nthunks $func ($decl fs IR.fns.node, $decl n 0) $match fs (
+  $case {$prop tag "cons"}
+    $call nthunks ($call IR.fns.val (fs.tail), $if fs.head.thunk ($call add (n, 1)) n),
+  $case fs n
+)
+$decl say_chunks $func ($decl st proto_est, $decl xs chunks.node) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call say (st, xs.head.text)) ($call say_chunks (st, $call chunks.val (xs.tail))),
+  $case xs ()
+)
+
 // §3.3's top-level expressions, at their position in §4.10's order. `after` is
 // how many globals precede one, so everything with `after` equal to the global
 // about to be assigned runs first. The result is dropped — that is what "and is
@@ -5425,9 +5469,10 @@ $decl always_of $func ($decl cs chunks.node, $decl k 0, $decl acc IR.ints.node) 
 )
 
 $decl dctx $func ($decl s st_empty, $decl m fl_empty, $decl a IR.ints.node, $decl n 0,
-                  $decl x fl_empty, $decl ax P.boolean)
-  { $decl store s  $decl map m  $decl always a  $decl count n  $decl xsyms x  $decl anyx ax }
-$decl proto_dctx $call dctx (st_empty, fl_empty, IR.ints.nil, 0, fl_empty, false)
+                  $decl x fl_empty, $decl ax P.boolean, $decl br IR.ints.node)
+  { $decl store s  $decl map m  $decl always a  $decl count n  $decl xsyms x  $decl anyx ax
+    $decl byname br }
+$decl proto_dctx $call dctx (st_empty, fl_empty, IR.ints.nil, 0, fl_empty, false, IR.ints.nil)
 
 // The chunks `work` names, and theirs, marked 1 in `sel` (one entry per chunk).
 $decl close $func ($decl store st_empty, $decl work IR.ints.node, $decl sel $call array (0, 0))
@@ -5445,19 +5490,121 @@ $decl guarded $func ($decl e proto_dent)
   $call P.join_strs ($call strs.cons ("#ifndef MPLH_", $call strs.cons (e.name,
       $call strs.cons ("\n#define MPLH_", $call strs.cons (e.name, $call strs.cons ("\n",
       $call strs.cons (e.text, $call strs.cons ("#endif /* MPLH */\n", strs.nil))))))))
-// The chunks in `sel`, in order, newest first.
-$decl taken $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl k 0,
-                   $decl acc strs.node)
-  $if ($call lt (k, x.count))
-      ($call taken (x, sel, $call add (k, 1),
-          $if ($call eq_int ($call at (sel, k), 1))
-              ($call strs.cons ($call guarded ($call at (x.store, k)), acc)) acc))
-      acc
+// The chunks in `sel` in an order that is the output's own (INCREMENTAL.md 3c): by key, each
+// after what it needs — a typedef the typedefs it names, a struct all it names but the structs
+// it holds only by pointer (`mpl_tX * f0` needs the typedef, `mpl_tX f0` the struct too),
+// anything else all it names.
+// Cut order was the program's: it follows the type table, which a load read from its record
+// fills in another order. Newest first.
+$decl kind_of $func ($decl k "")
+  $if ($call lt ($call len (k), 2)) "" ($call slice (k, 0, 2))
+$decl id_before $func ($decl s "", $decl i 0)
+  $if ($call lt (i, 0)) false ($call is_idc ($call byte (s, i)))
+// Whether `t` holds `nm` by value: the name, then a space and anything but `*`.
+$decl byval $func ($decl t "", $decl nm "", $decl i 0) {
+  $decl n   $call len (nm)
+  $decl ret $if ($call lt ($call len (t), $call add (i, $call add (n, 2)))) false
+      ($if ($if ($call eq_str ($call slice (t, i, $call add (i, n)), nm))
+                ($if ($call id_before (t, $call sub (i, 1))) false
+                     ($if ($call eq_int ($call byte (t, $call add (i, n)), 32))
+                          ($call not ($call eq_int ($call byte (t, $call add (i, $call add (n, 1))),
+                              42))) false)) false)
+           true ($call byval (t, nm, $call add (i, 1))))
+}.ret
+$decl needs $func ($decl x proto_dctx, $decl c proto_dent, $decl d 0) {
+  $decl e   $call at (x.store, d)
+  $decl kc  $call kind_of (c.name)
+  $decl kd  $call kind_of (e.name)
+  $decl ret $if ($call eq_int (d, c.idx)) false
+      ($if ($call eq_str (kc, "f_")) ($call P.or ($call eq_str (kd, "f_"), $call eq_str (kd, "o_")))
+      ($if ($if ($call eq_str (kc, "d_")) ($call eq_str (kd, "d_")) false)
+           ($call byval (c.text, $call slice (e.name, 2, $call len (e.name)), 0))
+           true))
+}.ret
+$fwd take_one
+$decl has_struct_kw $func ($decl t "", $decl i 0)
+  $if ($call lt ($call len (t), $call add (i, 15))) false
+      ($if ($call eq_str ($call slice (t, i, $call add (i, 15)), "typedef struct ")) true
+           ($call has_struct_kw (t, $call add (i, 1))))
+// A struct holding an alias by value (`typedef mpl_tJ mpl_tI;`, `alias_of`) needs the struct
+// the alias names defined first: the alias's own `d_` references.
+$decl alias_defs $func ($decl x proto_dctx, $decl c proto_dent, $decl d 0) {
+  $decl e   $call at (x.store, d)
+  $decl ret $if ($call eq_str ($call kind_of (c.name), "d_"))
+      ($if ($call eq_str ($call kind_of (e.name), "f_"))
+           ($if ($call P.not ($call has_struct_kw (e.text, 0)))
+                ($call byval (c.text, $call slice (e.name, 2, $call len (e.name)), 0)) false)
+           false) false
+}.ret
+$decl d_refs $func ($decl x proto_dctx, $decl ds IR.ints.node, $decl acc IR.ints.node) $match ds (
+  $case {$prop tag "cons"}
+    $call d_refs (x, $call IR.ints.val (ds.tail),
+        $if ($call eq_str ($call kind_of (($call at (x.store, ds.head)).name), "d_"))
+            ($call IR.ints.cons (ds.head, acc)) acc),
+  $case ds ($call IR.ints.reverse (acc, IR.ints.nil))
+)
+$decl take_ds $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl ds IR.ints.node,
+                     $decl acc strs.node) $match ds (
+  $case {$prop tag "cons"}
+    $call take_ds (x, sel, $call IR.ints.val (ds.tail),
+        $if ($call eq_int ($call at (sel, ds.head), 1)) ($call take_one (x, sel, ds.head, acc))
+            acc),
+  $case ds acc
+)
+$decl take_deps $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl c proto_dent,
+                       $decl ds IR.ints.node, $decl acc strs.node) $match ds (
+  $case {$prop tag "cons"} {
+    $decl a1  $if ($if ($call eq_int ($call at (sel, ds.head), 1)) ($call needs (x, c, ds.head))
+                  false) ($call take_one (x, sel, ds.head, acc)) acc
+    $decl a2  $if ($call alias_defs (x, c, ds.head))
+                  ($call take_ds (x, sel, $call d_refs (x, $call IR.ints.val (($call at (x.store,
+                      ds.head)).ints), IR.ints.nil), a1)) a1
+    $decl ret $call take_deps (x, sel, c, $call IR.ints.val (ds.tail), a2)
+  }.ret,
+  $case ds acc
+)
+$decl take_one $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl k 0,
+                      $decl acc strs.node) {
+  $decl m   $set ($call at (sel, k)) 2
+  $decl c   $call at (x.store, k)
+  $decl a2  $call take_deps (x, sel, c, $call IR.ints.val (c.ints), acc)
+  $decl ret $call strs.cons ($call guarded (c), a2)
+}.ret
+$decl taken $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl ks IR.ints.node,
+                   $decl acc strs.node) $match ks (
+  $case {$prop tag "cons"}
+    $call taken (x, sel, $call IR.ints.val (ks.tail),
+        $if ($call eq_int ($call at (sel, ks.head), 1)) ($call take_one (x, sel, ks.head, acc))
+            acc),
+  $case ks acc
+)
+// Every chunk's position, by key.
+$decl ch_keyed $func ($decl cs chunks.node, $decl k 0, $decl acc chunks.node) $match cs (
+  $case {$prop tag "cons"}
+    $call ch_keyed ($call chunks.val (cs.tail), $call add (k, 1),
+        $call chunks.cons ($call chunk (cs.head.key, strs.nil, "", k), acc)),
+  $case cs acc
+)
+$decl kinds_of $func ($decl cs chunks.node, $decl acc IR.ints.node) $match cs (
+  $case {$prop tag "cons"}
+    $call kinds_of ($call chunks.val (cs.tail), $call IR.ints.cons (cs.head.kind, acc)),
+  $case cs ($call IR.ints.reverse (acc, IR.ints.nil))
+)
+$decl ty_chunks $func ($decl ts T.tys.node, $decl xs IR.ints.node, $decl acc chunks.node)
+    $match xs (
+  $case {$prop tag "cons"}
+    $call ty_chunks (ts, $call IR.ints.val (xs.tail),
+        $call chunks.cons ($call chunk ($call ty_name (ts, xs.head), strs.nil, "", xs.head), acc)),
+  $case xs acc
+)
+$decl by_tyname $func ($decl ts T.tys.node, $decl xs IR.ints.node)
+  $call kinds_of ($call ch_sort ($call ty_chunks (ts, xs, chunks.nil),
+      $call IR.ints.length (xs, 0)), IR.ints.nil)
 // Output text `t` with the declarations it names in front.
 $decl with_decls $func ($decl x proto_dctx, $decl t "") {
   $decl sel $call close (x.store, $call refs (x.map, $call ids_x (t, x.xsyms, x.anyx), x.always),
                          $call array (x.count, 0))
-  $decl ret $call P.join_chunks ($call strs.cons (t, $call taken (x, sel, 0, strs.nil)))
+  $decl ret $call P.join_chunks ($call strs.cons (t, $call taken (x, sel, x.byname, strs.nil)))
 }.ret
 // An output in `hit` came from a cache with its declarations already in front.
 $decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl hit strs.node,
@@ -6053,8 +6200,11 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   // site has to know whether its callee reports, and the driver's switch has to
   // know every signature it may be handed.
   $decl rp $set st.reps ($call reporter_ids (st, ts, fs, gs,
-                $call effect_fns ($call IR.effects.val (p.effs), IR.ints.nil), IR.ints.nil))
-  $decl sg $set st.tsigs ($call all_tail_sigs (st, fs, IR.ints.nil))
+                $call effect_fns ($call IR.effects.val (p.effs), IR.ints.nil),
+                $call IR.ints.val (p.xreps)))
+  // By name: the order the bodies were walked in is the program's (INCREMENTAL.md 3c).
+  $decl sg $set st.tsigs ($call by_tyname (ts, $call all_tail_sigs (st, fs, $call sigs_onto (
+                $call IR.ints.val (p.xsigs), IR.ints.nil))))
   $decl h   $call say (st, $call concat (runtime_c, "\n"))
   // §9.1's first output, `mpl.h`: the runtime alone, the one part every output needs and
   // the same for every program — so including it changes no output's cache key. Every
@@ -6106,7 +6256,8 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl mfs $call emit_mod_files (st, fs, ts, gs, mods,
                 $call IR.effects.val (p.effs), p.fnbase, nfn0, IR.ofiles.nil)
   $decl ep $call emit_protos (st, fs, ts, 0, "", false)
-  $decl eg $call emit_globals (st, fs, ts, 0, false)
+  $decl eg $call say_chunks (st, $call ch_sort ($call globals_def (st, fs, ts, 0, chunks.nil),
+               $call nthunks (fs, 0)))
   $decl e0 $call emit_fns (st, fs, ts, 0, gs, "")
   $decl e1 $call emit_groups (st, fs, gs, 0, ts, "")
   // §4.10 in two passes. First the thunks lifted into the entry file's output (index
@@ -6177,7 +6328,9 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl anx $call has_xchunk (cs)
   $decl nch $call chunks.length (cs, 0)
   $decl dx  $call dctx ($call build_store (dm, cs, 0, $call array (nch, proto_dent), xsy, anx),
-                dm, $call always_of (cs, 0, IR.ints.nil), nch, xsy, anx)
+                dm, $call always_of (cs, 0, IR.ints.nil), nch, xsy, anx,
+                $call kinds_of ($call ch_sort ($call ch_keyed (cs, 0, chunks.nil), nch),
+                    IR.ints.nil))
   $decl ret   $call IR.ofiles.cons ($call IR.ofile ("mpl.h", hdr),
                 $call append_ofiles ($call decls_all (dx, mfs, $call strs.val (st.hitps),
                     IR.ofiles.nil),

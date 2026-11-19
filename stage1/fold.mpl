@@ -181,7 +181,8 @@ $decl fold_fns $func ($decl xs IR.fns.node, $decl acc IR.fns.node) $match xs (
 $decl fold $func ($decl p IR.proto_program)
   // §9.2: a pass that rebuilds the program carries every field across.
   $call IR.program (p.types, $call fold_fns ($call IR.fns.val (p.funcs), IR.fns.nil),
-      p.groups, p.entry, p.effs, p.fnbase)
+      p.groups, p.entry, p.effs, p.fnbase, $call IR.ints.val (p.xreps),
+      $call IR.ints.val (p.xsigs))
 
 // BUILD.md's B8: a pass a build names (`std/build`'s `passes`) is a module exporting `run`.
 $decl run fold

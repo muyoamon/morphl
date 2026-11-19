@@ -1,6 +1,6 @@
 # Incremental lowering: a cache of what an unchanged module lowered to
 
-Status: design. Steps 1, 2, 3a and 3b are done, the record holds what 3b found, emitted text is cached per module (3c, first piece), and a record reads back into the tables it describes (3c, second piece) (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
+Status: design. Steps 1, 2, 3a and 3b are done, the record holds what 3b found, emitted text is cached per module (3c, first piece), a record reads back into the tables it describes (3c, second piece), and a program lowered with every module read from its record emits the same (3c, third piece) (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
 compiler (`1f483cd`), `mplc build morphl-lsp` in a warm copy of the repository.
 
 ## Why
@@ -287,14 +287,62 @@ Reading back is what found the records were not closed, and three line kinds cam
   had no key at all (`#5` in the record); it is keyed where it is written now, `<mod>_v<l>_<c>`.
 
 What this does not show is that a record holds **everything** lowering the rest of the program
-reads of a module — only that what it holds survives the trip. Two things are known to be
-missing for a hit, both outside lowering's tables: the code a load requested of other modules
-(short-call wrappers, specialisations, deferred prop thunks, placed in `mpl_req`), which a hit
-must request again in the same order so its ranks come out the same; and a function's §6a
-reporter flag, which `reporter_ids` reads off bodies a stub does not have. An `i` line's
-environment is not rendered, so a wrong one would pass here. Step 4 is the check for all of
-that. Nothing writes records in `mplc build` yet: rendering one costs a load, and nothing reads
-it.
+reads of a module — only that what it holds survives the trip. The third piece is that check.
+
+#### 3c, third piece: a program lowered from its records (done)
+
+`test-lcheck` lowers the program a second time with every load read from its record
+(`L.lc_replay`) and emits it, taking each module's own outputs from the first emit as the
+emitted-text cache would; `main.c` and `mpl_req.c` must come out byte for byte the same
+("lowered again from records with 0 errors", and no `ROUNDTRIP` line). They do for the
+language server, every std test, `mplc.mpl`, `lcheck.mpl` and every fixture that imports
+something and lowers clean. Dropping the replay of `M` or `S` requests, or the `Y` facts, makes
+it fail.
+
+**What a load asks of code not its own.** A function goes to `mpl_req` when it is made while
+another file is loading (`placed`). Instrumented, every such function in the server comes from
+a request the loading file's own code made, outside any other request: a member of a
+specialisation's module lowered on first projection (`M`: 478 of P.list's, std/list's,
+std/map's), a specialisation of a function template (`S`: `std_core.map_opt`), a short call's
+wrapper (`W`) or a deferred prop read (`P`). So a record now carries its load's requests in
+order (`E` lines in a section of its own, `lstate.rqlog`, rolled back with §5.5's snapshots
+since a request a discarded pass made was not made), its nested loads (`E L`), every
+specialisation it made, its own templates' too (`E S`, the template by key and the argument
+types; it is made again through §4.9's application, each generic a `tyhole`), and the
+counters its own code drew from (`K`). Replaying them in order makes the same requested code
+under the same names.
+
+**A block literal's members are lowered with the block** (`lower_block`, outside a
+specialisation): one projected from another module was that module's request, and a
+replay could not ask again — the block's environment is a function's scope. That also takes
+code out of `mpl_req` and puts it in the file it is written in: +0.3% of the server's C, the
+compiler's own 8.20 → 8.40 MB. Inside a specialisation it does not terminate — a template
+can specialise itself without end, and only lowering on demand keeps that finite — so a
+replay lowers again, for real, the members its own specialisations had lowered
+(`lc_relower`); their code is in the load's cached output.
+
+**What the records lacked, found by comparing.** A function's captures (`v` lines: a
+closure over a stub names a capture struct), a file's own short-call wrappers (`w` lines with
+the wrapper's `F`: otherwise the next short call builds a second copy into `mpl_req`), a
+constructor shim's own record (`C`), and two of emit's §6a facts, which emit decides over
+bodies a stub does not have: which functions report a pending call and the callee types of
+indirect tail calls. Those are a section of their own (`facts`, `Y`/`G` lines), which a
+driver adds once the program is emitted; `IR.program` carries them as `xreps`/`xsigs`, the
+seeds of `reporter_ids` and `tail_sigs`.
+
+**And emit was not a function of each output's own content.** Five orders followed the type
+or function table, which a replay fills in another order, so they depended on the program:
+each output's declarations (now by key, each after what it needs — a typedef the types it
+names, a struct the ones it holds by value, through an alias to the struct the alias names),
+which of a `μ` and its unrolling is the struct and which the alias (by name now), the statics'
+definitions beside `main`, the trampoline's argument union, and the shared `nodrop` function,
+whose rank was its type's table index (its content hash now).
+
+What is left before a build can use this: writing records (and their emit facts) in `mplc
+build` and reading them on a hit, `verify` and emit leaving stubs' bodies alone outside the
+cached outputs, and measuring what reading records costs against lowering. Re-lowering a
+load's own specialisations' members is a cost a hit pays; `K` lines are exercised by no
+program here (dropping them changes nothing), since that re-lowering redraws most counters.
 
 ### Step 4: verification
 

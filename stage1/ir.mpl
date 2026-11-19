@@ -497,10 +497,15 @@ $decl effects      $specialize P.list proto_effect
 // module's effects above whatever its importer wrote before the `$import`. Each
 // `$import` now initialises its module where it is evaluated (§4.14), so the order is
 // the program's own.
+// `xreps` and `xsigs` are §6a facts about functions whose bodies the program does not hold
+// (INCREMENTAL.md 3c: a module read from its record holds stubs): which of them report a
+// pending call, and the callee types of their indirect tail calls. Emit's analysis starts
+// from them (`reporter_ids`, `tail_sigs`).
 $decl program $func ($decl ts T.tys.node, $decl fs fns.node, $decl gs groups.node,
-                     $decl e 0, $decl efs effects.node, $decl fb 0) {
+                     $decl e 0, $decl efs effects.node, $decl fb 0, $decl xr ints.node,
+                     $decl xg ints.node) {
   $decl types  ts  $decl funcs fs  $decl groups gs  $decl entry e  $decl effs efs
-  $decl fnbase fb
+  $decl fnbase fb  $decl xreps $alloc xr  $decl xsigs $alloc xg
 }
 
 // §9.1: one output of `emit`, carrying the path it should be written to. It lives here

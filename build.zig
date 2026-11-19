@@ -1105,7 +1105,7 @@ pub fn build(b: *std.Build) void {
             // A module constructor's members are reached from the entry's output through
             // the receiver, as any member is.
             .{ .src = "stage1/fixtures/ctor_recv.mpl", .want = "6652128997744",
-               .mods = &.{ "ctor_recv_util", "mpl_req" } },
+               .mods = &.{"ctor_recv_util"} },
             .{ .src = "stage1/fixtures/ctor_top.mpl", .want = "e init main 11\na3 a2 b1 c5\n",
                .mods = &.{"ctor_top_util"} },
             .{ .src = "stage1/fixtures/ctor_alias.mpl", .want = "uauaxafagaga 2 31",
@@ -1119,7 +1119,7 @@ pub fn build(b: *std.Build) void {
             .{ .src = "stage1/fixtures/fn_coerce.mpl", .want = "1243586789\n", .mods = &.{"fn_coerce_util"} },
             // A trait adapter is static in the shared header and calls a member's shim there,
             // whose member is defined in the module's output.
-            .{ .src = "stage1/fixtures/trait_coerce.mpl", .want = "7345869\n", .mods = &.{ "trait_coerce_util", "mpl_req" } },
+            .{ .src = "stage1/fixtures/trait_coerce.mpl", .want = "7345869\n", .mods = &.{"trait_coerce_util"} },
             // §4.12a: a template made by `$override` is specialised from the entry, so its
             // instances are in `mpl_req.c` and name the base's module members across outputs.
             .{ .src = "stage1/fixtures/override.mpl", .want = "4 33 30 4 4 2 7 1400 1010 101 101\n",
@@ -1737,7 +1737,10 @@ pub fn build(b: *std.Build) void {
     // table entry one load wrote and another read; a rank another load drew from a module's
     // counter must name nothing outside `mpl_req`. Every record is then read back
     // (`L.lc_load`) into a module of its own and rendered again, and must say the same, naming
-    // nothing no record holds. Over the language server, about 5s.
+    // nothing no record holds. Then the program is lowered a second time with every load read
+    // from its record (`L.lc_replay`: its requests asked again, its modules read back), and
+    // must emit the same `main.c` and `mpl_req.c` (a module's own outputs come from the first
+    // emit, as the emitted-text cache's). Over the language server, about 9s.
     const lcheck_step = b.step("test-lcheck", "Check each module's record against the finished program");
     {
         const emit = std.Build.Step.Run.create(b, "mplc emits the checking build's driver");
@@ -1754,7 +1757,8 @@ pub fn build(b: *std.Build) void {
         for ([_][]const u8{ "lsp/morphl_lsp.mpl", "stage1/fixtures/module_value.mpl",
             "stage1/fixtures/override2.mpl", "stage1/fixtures/ctor_value.mpl",
             "stage1/fixtures/override.mpl", "stage1/fixtures/overload_tmpl.mpl",
-            "stage1/fixtures/recv_param.mpl", "stage1/fixtures/ctor.mpl" }) |src| {
+            "stage1/fixtures/recv_param.mpl", "stage1/fixtures/ctor.mpl",
+            "stage1/fixtures/ctor_alias.mpl", "stage1/fixtures/traits_split.mpl" }) |src| {
             const lc_run = std.Build.Step.Run.create(b, b.fmt("lcheck {s}", .{src}));
             lc_run.addFileArg(bin);
             lc_run.addArgs(&.{ src, "stage1", "." });
@@ -1762,6 +1766,7 @@ pub fn build(b: *std.Build) void {
             lc_run.has_side_effects = true;
             lc_run.expectStdOutMatch(", differences: 0,");
             lc_run.expectStdOutMatch(", read back differently: 0,");
+            lc_run.expectStdOutMatch(", lowered again from records with 0 errors,");
             lc_run.expectStdOutMatch(", emptied by drop_records: 0,");
             lc_run.expectStdOutMatch(", ranks drawn across loads outside mpl_req: 0\n");
             lc_run.expectExitCode(0);
