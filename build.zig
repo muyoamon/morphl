@@ -1735,7 +1735,9 @@ pub fn build(b: *std.Build) void {
     // record nothing reads is counted apart, and must not happen to a module member's record:
     // whether another output reads it is the program's business. Step 3b's read log (`L.lc_hit`) lists every
     // table entry one load wrote and another read; a rank another load drew from a module's
-    // counter must name nothing outside `mpl_req`. Over the language server, about 4s.
+    // counter must name nothing outside `mpl_req`. Every record is then read back
+    // (`L.lc_load`) into a module of its own and rendered again, and must say the same, naming
+    // nothing no record holds. Over the language server, about 5s.
     const lcheck_step = b.step("test-lcheck", "Check each module's record against the finished program");
     {
         const emit = std.Build.Step.Run.create(b, "mplc emits the checking build's driver");
@@ -1750,13 +1752,16 @@ pub fn build(b: *std.Build) void {
         cc.addFileArg(c_file);
 
         for ([_][]const u8{ "lsp/morphl_lsp.mpl", "stage1/fixtures/module_value.mpl",
-            "stage1/fixtures/override2.mpl", "stage1/fixtures/ctor_value.mpl" }) |src| {
+            "stage1/fixtures/override2.mpl", "stage1/fixtures/ctor_value.mpl",
+            "stage1/fixtures/override.mpl", "stage1/fixtures/overload_tmpl.mpl",
+            "stage1/fixtures/recv_param.mpl", "stage1/fixtures/ctor.mpl" }) |src| {
             const lc_run = std.Build.Step.Run.create(b, b.fmt("lcheck {s}", .{src}));
             lc_run.addFileArg(bin);
             lc_run.addArgs(&.{ src, "stage1", "." });
             lc_run.setCwd(b.path("."));
             lc_run.has_side_effects = true;
             lc_run.expectStdOutMatch(", differences: 0,");
+            lc_run.expectStdOutMatch(", read back differently: 0,");
             lc_run.expectStdOutMatch(", emptied by drop_records: 0,");
             lc_run.expectStdOutMatch(", ranks drawn across loads outside mpl_req: 0\n");
             lc_run.expectExitCode(0);

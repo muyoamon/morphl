@@ -278,6 +278,51 @@ $decl mark_k $func ($decl st proto_est, $decl key "", $decl ns strs.node, $decl 
 $decl mark $func ($decl st proto_est, $decl sort "", $decl nm "")
   $call mark_k (st, $call concat (sort, $call concat ("_", nm)), $call strs.cons (nm, strs.nil), 0)
 
+// The chunks cut since there were `n0`, sorted by key (INCREMENTAL.md 3c). Shared prototypes,
+// statics and module initialisers are cut in index order, which is load order, the program's:
+// `std/vec`'s output declared `std/list`'s static before its own prototypes in one program
+// and after them in another. Each depends only on the layouts cut before the phase,
+// so within one any order is valid, and by key it is the module's own.
+$decl key_lt $func ($decl a "", $decl b "", $decl i 0)
+  $if ($call not ($call lt (i, $call len (a)))) ($call lt (i, $call len (b)))
+      ($if ($call not ($call lt (i, $call len (b)))) false
+           ($if ($call eq_int ($call byte (a, i), $call byte (b, i)))
+                ($call key_lt (a, b, $call add (i, 1)))
+                ($call lt ($call byte (a, i), $call byte (b, i)))))
+$decl ch_merge $func ($decl xs chunks.node, $decl ys chunks.node, $decl acc chunks.node)
+    $match xs (
+  $case {$prop tag "cons"} $match ys (
+    $case {$prop tag "cons"}
+      $if ($call key_lt (ys.head.key, xs.head.key, 0))
+          ($call ch_merge (xs, $call chunks.val (ys.tail), $call chunks.cons (ys.head, acc)))
+          ($call ch_merge ($call chunks.val (xs.tail), ys, $call chunks.cons (xs.head, acc))),
+    $case ys ($call chunks.reverse (acc, xs))),
+  $case xs ($call chunks.reverse (acc, ys))
+)
+$decl ch_take $func ($decl xs chunks.node, $decl n 0, $decl acc chunks.node)
+  $if ($call eq_int (n, 0)) ($call chunks.reverse (acc, chunks.nil)) ($match xs (
+      $case {$prop tag "cons"}
+        ($call ch_take ($call chunks.val (xs.tail), $call sub (n, 1),
+             $call chunks.cons (xs.head, acc))),
+      $case xs ($call chunks.reverse (acc, chunks.nil))))
+$decl ch_skip $func ($decl xs chunks.node, $decl n 0)
+  $if ($call eq_int (n, 0)) xs ($match xs (
+      $case {$prop tag "cons"} ($call ch_skip ($call chunks.val (xs.tail), $call sub (n, 1))),
+      $case xs xs))
+$decl ch_sort $func ($decl xs chunks.node, $decl n 0)
+  $if ($call lt (n, 2)) xs {
+    $decl h   $call div (n, 2)
+    $decl ret $call ch_merge ($call ch_sort ($call ch_take (xs, h, chunks.nil), h),
+                  $call ch_sort ($call ch_skip (xs, h), $call sub (n, h)), chunks.nil)
+  }.ret
+$decl sort_new $func ($decl st proto_est, $decl n0 0) {
+  $decl cs  $call chunks.val (st.chs)
+  $decl m   $call sub ($call chunks.length (cs, 0), n0)
+  $decl w   $set st.chs ($call chunks.reverse ($call ch_sort ($call ch_take (cs, m, chunks.nil), m),
+                $call ch_skip (cs, m)))
+  $decl ret ()
+}.ret
+
 $decl eerr $func ($decl st proto_est, $decl m "") {
   $decl noted $set st.errs ($call Pa.diags.cons ($call Pa.diag (m, 0, 0, ""),
                                                  $call eval_diags (st.errs)))
@@ -6028,12 +6073,18 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl xs  $call emit_xts (st, ts, $call xts_of_fns (fs, xts.nil))
   // Before any prototype: which modules are cut into parts decides who is external.
   $decl spl $set st.splits ($call big_mods (fs, $call mods_of (fs, strs.nil), strs.nil))
+  $decl np  $call chunks.length ($call chunks.val (st.chs), 0)
   $decl d0  $call emit_protos (st, fs, ts, 0, "", true)
+  $decl d0s $call sort_new (st, np)
   $decl tr  $call emit_tramp (st, ts)
   $decl en  $call emit_envs (st, fs, ts, 0)
   $decl tb  $if tro ($call emit_tables (st, ts, $call tobs_of_fns (fs, itabs.nil))) 0
+  $decl ng  $call chunks.length ($call chunks.val (st.chs), 0)
   $decl gv  $call emit_globals (st, fs, ts, 0, true)
+  $decl gvs $call sort_new (st, ng)
+  $decl ni  $call chunks.length ($call chunks.val (st.chs), 0)
   $decl mid $call emit_mod_init_decls (st, $call mods_of (fs, strs.nil))
+  $decl mis $call sort_new (st, ni)
   // Everything above is a *declaration* — §7.2's layouts, §4.16's extern decls, every
   // shared prototype, §6a's driver, the capture structs and §4.10's statics — in an order
   // in which each follows what it names, so any subsequence an output takes is valid too.

@@ -83,8 +83,9 @@ $decl is_tyf $func ($decl kd "", $decl k 0, $decl f2 "") $if ($call eq_str (kd, 
     ($if ($call eq_str (f2, "none")) false
          ($call P.or ($call eq_int (k, 3), $call P.or ($call eq_int (k, 12), $call lt (13, k)))))
     ($if ($call eq_str (kd, "r")) ($call eq_int (k, 1))
+    ($if ($call eq_str (kd, "F")) ($call P.or ($call eq_int (k, 7), $call lt (8, k)))
     ($if ($call P.or ($call eq_str (kd, "R"), $call eq_str (kd, "q"))) ($call eq_int (k, 2))
-         false))
+         false)))
 $decl inl_fields $func ($decl tys T.tys.node, $decl fs I.strs.node, $decl kd "", $decl f2 "",
                         $decl k 0, $decl acc I.strs.node) $match fs (
   $case {$prop tag "cons"} {
@@ -210,6 +211,67 @@ $decl check_recs $func ($decl st L.proto_lst, $decl top IR.fns.node, $decl xs L.
     $decl c1   $call cmp_rec (r.key, $call inline_all (a.tys, a.lines, I.strs.nil),
                    $call inline_all (b.tys, b.lines, I.strs.nil))
     $decl ret  $call check_recs (st, top, $call L.lcrec_list.val (xs.tail), $call add (n, 1))
+  }.ret,
+  $case xs n
+)
+
+// Each record read back (`L.lc_load`) into a module of its own in the finished program, in
+// the order they were written, and rendered again: it must say what it said. A function,
+// module or template a record names must be one an earlier record holds (`L.lcx`).
+$decl rt_bad $mut $alloc 0
+$decl rt_report $func ($decl key "", $decl what "")
+  $do ($set rt_bad ($call add ($call ival (rt_bad), 1)))
+      ($call nl ($call concat ("  ROUNDTRIP ", $call concat (key, $call concat (": ", what)))))
+$decl rt_cmp $func ($decl key "", $decl xs I.strs.node, $decl ys I.strs.node, $decl what "")
+    $match xs (
+  $case {$prop tag "cons"}
+    $do ($if ($call I.mem_str (ys, xs.head)) 0
+             ($call rt_report (key, $call concat (what, xs.head))))
+        ($call rt_cmp (key, $call I.strs.val (xs.tail), ys, what)),
+  $case xs 0
+)
+$decl rt_misses $func ($decl key "", $decl xs I.strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call rt_report (key, $call concat ("names what no record holds: ", xs.head)))
+        ($call rt_misses (key, $call I.strs.val (xs.tail))),
+  $case xs 0
+)
+$decl ps_int $func ($decl xs IR.ints.node) $match xs ($case {$prop tag "cons"} xs.head, $case xs -1)
+$decl ints_tl $func ($decl xs IR.ints.node) $match xs (
+  $case {$prop tag "cons"} ($call IR.ints.val (xs.tail)),
+  $case xs xs
+)
+// Every record's module made first, in the order the records were written, and registered.
+$decl rt_make $func ($decl st L.proto_lst, $decl x L.proto_lcx, $decl xs L.lcrec_list.node,
+                     $decl acc IR.ints.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl m    $call L.lc_mem (st, xs.head.mid)
+    $decl sm   $call L.fresh_mod_ic (st, $call L.mprops.val (m.props), $call L.benv.val (m.env),
+                   m.base, m.path, m.file, m.isctx, m.bfile)
+    $decl w    $call L.lc_reg (x, m.path, sm)
+    $decl ret  $call rt_make (st, x, $call L.lcrec_list.val (xs.tail), $call IR.ints.cons (sm, acc))
+  }.ret,
+  $case xs ($call IR.ints.reverse (acc, IR.ints.nil))
+)
+$decl round_trip $func ($decl st L.proto_lst, $decl x L.proto_lcx, $decl xs L.lcrec_list.node,
+                        $decl sms IR.ints.node, $decl n 0) $match xs (
+  $case {$prop tag "cons"} {
+    $decl r    xs.head
+    $decl sm   $call ps_int (sms)
+    $decl m0   $set x.miss I.strs.nil
+    $decl k    $call L.lc_load (st, x, sm, r.text)
+    $decl ms   $call rt_misses (r.key, $call I.strs.reverse ($call I.strs.val (x.miss), I.strs.nil))
+    $decl now  $call L.lc_render (st, sm, IR.fns.nil, false)
+    $decl a    $call decode (r.text, 0, 0, I.strs.nil)
+    $decl b    $call decode (now, 0, 0, I.strs.nil)
+    $decl ia   $call inline_all (a.tys, a.lines, I.strs.nil)
+    $decl ib   $call inline_all (b.tys, b.lines, I.strs.nil)
+    $decl c1   $call rt_cmp (r.key, ia, ib, "lost: ")
+    $decl c2   $call rt_cmp (r.key, ib, ia, "gained: ")
+    $decl c3   $if ($call eq_int ($call I.strs.length (ia, 0), $call I.strs.length (ib, 0))) 0
+                   ($call rt_report (r.key, "a different number of lines"))
+    $decl ret  $call round_trip (st, x, $call L.lcrec_list.val (xs.tail), $call ints_tl (sms),
+                   $call add (n, 1))
   }.ret,
   $case xs n
 )
@@ -425,6 +487,9 @@ $decl main $func () {
     $decl n     $call check_recs (st, $call IR.fns.val (prog.funcs),
                     $call L.lcrec_list.reverse ($call L.lcrec_list.val (st.lcrecs),
                         L.lcrec_list.nil), 0)
+    $decl rx    $call L.lcx ()
+    $decl rrs   $call L.lcrec_list.reverse ($call L.lcrec_list.val (st.lcrecs), L.lcrec_list.nil)
+    $decl rt    $call round_trip (st, rx, rrs, $call rt_make (st, rx, rrs, IR.ints.nil), 0)
     $decl lt0   $call nl ($call concat ("after load: members lowered ", $call concat (
                     $call int_to_str ($call ival (later)), $call concat (", identities registered ",
                     $call concat ($call int_to_str ($call ival (later_o)), $call concat (
@@ -434,12 +499,14 @@ $decl main $func () {
                     " (", $call concat ($call int_to_str ($call ival (nsubs)), $call concat (
                     " made inside a load)",
                     $call concat (", differences: ", $call concat ($call int_to_str ($call ival (bad)),
+                    $call concat (", read back differently: ", $call concat (
+                    $call int_to_str ($call ival (rt_bad)),
                     $call concat (", emptied by drop_records: ", $call concat ($call int_to_str ($call ival (emptied)),
                     $call concat (", records read from another output: ", $call concat (
                     $call int_to_str (xr), $call concat (", reads across loads but mods: ",
                     $call concat ($call int_to_str ($call ival (crossed)), $call concat (
                     ", ranks drawn across loads outside mpl_req: ",
-                    $call int_to_str (xo)))))))))))))))))
+                    $call int_to_str (xo)))))))))))))))))))
   }.ret2
   $decl w     $call nl (ret)
   $decl out   ""

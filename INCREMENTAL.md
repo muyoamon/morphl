@@ -1,6 +1,6 @@
 # Incremental lowering: a cache of what an unchanged module lowered to
 
-Status: design. Steps 1, 2, 3a and 3b are done, the record holds what 3b found, and emitted text is cached per module (3c, first piece) (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
+Status: design. Steps 1, 2, 3a and 3b are done, the record holds what 3b found, emitted text is cached per module (3c, first piece), and a record reads back into the tables it describes (3c, second piece) (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
 compiler (`1f483cd`), `mplc build morphl-lsp` in a warm copy of the repository.
 
 ## Why
@@ -253,7 +253,48 @@ fixture that imports something are emitted, and each module's output is one text
 program that has it (22 outputs shared across 89 programs; with the old compiler it names
 `str.c` and `vec.c`). The cache: a server built through outputs another program cached, and
 again after `std/str.mpl` gains a member, links from the same objects as one built with nothing
-cached. With one comment byte of one cached entry changed it fails.
+cached. With one comment byte of one cached entry changed it fails. **The premise check had not been passing.** In the run that went with this piece, emitting one program segfaulted, and the script did not stop on that, so that program was never compared. Run properly, it named `vec.c`: the shared prototypes, statics and module-initialiser declarations were cut in function-index order, which is load order, so `std/vec`'s output declared `std/list`'s static before its own prototypes under `map_test` and after them under `vec_test`. Each depends only on the layouts cut before it, so emit now sorts each of those phases by key (`sort_new`), and every output is one text across the 89 programs.
+
+#### 3c, second piece: a record read back (done)
+
+`L.lc_load` fills a module entry's tables from its record: a `done` entry per member lowered,
+each `global` a function **stub** (its signature, names, rank, linkage and thunk flag; no body
+but an alias's, which is what `collect_aliases` reads), the constructor records, both receiver
+lists, the prop identities, and the module's value built again where the load built it
+(`mod_value`). The entry itself is the caller's, since a hit registers it from the parse as
+`load_items` does. `test-lcheck` reads every record of the program back into a module of its
+own in the finished program, in the order they were written, renders it again, and requires
+the same text ("read back differently: 0"). What a record names outside itself — a function by
+key, a module by path, a template by key — must be something an earlier record holds (`lcx`),
+so a reference no record can satisfy is reported, not resolved against the finished program.
+Dropping the reader's handling of any line kind, or flipping a stub's `pub`, makes it fail.
+
+Reading back is what found the records were not closed, and three line kinds came of it:
+
+- **A load's modules name each other in both directions.** A specialisation's instance module
+  names the block literal its `nil` is, made after it inside the same load. A hit registers
+  all of a load's modules before reading any (`lc_reg`).
+- **`F`**: a constructor's `drop` (and shim) is named by its record and is no member, so no
+  `m` line made a stub for it. Each is written before the `c` line, with the `m` line's
+  function fields.
+- **`t` and `i`**: a member's value can be a template that is no member of its own — an
+  `$overload` of templates (`std/core`'s `equal` and `less`), an inline `$template`, an
+  `$override` of a template (`override2_util`'s `mid`). These are registered while a member's
+  body is lowered, which a hit does not do. A `t` line holds an overload's candidates by key;
+  an `i` line holds a key ending in where the form is written, and the reader finds that form
+  in the member's source and registers it as lowering did, in the environment the member's
+  body sees (`lc_tsrc`); inference's identity must come out the same. An overload's template
+  had no key at all (`#5` in the record); it is keyed where it is written now, `<mod>_v<l>_<c>`.
+
+What this does not show is that a record holds **everything** lowering the rest of the program
+reads of a module — only that what it holds survives the trip. Two things are known to be
+missing for a hit, both outside lowering's tables: the code a load requested of other modules
+(short-call wrappers, specialisations, deferred prop thunks, placed in `mpl_req`), which a hit
+must request again in the same order so its ranks come out the same; and a function's §6a
+reporter flag, which `reporter_ids` reads off bodies a stub does not have. An `i` line's
+environment is not rendered, so a wrong one would pass here. Step 4 is the check for all of
+that. Nothing writes records in `mplc build` yet: rendering one costs a load, and nothing reads
+it.
 
 ### Step 4: verification
 
