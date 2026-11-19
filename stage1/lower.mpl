@@ -768,6 +768,15 @@ $decl find_fnm $func ($decl xs fnm_list.node, $decl k "") $match xs (
   $case xs fnm_list.nil
 )
 
+// INCREMENTAL.md step 3's checking build (`lcheck`): each module's record as it was when
+// the module was loaded (`text`), and what its loading added to each whole-program table,
+// less what the modules it loaded added (`delta`). See `lc_leave`.
+$decl lcrec       $func ($decl k "", $decl t "", $decl d "")
+  { $decl key k  $decl text t  $decl delta d }
+$decl proto_lcrec $call lcrec ("", "", "")
+$decl lcrec_list  $specialize P.list proto_lcrec
+$decl lcvs        $specialize P.list IR.ints.node
+
 $decl lstate $func () {
   // §9.3's table, pending half: **newest first**, so an append is one cell.
   $decl tpend  $mut $alloc T.tys.node
@@ -981,6 +990,10 @@ $decl lstate $func () {
   // file's own lowering: a function made while it is not the file the function's source is
   // in was asked for from outside, and goes to `req_file` (`placed`).
   $decl loading $mut $alloc ""
+  // The checking build (`lc_leave`), off unless a driver sets it.
+  $decl lcheck  $mut $alloc $union (false, true)
+  $decl lcrecs  $mut $alloc lcrec_list.node
+  $decl lcstack $mut $alloc lcvs.node
 }
 
 $decl proto_lst $call lstate ()
@@ -4801,8 +4814,12 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
 
 // §4.14: "A file sees the root block plus what it imports, nothing else" — so a module is
 // lowered in the root environment, never in the importer's.
+$fwd lc_enter
+$fwd lc_leave
 $decl load_items $func ($decl st proto_lst, $decl key "", $decl xs Pa.nodes.node,
                         $decl n Pa.proto_node) {
+  $decl lc  $call P.bval (st.lcheck)
+  $decl lc0 $if lc ($call lc_enter (st)) IR.ints.nil
   $decl was $call P.sval (st.loading)
   $decl ld  $set st.loading ($call mod_name (st, key))
   $decl mid $call fresh_mod_at (st, $call file_props (xs, mprops.nil), $call benv.val (st.rootenv),
@@ -4810,6 +4827,7 @@ $decl load_items $func ($decl st proto_lst, $decl key "", $decl xs Pa.nodes.node
   $decl f   $call force_props (st, mid, $call mod_props (st, mid), n, 0)
   $decl ret $call mod_value (st, mid)
   $decl bk  $set st.loading was
+  $decl lc1 $if lc ($call lc_leave (st, key, mid, lc0)) 0
 }.ret
 // The items inference parsed (`st.srcs`), or the file read and parsed here when lowering was
 // not handed them — parsing every module twice was 3.6% of an edited `mplc build`.
@@ -10115,4 +10133,228 @@ $decl lower_file $func ($decl st proto_lst, $decl items Pa.nodes.node, $decl fty
   $decl ret  $call IR.program ($call all_types (st), all, gs, 0,
                  $call IR.effects.reverse ($call IR.effects.val (st.effs),
                      IR.effects.nil), $call P.ival (st.fnbase))
+}.ret
+
+// ------------------------------------------- the checking build (INCREMENTAL.md step 3)
+//
+// With `st.lcheck` set, `load_items` writes down each module's **record** as it stands once
+// the module is loaded — what lowering and emit read of the module from outside it — and
+// what loading it added to every whole-program table. A driver (`lcheck.mpl`) renders the
+// record again from the finished program and compares the two, so a fact that changes after
+// the module's own lowering, or one the record does not hold, shows. Nothing reads a record
+// yet; this is the inventory a cache hit would have to reproduce.
+//
+// The record is text, and identities in it are names, never indices: a member's module by
+// its path, a template by its key, a function by `(nmod, rank, pub, name)`, a type by `tyio`
+// at the end, a member referring to one by its position there. Lines are tab-separated:
+//   M <key>                       the module
+//   r <ty>|-                      its record's type (`mod_value`'s `mrec`), once settled
+//   m <name> <kind> <ty> <mod> <tmpl> [<fn>]
+//                                 a member (`done`): for a global, its function —
+//   fn = <name> <mod> <nmod> <rank> <pub> <thunk> <result> <n> <param>* <alias> <ctor>
+//                                 `alias` the target of a thunk whose body is one global
+//                                 (`g:<key>`), prim (`p:`) or extern (`x:`), else `-`
+//   T <n>;<types>                 the types, `tyio`, one writer so `R` spans them all
+
+$decl lc_counts $func ($decl st proto_lst)
+  $call IR.ints.cons ($call P.ival (st.ntypes),
+  $call IR.ints.cons ($call P.ival (st.nlifted),
+  $call IR.ints.cons ($call P.ival (st.nmods),
+  $call IR.ints.cons ($call opq_list.length ($call opq_list.val (st.opaqs), 0),
+  $call IR.ints.cons ($call pend_list.length ($call pend_list.val (st.pends), 0),
+  $call IR.ints.cons ($call ctor_list.length ($call ctor_list.val (st.ctors), 0),
+  $call IR.ints.cons ($call fdef_list.length ($call fdef_list.val (st.fdefs), 0),
+  $call IR.ints.cons ($call wrap_list.length ($call wrap_list.val (st.wraps), 0),
+  $call IR.ints.cons ($call wrap_list.length ($call wrap_list.val (st.wpends), 0),
+  $call IR.ints.cons ($call fnm_list.length ($call fnm_list.val (st.fnmemo), 0),
+  $call IR.ints.cons ($call mranks_list.length ($call mranks_list.val (st.mranks), 0),
+  $call IR.ints.cons ($call P.ival (st.ntmpls),
+  $call IR.ints.cons ($call specs_list.length ($call specs_list.val (st.specs), 0),
+  $call IR.ints.cons ($call tviews.length ($call tviews.val (st.tview), 0),
+  $call IR.ints.cons ($call sbs.length ($call sbs.val (st.sbodies), 0),
+  $call IR.ints.cons ($call ldef_list.length ($call ldef_list.val (st.ldefs), 0),
+  $call IR.ints.cons ($call IR.effects.length ($call IR.effects.val (st.effs), 0),
+  $call IR.ints.cons ($call Pa.diags.length ($call Pa.diags.val (st.errs), 0),
+  $call IR.ints.cons ($call rcv_list.length ($call rcv_list.val (st.recvs), 0),
+  $call IR.ints.cons ($call rcv_list.length ($call rcv_list.val (st.recvfns), 0),
+  $call IR.ints.cons ($call strs.length ($call strs.val (st.sreach), 0),
+  $call IR.ints.cons ($call tsl.length ($call tsl.val (st.tself), 0),
+  $call IR.ints.cons ($call strs.length ($call strs.val (st.aprov), 0),
+  $call IR.ints.cons ($call strs.length ($call strs.val (st.mfree), 0),
+  $call IR.ints.cons ($call strs.length ($call strs.val (st.newptrs), 0),
+  $call IR.ints.cons ($call strs.length ($call strs.val (st.ctorfwd), 0),
+      IR.ints.nil))))))))))))))))))))))))))
+$decl lc_names
+  "types lifted mods opaqs pends ctors fdefs wraps wpends fnmemo mranks tmpls specs tview sbodies ldefs effs errs recvs recvfns sreach tself aprov mfree newptrs ctorfwd "
+
+// `a + s·b`, element by element, a missing element 0.
+$decl lc_comb $func ($decl a IR.ints.node, $decl b IR.ints.node, $decl s 0)
+  $if ($call and ($call IR.ints.is_nil (a), $call IR.ints.is_nil (b))) IR.ints.nil
+      ($call IR.ints.cons ($call add ($call ps_int (a), $call mul (s, $call ps_int (b))),
+           $call lc_comb ($call ints_tail (a), $call ints_tail (b), s)))
+
+// `excl` rendered `name=n` for each table it is not 0 in, the names read off `lc_names`.
+$decl lc_delta $func ($decl xs IR.ints.node, $decl i 0, $decl from 0, $decl acc strs.node)
+  $if ($call not ($call lt (i, $call len (lc_names)))) ($call P.join_strs
+      ($call strs.reverse (acc, strs.nil)))
+      ($if ($call eq_str ($call slice (lc_names, i, $call add (i, 1)), " ")) {
+         $decl v    $call ps_int (xs)
+         $decl nm   $call slice (lc_names, from, i)
+         $decl acc2 $if ($call eq_int (v, 0)) acc
+                        ($call strs.cons ($call concat (nm, $call concat ("=", $call concat (
+                            $call int_to_str (v), " "))), acc))
+         $decl ret  $call lc_delta ($call ints_tail (xs), $call add (i, 1), $call add (i, 1),
+                        acc2)
+       }.ret ($call lc_delta (xs, $call add (i, 1), from, acc)))
+
+$decl lc_enter $func ($decl st proto_lst) {
+  $decl p   $set st.lcstack ($call lcvs.cons (IR.ints.nil, $call lcvs.val (st.lcstack)))
+  $decl ret $call lc_counts (st)
+}.ret
+
+// The text being built and the types it refers to, newest first, with their count.
+$decl lcacc $func ($decl ls strs.node, $decl ts T.tys.node, $decl k 0)
+  { $decl lines $alloc ls  $decl tys $alloc ts  $decl n k }
+$decl proto_lcacc $call lcacc (strs.nil, T.tys.nil, 0)
+$decl lc_line $func ($decl a proto_lcacc, $decl l "")
+  $call lcacc ($call strs.cons ($call concat (l, "\n"), $call strs.val (a.lines)),
+      $call T.tys.val (a.tys), a.n)
+$decl lc_ty $func ($decl a proto_lcacc, $decl t T.proto_ty)
+  $call lcacc ($call strs.val (a.lines), $call T.tys.cons (t, $call T.tys.val (a.tys)),
+      $call add (a.n, 1))
+$decl tj $func ($decl a "", $decl b "") $call concat (a, $call concat ("\t", b))
+$decl lc_b $func ($decl b P.boolean) $if b "1" "0"
+
+$decl lc_modname $func ($decl st proto_lst, $decl i 0)
+  $if ($call lt (i, 0)) "-" {
+    $decl ms  $call find_mod_st (st, i)
+    $decl ret $match ms (
+        $case {$prop tag "cons"}
+          $if ($call eq_str (ms.head.path, "")) ($call concat ("#", $call int_to_str (i)))
+              ms.head.path,
+        $case ms ($call concat ("?", $call int_to_str (i)))
+      )
+  }.ret
+$decl lc_tmplname $func ($decl st proto_lst, $decl i 0)
+  $if ($call lt (i, 0)) "-" {
+    $decl hs  $call find_tmpl ($call eval_tmpls (st.tmpls), i)
+    $decl ret $match hs (
+        $case {$prop tag "cons"}
+          $if ($call eq_str (hs.head.key, "")) ($call concat ("#", $call int_to_str (i)))
+              hs.head.key,
+        $case hs ($call concat ("?", $call int_to_str (i)))
+      )
+  }.ret
+
+// A function by index: from the finished table `top` when `fin`, else as it stands.
+$decl lc_fn $func ($decl st proto_lst, $decl top IR.fns.node, $decl fin P.boolean, $decl g 0)
+  $if fin ($call IR.fns.nth (top, g)) ($call fn_at (st, top, g))
+$decl lc_key $func ($decl st proto_lst, $decl top IR.fns.node, $decl fin P.boolean, $decl g 0)
+  $if ($call and ($call not (fin), $call lt (g, st.fnbase))) "entry" {
+    $decl f   $call lc_fn (st, top, fin, g)
+    $decl ret $call tj ($call P.sval (f.nmod), $call tj ($call int_to_str (f.rank),
+                  $call tj ($call lc_b (f.pub), f.name)))
+  }.ret
+$decl lc_alias $func ($decl st proto_lst, $decl top IR.fns.node, $decl fin P.boolean,
+                      $decl f IR.proto_fn) {
+  $decl b   $call IR.eval (f.body)
+  $decl ret $if f.thunk ($match b (
+      $case {$prop tag "global"} ($call concat ("g:", $call lc_key (st, top, fin, b.fn))),
+      $case {$prop tag "prim"}   ($call concat ("p:", b.name)),
+      $case {$prop tag "extern"} ($call concat ("x:", b.sym)),
+      $case b "-"
+    )) "-"
+}.ret
+
+$decl lc_params $func ($decl st proto_lst, $decl a proto_lcacc, $decl xs IR.ints.node, $decl l "")
+    $match xs (
+  $case {$prop tag "cons"}
+    $call lc_params (st, $call lc_ty (a, $call ty_at (st, xs.head)), $call IR.ints.val (xs.tail),
+        $call tj (l, $call int_to_str (a.n))),
+  $case xs ($call lc_line (a, l))
+)
+
+$decl lc_member $func ($decl st proto_lst, $decl top IR.fns.node, $decl fin P.boolean,
+                       $decl m proto_mod, $decl a proto_lcacc, $decl mp proto_mprop) {
+  $decl d   $call find_mdone_m (m, mp.name)
+  $decl ret $match d (
+      $case {$prop tag "cons"} {
+        $decl e    d.head
+        $decl a1   $call lc_ty (a, $call T.tval (e.ty))
+        $decl l    $call tj ("m", $call tj (mp.name, $call tj (e.kind, $call tj (
+                       $call int_to_str (a.n), $call tj ($call lc_modname (st, e.mod),
+                       $call lc_tmplname (st, e.tmpl))))))
+        $decl ret2 $if ($call eq_str (e.kind, "global")) {
+          $decl f    $call lc_fn (st, top, fin, e.idx)
+          $decl a2   $call lc_ty (a1, $call ty_at (st, f.result))
+          $decl l2   $call tj (l, $call tj (f.name, $call tj ($call P.sval (f.mod), $call tj (
+                         $call P.sval (f.nmod), $call tj ($call int_to_str (f.rank), $call tj (
+                         $call lc_b (f.pub), $call tj ($call lc_b (f.thunk), $call tj (
+                         $call int_to_str (a1.n), $call int_to_str ($call IR.ints.length (
+                         $call IR.ints.val (f.params), 0))))))))))
+          $decl ctor $call not ($call eq_int (($call find_ctor ($call ctor_list.val (st.ctors),
+                         e.idx)).key, -1))
+          $decl a3   $call lc_params (st, a2, $call IR.ints.val (f.params), l2)
+          // `lc_params` ended the line; the alias and the constructor flag go on one of their own,
+          // so a parameter list of any length stays one field per type.
+          $decl ret3 $call lc_line (a3, $call tj ("f", $call tj ($call lc_alias (st, top, fin, f),
+                         $call lc_b (ctor))))
+        }.ret3 ($call lc_line (a1, l))
+      }.ret2,
+      $case d ($call lc_line (a, $call tj ("m", $call tj (mp.name, "none"))))
+    )
+}.ret
+
+$decl lc_members $func ($decl st proto_lst, $decl top IR.fns.node, $decl fin P.boolean,
+                        $decl m proto_mod, $decl a proto_lcacc, $decl xs mprops.node) $match xs (
+  $case {$prop tag "cons"}
+    $call lc_members (st, top, fin, m,
+        $if ($call eq_str (xs.head.kind, "effect")) a ($call lc_member (st, top, fin, m, a, xs.head)),
+        $call mprops.val (xs.tail)),
+  $case xs a
+)
+
+$decl lc_put_tys $func ($decl cs Y.proto_cst, $decl xs T.tys.node) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call Y.put_ty (cs, xs.head)) ($call lc_put_tys (cs, $call T.tys.val (xs.tail))),
+  $case xs 0
+)
+
+// Module `mid`'s record, from the table as it stands, or from the finished one `top` (`fin`).
+$decl lc_render $func ($decl st proto_lst, $decl mid 0, $decl top IR.fns.node,
+                       $decl fin P.boolean) {
+  $decl ms  $call find_mod_st (st, mid)
+  $decl ret $match ms (
+      $case {$prop tag "cons"} {
+        $decl m    ms.head
+        $decl a0   $call lc_line (proto_lcacc, $call tj ("M", m.path))
+        $decl mr   $call mrec_val (m.rec)
+        $decl a1   $if mr.has ($call lc_line ($call lc_ty (a0, mr.ty), $call tj ("r",
+                       $call int_to_str (a0.n)))) ($call lc_line (a0, "r\t-"))
+        $decl a2   $call lc_members (st, top, fin, m, a1, $call mprops.val (m.props))
+        $decl cs   $call Y.cst ()
+        $decl w    $call lc_put_tys (cs, $call T.tys.reverse ($call T.tys.val (a2.tys), T.tys.nil))
+        $decl ret2 $call concat ($call P.join_strs ($call strs.reverse ($call strs.val (a2.lines),
+                       strs.nil)), $call concat ("T\t", $call concat ($call int_to_str (a2.n),
+                       $call concat (";", $call Y.out_of ($call Y.strs.val (cs.out))))))
+      }.ret2,
+      $case ms ""
+    )
+}.ret
+
+$decl lc_leave $func ($decl st proto_lst, $decl key "", $decl mid 0, $decl before IR.ints.node) {
+  $decl total $call lc_comb ($call lc_counts (st), before, -1)
+  $decl stk   $call lcvs.val (st.lcstack)
+  $decl kids  $match stk ($case {$prop tag "cons"} stk.head, $case stk IR.ints.nil)
+  $decl rest  $match stk ($case {$prop tag "cons"} ($call lcvs.val (stk.tail)), $case stk lcvs.nil)
+  $decl excl  $call lc_comb (total, kids, -1)
+  $decl up    $set st.lcstack $match rest (
+                  $case {$prop tag "cons"} ($call lcvs.cons ($call lc_comb (rest.head, total, 1),
+                      $call lcvs.val (rest.tail))),
+                  $case rest lcvs.nil
+                )
+  $decl txt   $call lc_render (st, mid, IR.fns.nil, false)
+  $decl put   $set st.lcrecs ($call lcrec_list.cons ($call lcrec (key, txt,
+                  $call lc_delta (excl, 0, 0, strs.nil)), $call lcrec_list.val (st.lcrecs)))
+  $decl ret   0
 }.ret

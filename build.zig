@@ -1705,6 +1705,40 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&pz_run.step);
     }
 
+    // ---------------------------------------------- the checking build (INCREMENTAL.md step 3)
+    //
+    // Each module's record — what lowering and emit read of it from outside — is written down
+    // when the module is loaded and rendered again from the finished program (`lcheck.mpl`,
+    // `L.lc_leave`). A difference is a fact that changes after the module's own lowering,
+    // which a record loaded instead of lowering would get wrong. `drop_records` emptying a
+    // record nothing reads is counted apart. Over the language server, about 4s.
+    const lcheck_step = b.step("test-lcheck", "Check each module's record against the finished program");
+    {
+        const emit = std.Build.Step.Run.create(b, "mplc emits the checking build's driver");
+        emit.addFileArg(mplc_bin);
+        emit.addArg("stage1/lcheck.mpl");
+        emit.setCwd(b.path("."));
+        emit.has_side_effects = true;
+        const c_file = emit.captureStdOut(.{ .basename = "lcheck.c" });
+
+        const cc = b.addSystemCommand(&.{ "cc", "-O2", "-w", "-o" });
+        const bin = cc.addOutputFileArg("lcheck");
+        cc.addFileArg(c_file);
+
+        for ([_][]const u8{ "lsp/morphl_lsp.mpl", "stage1/fixtures/module_value.mpl",
+            "stage1/fixtures/override2.mpl", "stage1/fixtures/ctor_value.mpl" }) |src| {
+            const lc_run = std.Build.Step.Run.create(b, b.fmt("lcheck {s}", .{src}));
+            lc_run.addFileArg(bin);
+            lc_run.addArgs(&.{ src, "stage1", "." });
+            lc_run.setCwd(b.path("."));
+            lc_run.has_side_effects = true;
+            lc_run.expectStdOutMatch(", differences: 0,");
+            lc_run.expectExitCode(0);
+            lcheck_step.dependOn(&lc_run.step);
+            test_step.dependOn(&lc_run.step);
+        }
+    }
+
     // ---------------------------------------------- the suites, compiled
     //
     // `test-stage1` runs the morphl suites under the interpreter. This runs the same

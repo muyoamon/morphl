@@ -1,6 +1,6 @@
 # Incremental lowering: a cache of what an unchanged module lowered to
 
-Status: design. Steps 1 and 2 are done (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
+Status: design. Steps 1, 2 and 3a are done (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
 compiler (`1f483cd`), `mplc build morphl-lsp` in a warm copy of the repository.
 
 ## Why
@@ -120,6 +120,39 @@ a module's own record lists the memo keys it requested, and loading it re-reques
 so the instances are lowered again (into `req.c`) at the types the record names. That
 keeps `req.c` correct without caching it, and keeps two modules asking for one
 specialisation sharing it, as §4.9 needs.
+
+#### 3a: the checking build (done)
+
+`zig build test-lcheck` (`stage1/lcheck.mpl`; `lstate.lcheck`, `L.lc_leave`). With the flag
+set, `load_items` renders each module's record as text once the module is loaded: its record
+type, then each member's kind, lowered type, module and template (by path and key, never an
+id), and for a global its function's name, `mod`, `nmod`, rank, `pub`, `thunk`, signature,
+alias target and whether it is a constructor. Types go through `tyio` at the end. The driver
+renders the record again from the finished program, decodes both, and compares them line by
+line and type by type. It also prints what loading each module added to every
+whole-program table, less what the modules it loaded added.
+
+Over the language server and every fixture that imports something, **the record is the same
+when loaded and when finished**, except for one pass:
+
+- **`drop_records` decides across the whole program.** It empties a record thunk that nothing
+  reads, so the result types of 54 `$import` members in the server change after load (counted
+  apart). Four of the reads that keep a record come from **another output**: `compiler`'s
+  `$decl IR $import "ir"` reads `ir.T` and `ir.P`, and `compiler.T` and `ir.T` read
+  `types.P`. So in a program that imports `ir` without `compiler`, `ir.c` and `types.c`
+  differ — a dependence on the importer that step 1's stub/server pair could not show,
+  because both import `compiler`. `module_value.mpl` has two. A cached output must either
+  fix the decision per module (never empty a member's record, at the cost in size this file
+  records for `drop_records`) or put the decision in its key.
+
+What loading adds, per table, for the server's modules (from `lcheck`'s output): types,
+lifted functions, modules (the file, its specialisations, its block literals), `opaqs`,
+`fdefs` (one per function: §3.4's definition contexts), `mranks`, `specs`, `tmpls`, and in
+some modules `wraps`, `ctors`, `recvs`/`recvfns`, `effs`, `ldefs`, `fnmemo`, `aprov`,
+`newptrs`. Every one of these is a table a hit has to rebuild or show it does not need. The
+check covers what a record holds. It does not yet show that a record holds everything read
+from outside: that needs the reads themselves counted (`find_mdone_m`, `find_ctor`,
+`find_fdef`, the memo) by whether they cross a module, which is 3b.
 
 ### Step 4: verification
 
