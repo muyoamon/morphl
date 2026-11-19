@@ -132,6 +132,144 @@ $decl outside_reads $func ($decl all IR.fns.node, $decl fs IR.fns.node, $decl cs
   }.ret,
   $case fs n
 )
+// Step 3b: every logged read of a table entry written by another load (`L.lc_hit`). An
+// entry's writer is the innermost load whose `lc_lens` interval holds its position: the
+// largest start, the shortest interval on a tie, else the entry file (-1).
+$decl tnames "mods opaqs ctors fdefs wraps fnmemo tmpls specs ldefs recvs recvfns "
+$decl word $func ($decl s "", $decl k 0, $decl i 0, $decl from 0)
+  $if ($call P.not ($call lt (i, $call len (s)))) "?"
+      ($if ($call eq_str ($call slice (s, i, $call add (i, 1)), " "))
+           ($if ($call eq_int (k, 0)) ($call slice (s, from, i))
+                ($call word (s, $call sub (k, 1), $call add (i, 1), $call add (i, 1))))
+           ($call word (s, k, $call add (i, 1), from)))
+$decl owner $func ($decl xs L.lcrec_list.node, $decl t 0, $decl p 0, $decl best -1,
+                   $decl bb -1, $decl ba 0) $match xs (
+  $case {$prop tag "cons"} {
+    $decl r   xs.head
+    $decl b   $call IR.ints.nth ($call IR.ints.val (r.blens), t)
+    $decl a   $call IR.ints.nth ($call IR.ints.val (r.alens), t)
+    $decl in  $call P.and ($call P.not ($call lt (p, b)), $call lt (p, a))
+    $decl win $call P.and (in, $call P.or ($call lt (bb, b),
+                  $call P.and ($call eq_int (bb, b), $call lt (a, ba))))
+    $decl ret $if win ($call owner ($call L.lcrec_list.val (xs.tail), t, p, r.ord, b, a))
+                  ($call owner ($call L.lcrec_list.val (xs.tail), t, p, best, bb, ba))
+  }.ret,
+  $case xs best
+)
+$decl key_of $func ($decl xs L.lcrec_list.node, $decl o 0) $match xs (
+  $case {$prop tag "cons"} $if ($call eq_int (xs.head.ord, o)) xs.head.key
+                               ($call key_of ($call L.lcrec_list.val (xs.tail), o)),
+  $case xs "(entry)"
+)
+$decl key_of_s $func ($decl xs L.lcrec_list.node, $decl o "") $match xs (
+  $case {$prop tag "cons"} $if ($call eq_str ($call int_to_str (xs.head.ord), o)) xs.head.key
+                               ($call key_of_s ($call L.lcrec_list.val (xs.tail), o)),
+  $case xs "(entry)"
+)
+$decl agg      $func ($decl k "") { $decl key k  $decl n $mut $alloc 0 }
+$decl proto_ag $call agg ("")
+$decl aggs     $specialize P.list proto_ag
+$decl ag_find  $func ($decl xs aggs.node, $decl k "") $match xs (
+  $case {$prop tag "cons"} $if ($call eq_str (xs.head.key, k)) xs ($call ag_find (xs.tail, k)),
+  $case xs xs
+)
+$decl ag_list $mut $alloc aggs.node
+$decl bump $func ($decl k "") {
+  $decl hit $call ag_find ($call aggs.val (ag_list), k)
+  $decl ret $match hit (
+      $case {$prop tag "cons"} $set hit.head.n ($call add ($call ival (hit.head.n), 1)),
+      $case hit {
+        $decl e    $call agg (k)
+        $decl one  $set e.n 1
+        $decl add2 $set ag_list ($call aggs.cons (e, $call aggs.val (ag_list)))
+        $decl ret2 1
+      }.ret2
+    )
+}.ret
+$decl crossed $mut $alloc 0
+$decl xranks  $mut $alloc I.strs.node
+$decl drop $func ($decl xs IR.ints.node, $decl k 0)
+  $if ($call eq_int (k, 0)) xs ($match xs (
+      $case {$prop tag "cons"} ($call drop ($call IR.ints.val (xs.tail), $call sub (k, 1))),
+      $case xs xs))
+$decl walk_log $func ($decl recs L.lcrec_list.node, $decl xs IR.ints.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl t   xs.head
+    $decl r1  $call IR.ints.val (xs.tail)
+    $decl p   $call IR.ints.nth (r1, 0)
+    $decl rd  $call IR.ints.nth (r1, 1)
+    $decl own $call owner (recs, t, p, -1, -1, 0)
+    $decl w   $if ($call eq_int (own, rd)) 0 {
+      $decl c    $if ($call eq_int (t, 0)) 0 ($set crossed ($call add ($call ival (crossed), 1)))
+      $decl ret2 $call bump ($call concat ($call word (tnames, t, 0, 0), $call concat ("\t",
+                     $call concat ($call key_of (recs, own), $call concat (" -> ",
+                     $call key_of (recs, rd))))))
+    }.ret2
+    $decl ret $call walk_log (recs, $call drop (r1, 2))
+  }.ret,
+  $case xs 0
+)
+// A rank counter's writer is the load that drew its first rank: the log is walked oldest
+// first, and the first load seen for a name is kept (`owners`).
+$decl field $func ($decl s "", $decl k 0, $decl i 0, $decl from 0)
+  $if ($call P.not ($call lt (i, $call len (s))))
+      ($if ($call eq_int (k, 0)) ($call slice (s, from, i)) "?")
+      ($if ($call eq_str ($call slice (s, i, $call add (i, 1)), "\t"))
+           ($if ($call eq_int (k, 0)) ($call slice (s, from, i))
+                ($call field (s, $call sub (k, 1), $call add (i, 1), $call add (i, 1))))
+           ($call field (s, k, $call add (i, 1), from)))
+$decl own_e  $func ($decl m "", $decl o "") { $decl name m  $decl ord o }
+$decl proto_own $call own_e ("", "")
+$decl owns   $specialize P.list proto_own
+$decl own_of $func ($decl xs owns.node, $decl m "") $match xs (
+  $case {$prop tag "cons"} $if ($call eq_str (xs.head.name, m)) xs.head.ord
+                               ($call own_of (xs.tail, m)),
+  $case xs ""
+)
+$decl walk_ranks $func ($decl recs L.lcrec_list.node, $decl os owns.node, $decl xs I.strs.node)
+    $match xs (
+  $case {$prop tag "cons"} {
+    $decl m   $call field (xs.head, 0, 0, 0)
+    $decl rd  $call field (xs.head, 2, 0, 0)
+    $decl o0  $call own_of (os, m)
+    $decl new $call eq_str (o0, "")
+    $decl own $if new rd o0
+    $decl w   $if ($call eq_str (own, rd)) 0 {
+      $decl c    $set crossed ($call add ($call ival (crossed), 1))
+      $decl x    $set xranks ($call I.strs.cons ($call concat (m, $call concat ("\t",
+                     $call field (xs.head, 1, 0, 0))), $call I.strs.val (xranks)))
+      $decl ret2 $call bump ($call concat ("ranks\t", $call concat (m, $call concat (" of ",
+                     $call concat ($call key_of_s (recs, own), $call concat (" -> ",
+                     $call key_of_s (recs, rd)))))))
+    }.ret2
+    $decl ret $call walk_ranks (recs, $if new ($call owns.cons ($call own_e (m, rd), os)) os,
+                  $call I.strs.val (xs.tail))
+  }.ret,
+  $case xs 0
+)
+// Each rank another load drew from a counter (`module\trank`), and how many of the functions
+// holding one are placed in a module's own output rather than `mpl_req`: such a function's
+// name would depend on which loads ran before it.
+$decl xr_out $func ($decl fs IR.fns.node, $decl xs I.strs.node, $decl n 0) $match fs (
+  $case {$prop tag "cons"} {
+    $decl f   fs.head
+    $decl k   $call concat ($call P.sval (f.nmod), $call concat ("\t", $call int_to_str (f.rank)))
+    $decl hit $call P.and ($call P.not (f.pub), $call I.mem_str (xs, k))
+    $decl out $call P.and (hit, $call P.not ($call eq_str ($call P.sval (f.mod), L.req_file)))
+    $decl w   $if out ($call nl ($call concat ("  ranked outside mpl_req: ", $call concat (k,
+                  $call concat (" in ", $call P.sval (f.mod)))))) ()
+    $decl ret $call xr_out ($call IR.fns.val (fs.tail), xs, $if out ($call add (n, 1)) n)
+  }.ret,
+  $case fs n
+)
+$decl print_aggs $func ($decl xs aggs.node) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call nl ($call concat ("  read ", $call concat (xs.head.key, $call concat (": ",
+            $call int_to_str ($call ival (xs.head.n)))))))
+        ($call print_aggs (xs.tail)),
+  $case xs 0
+)
+
 $decl roots_of $func ($decl argv $call args (), $decl i 0, $decl acc I.strs.node)
   $if ($call lt (i, $call alen (argv)))
       ($call roots_of (argv, $call add (i, 1), $call I.strs.cons ($call P.sval ($call at (argv, i)),
@@ -153,13 +291,21 @@ $decl main $func () {
   $decl ret   $if ($call lt (0, ne)) ($call concat ("check errors: ", $call int_to_str (ne))) {
     $decl st    $call L.lstate ()
     $decl on    $set st.lcheck true
+    $decl lon   $set L.lc_on true
     $decl uas   $set st.ualloc ($call I.strs.val (ty.ualloc))
     $decl srs   $set st.srcs ($call Pa.srcs.val (ty.srcs))
     $decl rts   $set st.roots roots
     $decl named $set st.entry ($call Pa.mod_name (p.path, p.base, roots))
     $decl prims $call L.prims_from (I.root_env, L.benv.nil)
     $decl prog  $call L.lower_file (st, $call Pa.nodes.val (p.ast), ty.ty, prims, p.base)
+    $decl loff  $set L.lc_on false
     $decl fs    $call IR.fns.val (prog.funcs)
+    $decl recs  $call L.lcrec_list.val (st.lcrecs)
+    $decl wl    $call walk_log (recs, $call IR.ints.val (L.lc_log))
+    $decl rl    $call I.strs.reverse ($call I.strs.val (L.lc_rlog), I.strs.nil)
+    $decl wr    $call walk_ranks (recs, owns.nil, rl)
+    $decl pa    $call print_aggs ($call aggs.val (ag_list))
+    $decl xo    $call xr_out (fs, $call I.strs.val (xranks), 0)
     $decl xr    $call outside_reads (fs, fs, $call L.rec_cands (fs, 0, IR.ints.nil), 0)
     $decl le    $call Pa.diags.length ($call Pa.diags.val (st.errs), 0)
     $decl n     $call check_recs (st, $call IR.fns.val (prog.funcs),
@@ -169,7 +315,11 @@ $decl main $func () {
                     $call concat (", modules: ", $call concat ($call int_to_str (n),
                     $call concat (", differences: ", $call concat ($call int_to_str ($call ival (bad)),
                     $call concat (", emptied by drop_records: ", $call concat ($call int_to_str ($call ival (emptied)),
-                    $call concat (", records read from another output: ", $call int_to_str (xr))))))))))
+                    $call concat (", records read from another output: ", $call concat (
+                    $call int_to_str (xr), $call concat (", reads across loads but mods: ",
+                    $call concat ($call int_to_str ($call ival (crossed)), $call concat (
+                    ", ranks drawn across loads outside mpl_req: ",
+                    $call int_to_str (xo))))))))))))))
   }.ret2
   $decl w     $call nl (ret)
   $decl out   ""

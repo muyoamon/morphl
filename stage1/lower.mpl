@@ -42,6 +42,29 @@ $decl isub sub
 
 $decl strs $specialize P.list ""
 
+// INCREMENTAL.md step 3b, the checking build's read log (`lcheck` sets `lc_on`): each hit
+// of a table finder as (table, the entry's position from the list's oldest end, the load
+// reading it), newest first, and each rank drawn as `module\trank\tload`. A load is its
+// ordinal among `load_items` calls, -1 the entry file (`lc_cur`, kept by `lc_enter`).
+// Module entries are not logged: every `M.f` reads one, and a hit rebuilds them whole.
+// The tables: 0 mods (unlogged), 1 opaqs, 2 ctors, 3 fdefs, 4 wraps, 5 fnmemo, 6 tmpls, 7 specs,
+// 8 ldefs, 9 recvs, 10 recvfns (`lc_lens` measures them in this order).
+$decl lc_on   $mut $alloc $union (false, true)
+$decl lc_cur  $mut $alloc -1
+$decl lc_log  $mut $alloc IR.ints.node
+$decl lc_rlog $mut $alloc strs.node
+// A read repeating the one before it is not logged again: what is asked is who reads what.
+$decl lc_last $mut $alloc ""
+$decl lc_hit  $func ($decl t 0, $decl n 0) {
+  $decl k   $call concat ($call int_to_str (t), $call concat (":", $call concat (
+                $call int_to_str (n), $call concat (":", $call int_to_str ($call P.ival (lc_cur))))))
+  $decl ret $if ($call eq_str (k, $call P.sval (lc_last))) 0
+      ($do ($set lc_last k)
+           ($do ($set lc_log ($call IR.ints.cons (t, $call IR.ints.cons ($call isub (n, 1),
+                    $call IR.ints.cons ($call P.ival (lc_cur), $call IR.ints.val (lc_log))))))
+                0))
+}.ret
+
 $decl mem_strs $func ($decl xs strs.node, $decl s "") $match xs (
   $case {$prop tag "cons"} $if ($call eq_str (xs.head, s)) true ($call mem_strs (xs.tail, s)),
   $case xs false
@@ -490,7 +513,9 @@ $decl same_keys $func ($decl a IR.ints.node, $decl b IR.ints.node) $match a (
 // `dx_scan` alone 415k cons cells of a self-emit (PERF.md).
 $decl find_tmpl $func ($decl xs tmpls_list.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
-    $if ($call eq_int (xs.head.id, i)) xs
+    $if ($call eq_int (xs.head.id, i))
+        ($do ($if ($call P.bval (lc_on)) ($call lc_hit (6, $call tmpls_list.length (xs, 0))) 0)
+             xs)
         ($call find_tmpl (xs.tail, i)),
   $case xs tmpls_list.nil
 )
@@ -498,7 +523,9 @@ $decl find_tmpl $func ($decl xs tmpls_list.node, $decl i 0) $match xs (
 // By inference's identity (`iid`), which a template argument's memo key carries.
 $decl find_tmpl_iid $func ($decl xs tmpls_list.node, $decl ii 0) $match xs (
   $case {$prop tag "cons"}
-    $if ($call eq_int (xs.head.iid, ii)) xs
+    $if ($call eq_int (xs.head.iid, ii))
+        ($do ($if ($call P.bval (lc_on)) ($call lc_hit (6, $call tmpls_list.length (xs, 0))) 0)
+             xs)
         ($call find_tmpl_iid (xs.tail, ii)),
   $case xs tmpls_list.nil
 )
@@ -508,7 +535,8 @@ $decl find_spec $func ($decl xs specs_list.node, $decl i 0, $decl ks IR.ints.nod
   $case {$prop tag "cons"}
     $if ($call and ($call and ($call eq_int (xs.head.tmpl, i), $call eq_str (xs.head.vk, v)),
                     $call same_keys ($call IR.ints.val (xs.head.keys), ks)))
-        xs
+        ($do ($if ($call P.bval (lc_on)) ($call lc_hit (7, $call specs_list.length (xs, 0))) 0)
+             xs)
         ($call find_spec (xs.tail, i, ks, v)),
   $case xs specs_list.nil
 )
@@ -760,10 +788,18 @@ $decl find_rcv $func ($decl xs rcv_list.node, $decl m 0) $match xs (
         ($call find_rcv (xs.tail, m)),
   $case xs rcv_list.nil
 )
+// `find_rcv`'s answer `r`, logged as a read of table `t` (`lc_hit`): both receiver lists use it.
+$decl lc_rcv $func ($decl t 0, $decl r rcv_list.node)
+  $do ($if ($call P.bval (lc_on)) ($match r (
+           $case {$prop tag "cons"} ($call lc_hit (t, $call rcv_list.length (r, 0))),
+           $case r 0)) 0)
+      r
 
 $decl find_fnm $func ($decl xs fnm_list.node, $decl k "") $match xs (
   $case {$prop tag "cons"}
-    $if ($call eq_str (xs.head.key, k)) xs
+    $if ($call eq_str (xs.head.key, k))
+        ($do ($if ($call P.bval (lc_on)) ($call lc_hit (5, $call fnm_list.length (xs, 0))) 0)
+             xs)
         ($call find_fnm (xs.tail, k)),
   $case xs fnm_list.nil
 )
@@ -771,11 +807,18 @@ $decl find_fnm $func ($decl xs fnm_list.node, $decl k "") $match xs (
 // INCREMENTAL.md step 3's checking build (`lcheck`): each module's record as it was when
 // the module was loaded (`text`), and what its loading added to each whole-program table,
 // less what the modules it loaded added (`delta`). See `lc_leave`.
-$decl lcrec       $func ($decl k "", $decl t "", $decl d "")
-  { $decl key k  $decl text t  $decl delta d }
-$decl proto_lcrec $call lcrec ("", "", "")
+// `ord` is the load's ordinal (`lc_cur`), and `blens`/`alens` what `lc_lens` measured when it
+// began and ended, so an entry at a position between them was written by it or a load inside it.
+$decl lcrec       $func ($decl k "", $decl t "", $decl d "", $decl o 0, $decl b IR.ints.node,
+                         $decl a IR.ints.node)
+  { $decl key k  $decl text t  $decl delta d  $decl ord o  $decl blens b  $decl alens a }
+$decl proto_lcrec $call lcrec ("", "", "", 0, IR.ints.nil, IR.ints.nil)
 $decl lcrec_list  $specialize P.list proto_lcrec
 $decl lcvs        $specialize P.list IR.ints.node
+// The open loads' ordinals and `lc_lens` at their start, innermost first, and the next ordinal.
+$decl lc_ords $mut $alloc IR.ints.node
+$decl lc_bstk $mut $alloc lcvs.node
+$decl lc_n    $mut $alloc 0
 
 $decl lstate $func () {
   // §9.3's table, pending half: **newest first**, so an append is one cell.
@@ -1116,6 +1159,11 @@ $decl put_mrank $func ($decl xs mranks_list.node, $decl m "", $decl n 0, $decl a
 $decl next_rank $func ($decl st proto_lst) {
   $decl m $call P.sval (st.curmod)
   $decl i $call find_mrank ($call mranks_list.val (st.mranks), m)
+  $decl lg $if ($call P.bval (lc_on))
+               ($set lc_rlog ($call strs.cons ($call concat (m, $call concat ("\t", $call concat (
+                   $call int_to_str (i), $call concat ("\t", $call int_to_str ($call P.ival (
+                   lc_cur)))))), $call strs.val (lc_rlog))))
+               ($call strs.val (lc_rlog))
   $decl p $set st.mranks ($call put_mrank ($call mranks_list.val (st.mranks), m,
                $call add (i, 1), mranks_list.nil))
   $decl ret i
@@ -1951,7 +1999,8 @@ $decl is_union_ty $func ($decl t T.proto_ty) $match t ($case {$prop tag "union"}
 
 // Whether a lifted index is a member that captures its receiver.
 $decl has_recvfn $func ($decl st proto_lst, $decl i 0)
-  $call P.not ($call rcv_list.is_nil ($call find_rcv ($call rcv_list.val (st.recvfns), i)))
+  $call P.not ($call rcv_list.is_nil ($call lc_rcv (10,
+      $call find_rcv ($call rcv_list.val (st.recvfns), i))))
 
 $decl is_name_at $func ($decl n Pa.proto_node) $match n ($case {$prop tag "name"} true, $case n false)
 
@@ -2011,7 +2060,8 @@ $decl recv_wrap $func ($decl st proto_lst, $decl raw proto_lres, $decl tgt proto
           // Keyed by the member's lifted index, not by the target's module: a projection
           // off a parameter of block type reaches the member through its type's props
           // and has no module, and the receiver is still what it was reached through.
-          $decl rv   $call find_rcv ($call rcv_list.val (st.recvfns), ir.fn)
+          $decl rv   $call lc_rcv (10, $call find_rcv ($call rcv_list.val (st.recvfns),
+                         ir.fn))
           $decl rt   $call rcv_ty (rv)
           $decl rk   $call intern (st, rt)
           // §4.12a: a base member reached through an `$override`'s result receives the
@@ -2384,7 +2434,9 @@ $decl newlit_key $func ($decl b Pa.proto_node) {
 $decl ctor_val $func ($decl c proto_ctor) c
 $decl find_ctor $func ($decl xs ctor_list.node, $decl k 0) $match xs (
   $case {$prop tag "cons"}
-    $if ($call eq_int (xs.head.key, k)) xs.head
+    $if ($call eq_int (xs.head.key, k))
+        ($do ($if ($call P.bval (lc_on)) ($call lc_hit (2, $call ctor_list.length (xs, 0))) 0)
+             xs.head)
         ($call find_ctor ($call ctor_list.val (xs.tail), k)),
   $case xs proto_ctor
 )
@@ -2795,7 +2847,9 @@ $decl note_opaqs $func ($decl st proto_lst, $decl mid 0, $decl xs mprops.node) $
 // must match too: an identity is per prop, and asking for another name is a miss.
 $decl prop_by_id $func ($decl xs opq_list.node, $decl id 0, $decl nm "") $match xs (
   $case {$prop tag "cons"}
-    $if ($call and ($call eq_int (xs.head.id, id), $call eq_str (xs.head.name, nm))) xs.head.mod
+    $if ($call and ($call eq_int (xs.head.id, id), $call eq_str (xs.head.name, nm)))
+        ($do ($if ($call P.bval (lc_on)) ($call lc_hit (1, $call opq_list.length (xs, 0))) 0)
+             xs.head.mod)
         ($call prop_by_id ($call opq_list.val (xs.tail), id, nm)),
   $case xs -1
 )
@@ -4106,7 +4160,11 @@ $decl tmpl_env $func ($decl st proto_lst, $decl r proto_tmpl) {
   $decl ret $match v ($case {$prop tag "cons"} v.head.env, $case v ($call benv.val (r.env)))
 }.ret
 $decl find_ldef $func ($decl xs ldef_list.node, $decl i 0) $match xs (
-  $case {$prop tag "cons"} $if ($call eq_int (xs.head.id, i)) xs ($call find_ldef (xs.tail, i)),
+  $case {$prop tag "cons"}
+    $if ($call eq_int (xs.head.id, i))
+        ($do ($if ($call P.bval (lc_on)) ($call lc_hit (8, $call ldef_list.length (xs, 0))) 0)
+             xs)
+        ($call find_ldef (xs.tail, i)),
   $case xs xs
 )
 // A source's environment here, by its identity: a template's (`tmpl_env`), or a local
@@ -5053,14 +5111,18 @@ $decl lower_match $func ($decl st proto_lst, $decl e benv.node, $decl n proto_fo
 // file (`resolve_wraps`), as a deferred prop read is.
 $decl find_fdef $func ($decl xs fdef_list.node, $decl g 0) $match xs (
   $case {$prop tag "cons"}
-    $if ($call eq_int (xs.head.idx, g)) xs
+    $if ($call eq_int (xs.head.idx, g))
+        ($do ($if ($call P.bval (lc_on)) ($call lc_hit (3, $call fdef_list.length (xs, 0))) 0)
+             xs)
         ($call find_fdef ($call fdef_list.val (xs.tail), g)),
   $case xs fdef_list.nil
 )
 
 $decl find_wrap $func ($decl xs wrap_list.node, $decl g 0, $decl k 0) $match xs (
   $case {$prop tag "cons"}
-    $if ($call and ($call eq_int (xs.head.fn, g), $call eq_int (xs.head.nargs, k))) xs.head.idx
+    $if ($call and ($call eq_int (xs.head.fn, g), $call eq_int (xs.head.nargs, k)))
+        ($do ($if ($call P.bval (lc_on)) ($call lc_hit (4, $call wrap_list.length (xs, 0))) 0)
+             xs.head.idx)
         ($call find_wrap ($call wrap_list.val (xs.tail), g, k)),
   $case xs -1
 )
@@ -6629,7 +6691,7 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
   $decl chk   $call no_caps (st, pe0, pn)
   // §4.10: a member that names its receiver captures it — capture 0, at the type the
   // module recorded — and a projection onto it is a closure over the target (`recv_wrap`).
-  $decl rv    $call find_rcv ($call rcv_list.val (st.recvs), m.id)
+  $decl rv    $call lc_rcv (9, $call find_rcv ($call rcv_list.val (st.recvs), m.id))
   $decl rn    $call rcv_name (rv, pn)
   $decl rt    $call rcv_ty (rv)
   $decl pe    $if ($call eq_str (rn, "")) pe0
@@ -10207,8 +10269,28 @@ $decl lc_delta $func ($decl xs IR.ints.node, $decl i 0, $decl from 0, $decl acc 
                         acc2)
        }.ret ($call lc_delta (xs, $call add (i, 1), from, acc)))
 
+// The logged tables' lengths, in `lc_hit`'s numbering.
+$decl lc_lens $func ($decl st proto_lst)
+  $call IR.ints.cons ($call P.ival (st.nmods),
+  $call IR.ints.cons ($call opq_list.length ($call opq_list.val (st.opaqs), 0),
+  $call IR.ints.cons ($call ctor_list.length ($call ctor_list.val (st.ctors), 0),
+  $call IR.ints.cons ($call fdef_list.length ($call fdef_list.val (st.fdefs), 0),
+  $call IR.ints.cons ($call wrap_list.length ($call wrap_list.val (st.wraps), 0),
+  $call IR.ints.cons ($call fnm_list.length ($call fnm_list.val (st.fnmemo), 0),
+  $call IR.ints.cons ($call tmpls_list.length ($call eval_tmpls (st.tmpls), 0),
+  $call IR.ints.cons ($call specs_list.length ($call specs_list.val (st.specs), 0),
+  $call IR.ints.cons ($call ldef_list.length ($call ldef_list.val (st.ldefs), 0),
+  $call IR.ints.cons ($call rcv_list.length ($call rcv_list.val (st.recvs), 0),
+  $call IR.ints.cons ($call rcv_list.length ($call rcv_list.val (st.recvfns), 0),
+      IR.ints.nil)))))))))))
+
 $decl lc_enter $func ($decl st proto_lst) {
   $decl p   $set st.lcstack ($call lcvs.cons (IR.ints.nil, $call lcvs.val (st.lcstack)))
+  $decl o   $call P.ival (lc_n)
+  $decl n   $set lc_n ($call add (o, 1))
+  $decl c   $set lc_cur o
+  $decl os  $set lc_ords ($call IR.ints.cons (o, $call IR.ints.val (lc_ords)))
+  $decl bs  $set lc_bstk ($call lcvs.cons ($call lc_lens (st), $call lcvs.val (lc_bstk)))
   $decl ret $call lc_counts (st)
 }.ret
 
@@ -10353,8 +10435,24 @@ $decl lc_leave $func ($decl st proto_lst, $decl key "", $decl mid 0, $decl befor
                       $call lcvs.val (rest.tail))),
                   $case rest lcvs.nil
                 )
+  $decl os    $call IR.ints.val (lc_ords)
+  $decl bs    $call lcvs.val (lc_bstk)
+  $decl ord   $match os ($case {$prop tag "cons"} os.head, $case os -1)
+  $decl os2   $match os ($case {$prop tag "cons"} ($call IR.ints.val (os.tail)),
+                         $case os IR.ints.nil)
+  $decl b0    $match bs ($case {$prop tag "cons"} bs.head, $case bs IR.ints.nil)
+  $decl bs2   $match bs ($case {$prop tag "cons"} ($call lcvs.val (bs.tail)), $case bs lcvs.nil)
+  $decl a0    $call lc_lens (st)
+  $decl po    $set lc_ords os2
+  $decl pb    $set lc_bstk bs2
+  $decl cur   $set lc_cur $match os2 ($case {$prop tag "cons"} os2.head, $case os2 -1)
+  // Rendering looks modules and constructors up, which is not a read the log is about.
+  $decl on    $call P.bval (lc_on)
+  $decl off   $set lc_on false
   $decl txt   $call lc_render (st, mid, IR.fns.nil, false)
+  $decl back  $set lc_on on
   $decl put   $set st.lcrecs ($call lcrec_list.cons ($call lcrec (key, txt,
-                  $call lc_delta (excl, 0, 0, strs.nil)), $call lcrec_list.val (st.lcrecs)))
+                  $call lc_delta (excl, 0, 0, strs.nil), ord, b0, a0),
+                  $call lcrec_list.val (st.lcrecs)))
   $decl ret   0
 }.ret

@@ -1,6 +1,6 @@
 # Incremental lowering: a cache of what an unchanged module lowered to
 
-Status: design. Steps 1, 2 and 3a are done (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
+Status: design. Steps 1, 2, 3a and 3b are done (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
 compiler (`1f483cd`), `mplc build morphl-lsp` in a warm copy of the repository.
 
 ## Why
@@ -150,9 +150,52 @@ lifted functions, modules (the file, its specialisations, its block literals), `
 `fdefs` (one per function: §3.4's definition contexts), `mranks`, `specs`, `tmpls`, and in
 some modules `wraps`, `ctors`, `recvs`/`recvfns`, `effs`, `ldefs`, `fnmemo`, `aprov`,
 `newptrs`. Every one of these is a table a hit has to rebuild or show it does not need. The
-check covers what a record holds. It does not yet show that a record holds everything read
-from outside: that needs the reads themselves counted (`find_mdone_m`, `find_ctor`,
-`find_fdef`, the memo) by whether they cross a module, which is 3b.
+check covers what a record holds; 3b covers what is read from outside it.
+
+#### 3b: what one load reads of another's (done)
+
+The same build logs every hit of a table finder (`L.lc_hit`: `find_tmpl`, `find_tmpl_iid`,
+`find_spec`, `find_ctor`, `find_fdef`, `find_wrap`, `find_fnm`, `find_ldef`, `prop_by_id`, and
+`find_rcv` on both receiver lists) as the table, the entry's position from the list's oldest
+end, and the load reading it, and every rank `next_rank` draws. An entry's **writer** is the
+innermost load whose table lengths at its start and end bracket the position, the entry file
+if none does. That is sound here because no rollback crosses a finished load: no module is
+loaded twice over the server and the fixtures, and `put_snap` restores the module table with
+every other, so a rollback that discarded a finished load's entries would have loaded it again.
+A counter's writer is the load that drew its first rank. Module entries are not logged: every
+`M.f` reads one, the log ran out of memory at 8 GB with them, and a hit rebuilds them whole.
+
+Reads of an entry another load wrote, over the language server and the 75 fixtures that
+import something (reads; distinct writer → reader pairs):
+
+| table | server | fixtures | what is read | what a hit needs |
+|---|---|---|---|---|
+| `tmpls` | 351; 27 | 35; 19 | a template's record, written again by its first *user* (`ct_generics` on first use, the busy/done marks): `compiler`'s load rewrites `P.list`'s and every later module reads that | nothing: derived from the parse, so the next user recomputes it |
+| `opaqs` | 405; 6 | 41; 6 | a prop's identity → its module (`note_opaqs`), read by `prop_by_id` for a parameter's prop: `std/str`'s by `fmt`, `json` and the entry | rebuilt with the module entry, from its props — **the 3a record does not do it yet** |
+| `recvfns` | 110; 3 | 13; 2 | which lifted members capture their receiver (`find_rcv` by function index), so a projection is a closure over the target | **a per-function flag the record must hold** |
+| `specs` | 52; 17 | 2; 2 | §4.9's memo: an instance an earlier load built, reused | its memo keys, re-requested, as step 3 says |
+| `recvs` | 25; 6 | 7; 4 | a module's receiver binding, by module id | **in the record** |
+| `wraps` | 24; 8 | 2; 2 | a short-call wrapper another load built (`parser`'s by `infer`, `lower`, `emit`, …) | nothing: requested code, rebuilt into `mpl_req` |
+| `ctors` | 20; 4 | 8; 4 | a constructor's record by global index: its `drop`, types and region, for a call from outside | **the whole `ctor_ent`, where the 3a record has only the flag** |
+| `fdefs` | 0 | 1; 1 | a member's definition context, for a wrapper built at the end of the file (`defaults_util`) | nothing: from the parse, environment rebuilt |
+| ranks | 84; 21 | 3; 3 | counters of naming modules (a specialisation's, a block literal's) other loads drew from | nothing: none of those ranks names a function outside `mpl_req` |
+| `fnmemo`, `ldefs` | 0 | 0 | | |
+
+So the record grows by three facts: a member's constructor record, the receiver binding and
+which members capture it, and the opaque identities a module's props registered (or the code
+to register them again on load). The rank finding is a check in `test-lcheck`: of the ranks
+another load drew from a counter, none names a non-member function outside `mpl_req`
+(", ranks drawn across loads outside mpl_req: 0"). Drawn over every rank instead of only the
+crossing ones, the same check matches 228 functions, so it can fire. It holds by step 1's rule:
+a function made outside its file's own load is requested code.
+
+Some reads run inwards, from a load nested inside the writer's, of what the writer did
+before importing it: two constructor records `fmt`'s load wrote before its `$import
+"std/str"` are read by `str`, and `compiler`'s rewrite of `P.list`'s template record by
+`prelude`. A module's block members are lowered when first projected, which can be inside
+another module's load, so what such a load writes is not all its own module's: on a hit of
+the writer, the reader lowers it itself. That is requested code, which step 1 put in
+`mpl_req`, and no record has to hold it.
 
 ### Step 4: verification
 
