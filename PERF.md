@@ -3488,3 +3488,33 @@ undercounts through tail calls), so ~0.1s at most. A hit should therefore cost ~
 where lowering the modules costs ~1.3s: an edited build of the server ~2.55s → ~1.4s, before
 caching emitted text as well (emit is ~20% of an edited build, nearly all of it for the
 unchanged modules).
+
+## An edited `mplc build morphl-lsp` once emit is cached: lowering is 56% (2026-11-19)
+
+INCREMENTAL.md 3c's first piece took an edited server build (a comment in the entry) from
+3.05s to 2.68s, medians of five. What is left, from `perf record -F 4000 --call-graph fp` on
+`bootstrap/mplc.c` built `-O2 -fno-omit-frame-pointer`, the build warm and the cache full,
+inclusive shares of the run's 2.56s of samples:
+
+| phase | symbol | samples | of the attributed 76.9% |
+|---|---|---|---|
+| lowering, all of it the modules' loads (`load_items` 44.6%; the entry's own is noise) | `lower_file` | 43.4% | 56% |
+| inference, nearly all loading modules through the interface cache (`load_module` 10.9%, of which reading interfaces 2.9%) | `infer_file_c` | 15.3% | 20% |
+| emit with every module cached: the program-wide setup (header, every prototype, reporters) | `emit_program` | 6.9% | 9% |
+| verify, every function | `verify` | 5.2% | 7% |
+| the cache's keys, reads and writes (`ec_emit` less emit) | | 3.0% | 4% |
+| the target's key (`closure_hash`) | `target_key` | 2.2% | 3% |
+| hashing every output's C to name its object | `objects` | 1.8% | 2% |
+
+23% of the samples have no usable chain — `malloc` and the kernel, mostly, whose callers are
+lost without frame pointers in libc — so a phase's time is its share of 2.56s (a floor) to
+its share scaled by 1/0.769 (if the lost samples fall alike). `mpl_utf8_ok` is 3.1% self:
+every source file is read and validated by `target_key`, by the cache's keys and by
+inference, three times each.
+
+So a lowering cache (INCREMENTAL.md steps 3c–4) still has ~1.1–1.4s to take, less ~0.15s of
+loading records (2026-11-18 above) and some of verify's 0.13–0.17s too, since a stub has no
+body to verify: an edited server build of **~1.3–1.6s** from 2.68s. Next after it is
+inference at ~0.4–0.5s, nearly all of it parsing modules and reading their interfaces. The
+cheap ones: reading each source once instead of three times (~3%), and `emit_program`'s
+setup, which is whole-program work redone for every module the cache already has (~0.2s).

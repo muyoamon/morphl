@@ -275,6 +275,10 @@ cached alone. An edit to `types.mpl` invalidates every
 module importing it and gains little. An edit to `lower.mpl` re-lowers `lower`,
 `compiler`, `drive` and the entry and loads the rest.
 
+Measured again with emitted text cached (PERF.md, 2026-11-19): an edited server build is
+2.68s, of which lowering the modules is 43–56% (~1.1–1.4s) and the rest no more than ~0.5s
+apiece (inference, emit's setup, verify). A lowering cache would take it to ~1.3–1.6s.
+
 ## Risks
 
 - A fact left out of the record. Step 3's assertion build and step 4 are there for this.
