@@ -406,6 +406,19 @@ $decl t31 $call check ("a module used as a value keeps its record",
   $call not ($call eq_str ($call body0 ("$decl M $import \"modval_util\"  $decl get $func () M  $decl main $func () 0 "),
                            "(do (call (prim init:modval_util) ) (block))")))
 
+// A module *member* that is a record keeps it although nothing in this program reads it: a
+// program importing the module through another could, and emptying it here made the
+// module's text depend on its importers (INCREMENTAL.md 3a).
+$decl body_named $func ($decl fs IR.fns.node, $decl nm "") $match fs (
+  $case {$prop tag "cons"} $if ($call eq_str (fs.head.name, nm)) ($call IR.show (fs.head.body))
+                               ($call body_named ($call IR.fns.val (fs.tail), nm)),
+  $case fs "none"
+)
+$decl t31b $call check_str ("a module member's record is kept though nothing reads it",
+  $call body_named (($call lowered_at ("$decl M $import \"modval_util\"  $decl main $func () M.k ",
+      fx)).funcs, "Q"),
+  "(do (call (prim init:modval_inner) ) (block [0 (global 3)]))")
+
 // §3.4's defaults come from the callee's definition, so a short call through a
 // function *value* has nowhere to take them from. Lowered as written it was a call with
 // an argument missing — a wrong answer, not a refusal — so it is reported.

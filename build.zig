@@ -1711,7 +1711,8 @@ pub fn build(b: *std.Build) void {
     // when the module is loaded and rendered again from the finished program (`lcheck.mpl`,
     // `L.lc_leave`). A difference is a fact that changes after the module's own lowering,
     // which a record loaded instead of lowering would get wrong. `drop_records` emptying a
-    // record nothing reads is counted apart. Step 3b's read log (`L.lc_hit`) lists every
+    // record nothing reads is counted apart, and must not happen to a module member's record:
+    // whether another output reads it is the program's business. Step 3b's read log (`L.lc_hit`) lists every
     // table entry one load wrote and another read; a rank another load drew from a module's
     // counter must name nothing outside `mpl_req`. Over the language server, about 4s.
     const lcheck_step = b.step("test-lcheck", "Check each module's record against the finished program");
@@ -1735,6 +1736,7 @@ pub fn build(b: *std.Build) void {
             lc_run.setCwd(b.path("."));
             lc_run.has_side_effects = true;
             lc_run.expectStdOutMatch(", differences: 0,");
+            lc_run.expectStdOutMatch(", emptied by drop_records: 0,");
             lc_run.expectStdOutMatch(", ranks drawn across loads outside mpl_req: 0\n");
             lc_run.expectExitCode(0);
             lcheck_step.dependOn(&lc_run.step);

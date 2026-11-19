@@ -10077,10 +10077,23 @@ $decl minus_ints $func ($decl xs IR.ints.node, $decl ys IR.ints.node, $decl acc 
   $case xs acc
 )
 
+// The candidates that are module members (`pub`). Another module may read one, and whether
+// one does is a fact about the program, not the module: emptying it by this program's reads
+// made `ir.c` and `types.c` depend on whether `compiler` was imported (INCREMENTAL.md 3a).
+// So a member's record is a root, and a module's text stays a function of its closure.
+$decl pub_cands $func ($decl fs IR.fns.node, $decl i 0, $decl cs IR.ints.node,
+                       $decl acc IR.ints.node) $match fs (
+  $case {$prop tag "cons"}
+    $call pub_cands ($call IR.fns.val (fs.tail), $call add (i, 1), cs,
+        $if ($call and (fs.head.pub, $call mem_int (cs, i))) ($call IR.ints.cons (i, acc)) acc),
+  $case fs acc
+)
+
 $decl drop_records $func ($decl st proto_lst, $decl all IR.fns.node) {
   $decl cs   $call rec_cands (all, 0, IR.ints.nil)
   $decl ret  $if ($call IR.ints.is_nil (cs)) all {
-    $decl roots $call rec_roots (all, 0, cs, IR.ints.nil)
+    $decl read  $call rec_roots (all, 0, cs, IR.ints.nil)
+    $decl roots $call new_ints ($call pub_cands (all, 0, cs, IR.ints.nil), read, read)
     $decl kept  $call rec_close (all, cs, roots, roots)
     $decl dead  $call minus_ints (cs, kept, IR.ints.nil)
     $decl eid   $call intern (st, $call T.t_block (T.fields.nil, T.props.nil))

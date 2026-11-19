@@ -141,9 +141,14 @@ when loaded and when finished**, except for one pass:
   `$decl IR $import "ir"` reads `ir.T` and `ir.P`, and `compiler.T` and `ir.T` read
   `types.P`. So in a program that imports `ir` without `compiler`, `ir.c` and `types.c`
   differ — a dependence on the importer that step 1's stub/server pair could not show,
-  because both import `compiler`. `module_value.mpl` has two. A cached output must either
-  fix the decision per module (never empty a member's record, at the cost in size this file
-  records for `drop_records`) or put the decision in its key.
+  because both import `compiler`. `module_value.mpl` has two. **Fixed per module since**: a
+  member's record is a root of `drop_records` (`pub_cands`), so it is never emptied, and
+  `test-lcheck` checks none is (", emptied by drop_records: 0,"). Emitting a program that
+  imports `ir` and one that imports `ir` and `compiler` now gives the same `ir.c` and
+  `types.c` (before, three outputs differed). The cost: the server's C 7,891,394 → 8,449,461
+  bytes (+7.1%), its emit 3.78s → 3.89s (medians of five), the compiler's own 7.33 → 7.96 MB.
+  Keeping the records also took `compiler`'s `dedup_go` past an 8 MB stack: its recursion
+  was inside `$decl` blocks, a frame per guarded block; it is tail calls now.
 
 What loading adds, per table, for the server's modules (from `lcheck`'s output): types,
 lifted functions, modules (the file, its specialisations, its block literals), `opaqs`,

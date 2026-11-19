@@ -267,22 +267,27 @@ $decl block_end $func ($decl s "", $decl n 0, $decl i 0)
            ($call block_end (s, n, $call add (i, 1))))
       n
 // Text `s` from `i` on, the pieces kept newest first onto `acc`, a piece starting at `from`.
+// Every recursive call is a tail call: one inside a `$decl` block held a frame per guarded
+// block, and the compiler's own output has ~24,000 of them, at the edge of an 8 MB stack.
+// `dedup_at` and `dedup_blk` take what a block would have bound as parameters instead.
+$fwd dedup_go
+// At a guard opening at `i`, its line ending at `le`.
+$decl dedup_blk $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
+                       $decl acc E.strs.node, $decl key "", $decl be 0)
+  $if ($call lt (-1, ($call E.nm_get (seen, key)).idx))
+      ($call dedup_go (s, n, be, be, seen, $call E.strs.cons ($call slice (s, from, i), acc)))
+      ($call dedup_go (s, n, be, from, $call E.nm_add (seen, key, 0), acc))
+$decl dedup_at $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
+                      $decl acc E.strs.node, $decl le 0)
+  $call dedup_blk (s, n, i, from, seen, acc,
+      $call slice (s, $call add (i, $call len (guard_open)), le), $call block_end (s, n, le))
 $decl dedup_go $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
                       $decl acc E.strs.node)
   $if ($call lt (i, n))
-      ($if ($call P.and ($call eq_int ($call byte (s, i), 35), $call at_line (s, i))) {
-         $decl ret2 $if ($call has_at (s, i, guard_open)) {
-             $decl le   $call line_end (s, n, i)
-             $decl key  $call slice (s, $call add (i, $call len (guard_open)), le)
-             $decl be   $call block_end (s, n, le)
-             $decl dup  $call lt (-1, ($call E.nm_get (seen, key)).idx)
-             $decl ret3 $if dup
-                 ($call dedup_go (s, n, be, be, seen,
-                      $call E.strs.cons ($call slice (s, from, i), acc)))
-                 ($call dedup_go (s, n, be, from, $call E.nm_add (seen, key, 0), acc))
-           }.ret3
-           ($call dedup_go (s, n, $call add (i, 1), from, seen, acc))
-       }.ret2
+      ($if ($call P.and ($call eq_int ($call byte (s, i), 35), $call at_line (s, i)))
+           ($if ($call has_at (s, i, guard_open))
+                ($call dedup_at (s, n, i, from, seen, acc, $call line_end (s, n, i)))
+                ($call dedup_go (s, n, $call add (i, 1), from, seen, acc)))
            ($call dedup_go (s, n, $call add (i, 1), from, seen, acc)))
       ($call E.strs.cons ($call slice (s, from, n), acc))
 $decl sole_text $func ($decl e proto_emitted) {
