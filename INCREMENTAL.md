@@ -1,6 +1,6 @@
 # Incremental lowering: a cache of what an unchanged module lowered to
 
-Status: design. Steps 1, 2, 3a and 3b are done (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
+Status: design. Steps 1, 2, 3a and 3b are done, and the record holds what 3b found (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
 compiler (`1f483cd`), `mplc build morphl-lsp` in a warm copy of the repository.
 
 ## Why
@@ -193,6 +193,24 @@ another load drew from a counter, none names a non-member function outside `mpl_
 (", ranks drawn across loads outside mpl_req: 0"). Drawn over every rank instead of only the
 crossing ones, the same check matches 228 functions, so it can fire. It holds by step 1's rule:
 a function made outside its file's own load is requested code.
+
+**The record holds the three since** (`lc_ctor`, `lc_recvfn`, `lc_modfacts`): a `c` line
+after a constructor's member with its whole `ctor_ent` (six types, `drop` and `fn` by key),
+a `q` line after a member that captures its receiver, and per module an `R` line for its
+receiver binding and an `o` line per prop identity registered against it. Writing them
+showed the larger gap: **a load makes many modules besides its file's** — every
+specialisation and every block literal with props — and the 3a record covered the file's
+alone. The server's 21 loads make 692 modules, 671 of them inside a load (`lower` 168,
+`types` 105, `ir` 89), and an importer reaches them through the memo and through `opaqs`.
+Each now gets a record of its own (`sub`, `lc_subs`: the module ids the load made, less those
+its nested loads made), and the comparison matches members by name, with every type as its
+index in the finished table, because a member lowered later shifts every type position
+after it. Over the server and the fixtures **nothing differs**; the server's records hold
+835 `o` lines, 43 `R` lines and 2 `c` lines. What changes after a load is only members
+lowered on first projection by another load (73 in the server, 8 across the fixtures),
+which are requested code; no identity is registered and no record type settles after its
+load. In the server every member that captures its receiver is one of those 73, so its `q`
+lines are in the fixtures' records only.
 
 Some reads run inwards, from a load nested inside the writer's, of what the writer did
 before importing it: two constructor records `fmt`'s load wrote before its `$import

@@ -1,8 +1,11 @@
 // `lcheck <file.mpl> [root…]` — INCREMENTAL.md step 3's checking build. Lowers the program
 // as `check` does with `lstate.lcheck` set, so `load_items` writes each module's record down
 // when the module is loaded (`L.lc_leave`); then renders every record again from the finished
-// program and compares the two, line by line and type by type. A difference is a fact read of
-// a module from outside it that changed after the module's own lowering. It also prints what
+// program and compares the two, the header line by line and the members by name, each type as
+// its index in the finished table. A record covers every module a load made itself, its
+// file's and the specialisations and block literals it built (`sub`). A difference is a fact
+// read of a module from outside it that changed after the module's own lowering; a member
+// lowered later, on first projection, is requested code and counted apart. It also prints what
 // loading each module added to each whole-program table, which is what a cache hit would
 // have to reproduce. The roots default to `stage1` and `.`.
 //
@@ -54,52 +57,158 @@ $decl report $func ($decl key "", $decl what "")
   $do ($set bad ($call add ($call ival (bad), 1)))
       ($call nl ($call concat ("  DIFF ", $call concat (key, $call concat (": ", what)))))
 
-$decl cmp_lines $func ($decl key "", $decl a I.strs.node, $decl b I.strs.node) $match a (
-  $case {$prop tag "cons"} $match b (
-    $case {$prop tag "cons"}
-      $do ($if ($call eq_str (a.head, b.head)) 0
-              ($call report (key, $call concat ("loaded  ", $call concat (a.head,
-                  $call concat ("\n         finished ", b.head))))))
-          ($call cmp_lines (key, $call I.strs.val (a.tail), $call I.strs.val (b.tail))),
-    $case b ($call report (key, $call concat ("only when loaded: ", a.head)))
-  ),
-  $case a $match b (
-    $case {$prop tag "cons"} ($call report (key, $call concat ("only when finished: ", b.head))),
-    $case b 0
-  )
+// How many of the records are of modules a load made besides its file's (`L.lcrec`'s `sub`).
+$decl nsubs $mut $alloc 0
+// Comparing a record as loaded with it finished, members by name. Every type reference is
+// replaced by the type itself (`ty_at`), since a member lowered later shifts every index.
+$decl split_tabs $func ($decl s "", $decl i 0, $decl from 0, $decl acc I.strs.node)
+  $if ($call P.not ($call lt (i, $call len (s))))
+      ($call I.strs.reverse ($call I.strs.cons ($call slice (s, from, i), acc), I.strs.nil))
+      ($if ($call eq_str ($call slice (s, i, $call add (i, 1)), "\t"))
+           ($call split_tabs (s, $call add (i, 1), $call add (i, 1),
+                $call I.strs.cons ($call slice (s, from, i), acc)))
+           ($call split_tabs (s, $call add (i, 1), from, acc)))
+// A type reference as the type's index in the finished table (`L.intern`): types are one
+// index there exactly when `T.same`, and writing them out took 8 GB on the server.
+$decl lst $mut $alloc L.proto_lst
+$decl ty_at $func ($decl tys T.tys.node, $decl f "", $decl k 0) {
+  $decl v   $call str_to_int (f)
+  $decl ret $match v (
+      $case {$prop tag "some"} ($call concat ("t", $call int_to_str ($call L.intern (lst,
+          $call T.tys.nth (tys, $call add (v.v, k)))))),
+      $case v f)
+}.ret
+// Whether field `k` of a line of kind `kd` is a type reference (`L.lc_render`'s format).
+$decl is_tyf $func ($decl kd "", $decl k 0, $decl f2 "") $if ($call eq_str (kd, "m"))
+    ($if ($call eq_str (f2, "none")) false
+         ($call P.or ($call eq_int (k, 3), $call P.or ($call eq_int (k, 12), $call lt (13, k)))))
+    ($if ($call eq_str (kd, "r")) ($call eq_int (k, 1))
+    ($if ($call P.or ($call eq_str (kd, "R"), $call eq_str (kd, "q"))) ($call eq_int (k, 2))
+         false))
+$decl inl_fields $func ($decl tys T.tys.node, $decl fs I.strs.node, $decl kd "", $decl f2 "",
+                        $decl k 0, $decl acc I.strs.node) $match fs (
+  $case {$prop tag "cons"} {
+    $decl f   fs.head
+    $decl v   $if ($call P.and ($call eq_str (kd, "c"), $call eq_int (k, 1)))
+                  ($call concat ($call ty_at (tys, f, 0), $call concat (" | ", $call concat (
+                  $call ty_at (tys, f, 1), $call concat (" | ", $call concat ($call ty_at (tys, f, 2),
+                  $call concat (" | ", $call concat ($call ty_at (tys, f, 3), $call concat (" | ",
+                  $call concat ($call ty_at (tys, f, 4), $call concat (" | ",
+                  $call ty_at (tys, f, 5))))))))))))
+                  ($if ($call is_tyf (kd, k, f2)) ($call ty_at (tys, f, 0)) f)
+    $decl ret $call inl_fields (tys, $call I.strs.val (fs.tail), kd, f2, $call add (k, 1),
+                  $call I.strs.cons ($call concat (v, "\t"), acc))
+  }.ret,
+  $case fs ($call P.join_strs ($call I.strs.reverse (acc, I.strs.nil)))
 )
-$decl cmp_tys $func ($decl key "", $decl a T.tys.node, $decl b T.tys.node, $decl k 0) $match a (
-  $case {$prop tag "cons"} $match b (
-    $case {$prop tag "cons"}
-      $do ($if ($call T.same (a.head, b.head)) 0
-           ($if ($call T.same (b.head, $call T.t_block (T.fields.nil, T.props.nil)))
-                ($set emptied ($call add ($call ival (emptied), 1)))
-              ($call report (key, $call concat ("type ", $call concat ($call int_to_str (k),
-                  $call concat (": ", $call concat ($call T.show (a.head),
-                  $call concat (" became ", $call T.show (b.head))))))))))
-          ($call cmp_tys (key, $call T.tys.val (a.tail), $call T.tys.val (b.tail),
-              $call add (k, 1))),
-    $case b ($call report (key, "fewer types when finished"))
-  ),
-  $case a $match b ($case {$prop tag "cons"} ($call report (key, "more types when finished")),
-                    $case b 0)
+$decl inline_all $func ($decl tys T.tys.node, $decl ls I.strs.node, $decl acc I.strs.node)
+    $match ls (
+  $case {$prop tag "cons"} {
+    $decl fs  $call split_tabs (ls.head, 0, 0, I.strs.nil)
+    $decl kd  $call I.strs.nth (fs, 0)
+    $decl f2  $if ($call lt (2, $call I.strs.length (fs, 0))) ($call I.strs.nth (fs, 2)) ""
+    $decl ret $call inline_all (tys, $call I.strs.val (ls.tail),
+                  $call I.strs.cons ($call inl_fields (tys, fs, kd, f2, 0, I.strs.nil), acc))
+  }.ret,
+  $case ls ($call I.strs.reverse (acc, I.strs.nil))
 )
+// A record's lines split into its header (before the first member) and its members, each
+// a member's `m` line with the lines after it, by name.
+$decl chunk    $func ($decl n "", $decl t "") { $decl name n  $decl text t }
+$decl proto_ch $call chunk ("", "")
+$decl chunks   $specialize P.list proto_ch
+$decl recp     $func ($decl h I.strs.node, $decl c chunks.node) { $decl head h  $decl mems c }
+$decl starts $func ($decl s "", $decl p "")
+  $if ($call lt ($call len (s), $call len (p))) false
+      ($call eq_str ($call slice (s, 0, $call len (p)), p))
+$decl mname $func ($decl l "") $call I.strs.nth ($call split_tabs (l, 0, 0, I.strs.nil), 1)
+$decl split_rec $func ($decl ls I.strs.node, $decl hd I.strs.node, $decl cur "", $decl txt "",
+                       $decl acc chunks.node) $match ls (
+  $case {$prop tag "cons"}
+    $if ($call starts (ls.head, "m\t"))
+        ($call split_rec ($call I.strs.val (ls.tail), hd, $call mname (ls.head), ls.head,
+             $if ($call eq_str (cur, "")) acc ($call chunks.cons ($call chunk (cur, txt), acc))))
+        ($if ($call eq_str (cur, ""))
+             ($call split_rec ($call I.strs.val (ls.tail), $call I.strs.cons (ls.head, hd), cur,
+                  txt, acc))
+             ($call split_rec ($call I.strs.val (ls.tail), hd, cur,
+                  $call concat (txt, $call concat ("\n", ls.head)), acc))),
+  $case ls ($call recp (hd, $if ($call eq_str (cur, "")) acc
+                                ($call chunks.cons ($call chunk (cur, txt), acc))))
+)
+$decl ch_find $func ($decl xs chunks.node, $decl n "") $match xs (
+  $case {$prop tag "cons"} $if ($call eq_str (xs.head.name, n)) xs ($call ch_find (xs.tail, n)),
+  $case xs xs
+)
+// Members not lowered when the module was loaded and lowered since (`none` then): a module's
+// block or specialisation member lowered on first projection, which is requested code.
+$decl later    $mut $alloc 0
+// Prop identities registered, and record types settled, after the load.
+$decl later_o  $mut $alloc 0
+$decl settled  $mut $alloc 0
+$decl cmp_head $func ($decl key "", $decl xs I.strs.node, $decl ys I.strs.node,
+                      $decl back P.boolean)
+    $match xs (
+  $case {$prop tag "cons"}
+    $do ($if ($call I.mem_str (ys, xs.head)) 0
+           ($if back
+                ($if ($call starts (xs.head, "o\t"))
+                     ($set later_o ($call add ($call ival (later_o), 1)))
+                ($if ($call P.and ($call starts (xs.head, "r\t"), $call I.mem_str (ys, "r\t-\t")))
+                     ($set settled ($call add ($call ival (settled), 1)))
+                     ($call report (key, $call concat ("only when finished: ", xs.head)))))
+                ($if ($call P.and ($call eq_str (xs.head, "r\t-\t"), $call P.not (back))) 0
+                     ($call report (key, $call concat ("only when loaded: ", xs.head))))))
+        ($call cmp_head (key, $call I.strs.val (xs.tail), ys, back)),
+  $case xs 0
+)
+$decl cmp_mems $func ($decl key "", $decl xs chunks.node, $decl ys chunks.node,
+                      $decl back P.boolean)
+    $match xs (
+  $case {$prop tag "cons"} {
+    $decl h   $call ch_find (ys, xs.head.name)
+    $decl t   xs.head.text
+    $decl w   $match h (
+        $case {$prop tag "cons"}
+          $if ($call P.or (back, $call eq_str (h.head.text, t))) 0
+          ($if ($call starts (t, $call concat ("m\t", $call concat (xs.head.name, "\tnone"))))
+               ($set later ($call add ($call ival (later), 1)))
+          ($if ($call I.mem_str ($call split_tabs (h.head.text, 0, 0, I.strs.nil),
+                   $call concat ("t", $call int_to_str ($call L.intern (lst,
+                   $call T.t_block (T.fields.nil, T.props.nil))))))
+               ($set emptied ($call add ($call ival (emptied), 1)))
+               ($call report (key, $call concat ("loaded  ", $call concat (t,
+                   $call concat ("\n         finished ", h.head.text))))))),
+        $case h ($call report (key, $call concat ($if back "only when finished: "
+                     "only when loaded: ", t)))
+      )
+    $decl ret $call cmp_mems (key, xs.tail, ys, back)
+  }.ret,
+  $case xs 0
+)
+$decl cmp_rec $func ($decl key "", $decl a I.strs.node, $decl b I.strs.node) {
+  $decl ra  $call split_rec (a, I.strs.nil, "", "", chunks.nil)
+  $decl rb  $call split_rec (b, I.strs.nil, "", "", chunks.nil)
+  $decl h1  $call cmp_head (key, $call I.strs.val (ra.head), $call I.strs.val (rb.head), false)
+  $decl h2  $call cmp_head (key, $call I.strs.val (rb.head), $call I.strs.val (ra.head), true)
+  $decl m1  $call cmp_mems (key, $call chunks.val (ra.mems), $call chunks.val (rb.mems), false)
+  $decl ret $call cmp_mems (key, $call chunks.val (rb.mems), $call chunks.val (ra.mems), true)
+}.ret
 
 $decl check_recs $func ($decl st L.proto_lst, $decl top IR.fns.node, $decl xs L.lcrec_list.node,
                         $decl n 0) $match xs (
   $case {$prop tag "cons"} {
     $decl r    xs.head
-    $decl hit  $call L.find_mod_path (st.mods, r.key)
-    $decl now  $match hit ($case {$prop tag "cons"} ($call L.lc_render (st, hit.head.id, top, true)),
-                           $case hit "")
+    $decl now  $call L.lc_render (st, r.mid, top, true)
     $decl a    $call decode (r.text, 0, 0, I.strs.nil)
     $decl b    $call decode (now, 0, 0, I.strs.nil)
-    $decl p    $call nl ($call concat (r.key, $call concat ("  ", $call concat ($call int_to_str (
-                   $call I.strs.length (a.lines, 0)), $call concat (" lines, ", $call concat (
-                   $call int_to_str ($call T.tys.length (a.tys, 0)), $call concat (" types; adds ",
-                   r.delta)))))))
-    $decl c1   $call cmp_lines (r.key, a.lines, b.lines)
-    $decl c2   $call cmp_tys (r.key, a.tys, b.tys, 0)
+    $decl ns   $if r.sub ($set nsubs ($call add ($call ival (nsubs), 1))) 0
+    $decl p    $if r.sub () ($call nl ($call concat (r.key, $call concat ("  ", $call concat (
+                   $call int_to_str ($call I.strs.length (a.lines, 0)), $call concat (" lines, ",
+                   $call concat ($call int_to_str ($call T.tys.length (a.tys, 0)), $call concat (
+                   " types; adds ", r.delta))))))))
+    $decl c1   $call cmp_rec (r.key, $call inline_all (a.tys, a.lines, I.strs.nil),
+                   $call inline_all (b.tys, b.lines, I.strs.nil))
     $decl ret  $call check_recs (st, top, $call L.lcrec_list.val (xs.tail), $call add (n, 1))
   }.ret,
   $case xs n
@@ -146,23 +255,27 @@ $decl owner $func ($decl xs L.lcrec_list.node, $decl t 0, $decl p 0, $decl best 
                    $decl bb -1, $decl ba 0) $match xs (
   $case {$prop tag "cons"} {
     $decl r   xs.head
+    $decl ret $if r.sub ($call owner ($call L.lcrec_list.val (xs.tail), t, p, best, bb, ba)) {
     $decl b   $call IR.ints.nth ($call IR.ints.val (r.blens), t)
     $decl a   $call IR.ints.nth ($call IR.ints.val (r.alens), t)
     $decl in  $call P.and ($call P.not ($call lt (p, b)), $call lt (p, a))
     $decl win $call P.and (in, $call P.or ($call lt (bb, b),
                   $call P.and ($call eq_int (bb, b), $call lt (a, ba))))
-    $decl ret $if win ($call owner ($call L.lcrec_list.val (xs.tail), t, p, r.ord, b, a))
-                  ($call owner ($call L.lcrec_list.val (xs.tail), t, p, best, bb, ba))
+    $decl ret2 $if win ($call owner ($call L.lcrec_list.val (xs.tail), t, p, r.ord, b, a))
+                   ($call owner ($call L.lcrec_list.val (xs.tail), t, p, best, bb, ba))
+    }.ret2
   }.ret,
   $case xs best
 )
 $decl key_of $func ($decl xs L.lcrec_list.node, $decl o 0) $match xs (
-  $case {$prop tag "cons"} $if ($call eq_int (xs.head.ord, o)) xs.head.key
+  $case {$prop tag "cons"} $if ($call P.and ($call P.not (xs.head.sub), $call eq_int (xs.head.ord,
+                               o))) xs.head.key
                                ($call key_of ($call L.lcrec_list.val (xs.tail), o)),
   $case xs "(entry)"
 )
 $decl key_of_s $func ($decl xs L.lcrec_list.node, $decl o "") $match xs (
-  $case {$prop tag "cons"} $if ($call eq_str ($call int_to_str (xs.head.ord), o)) xs.head.key
+  $case {$prop tag "cons"} $if ($call P.and ($call P.not (xs.head.sub), $call eq_str (
+                               $call int_to_str (xs.head.ord), o))) xs.head.key
                                ($call key_of_s ($call L.lcrec_list.val (xs.tail), o)),
   $case xs "(entry)"
 )
@@ -308,18 +421,25 @@ $decl main $func () {
     $decl xo    $call xr_out (fs, $call I.strs.val (xranks), 0)
     $decl xr    $call outside_reads (fs, fs, $call L.rec_cands (fs, 0, IR.ints.nil), 0)
     $decl le    $call Pa.diags.length ($call Pa.diags.val (st.errs), 0)
+    $decl sl    $set lst st
     $decl n     $call check_recs (st, $call IR.fns.val (prog.funcs),
                     $call L.lcrec_list.reverse ($call L.lcrec_list.val (st.lcrecs),
                         L.lcrec_list.nil), 0)
+    $decl lt0   $call nl ($call concat ("after load: members lowered ", $call concat (
+                    $call int_to_str ($call ival (later)), $call concat (", identities registered ",
+                    $call concat ($call int_to_str ($call ival (later_o)), $call concat (
+                    ", record types settled ", $call int_to_str ($call ival (settled))))))))
     $decl ret2  $call concat ("lower errors: ", $call concat ($call int_to_str (le),
-                    $call concat (", modules: ", $call concat ($call int_to_str (n),
+                    $call concat (", modules: ", $call concat ($call int_to_str (n), $call concat (
+                    " (", $call concat ($call int_to_str ($call ival (nsubs)), $call concat (
+                    " made inside a load)",
                     $call concat (", differences: ", $call concat ($call int_to_str ($call ival (bad)),
                     $call concat (", emptied by drop_records: ", $call concat ($call int_to_str ($call ival (emptied)),
                     $call concat (", records read from another output: ", $call concat (
                     $call int_to_str (xr), $call concat (", reads across loads but mods: ",
                     $call concat ($call int_to_str ($call ival (crossed)), $call concat (
                     ", ranks drawn across loads outside mpl_req: ",
-                    $call int_to_str (xo))))))))))))))
+                    $call int_to_str (xo)))))))))))))))))
   }.ret2
   $decl w     $call nl (ret)
   $decl out   ""
