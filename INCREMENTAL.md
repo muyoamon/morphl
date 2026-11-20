@@ -1,6 +1,6 @@
 # Incremental lowering: a cache of what an unchanged module lowered to
 
-Status: design. Steps 1, 2, 3a and 3b are done, the record holds what 3b found, emitted text is cached per module (3c, first piece), a record reads back into the tables it describes (3c, second piece), and a program lowered with every module read from its record emits the same (3c, third piece) (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
+Status: design. Steps 1, 2, 3a and 3b are done, the record holds what 3b found, emitted text is cached per module (3c, first piece), a record reads back into the tables it describes (3c, second piece), a program lowered with every module read from its record emits the same (3c, third piece), and `mplc build` reads an unchanged module from its record (3c, fourth piece: an edited server build 2.85s → 1.35s, PERF.md 2026-11-20) (step 2: PERF.md, 2026-11-17, −3.4% on an edited build). Measurements are from 2026-11-17, on the committed
 compiler (`1f483cd`), `mplc build morphl-lsp` in a warm copy of the repository.
 
 ## Why
@@ -338,11 +338,70 @@ which of a `μ` and its unrolling is the struct and which the alias (by name now
 definitions beside `main`, the trampoline's argument union, and the shared `nodrop` function,
 whose rank was its type's table index (its content hash now).
 
-What is left before a build can use this: writing records (and their emit facts) in `mplc
-build` and reading them on a hit, `verify` and emit leaving stubs' bodies alone outside the
-cached outputs, and measuring what reading records costs against lowering. Re-lowering a
+What was left before a build could use this is the fourth piece, below. `verify` needed nothing:
+a stub's body is a unit. Emit needed nothing either, since a stub's module is always one whose
+outputs are cached. Re-lowering a
 load's own specialisations' members is a cost a hit pays; `K` lines are exercised by no
 program here (dropping them changes nothing), since that re-lowering redraws most counters.
+
+#### 3c, fourth piece: `mplc build` lowers through records (done)
+
+`mplc build` lowers through `C.check_rec`. It sets `lstate.lcheck`, so every load lowered writes
+its record, and it reads a load from its record wherever the build hands it one. After emit,
+`C.emit_rec` adds emit's facts to the records written, and each one is kept beside the module's
+emitted text as `obj/<key>.l` (`lr_store`, the same key). A record file holds one load: its own
+record, its requests and facts, then the record of each module it made.
+
+**A module is read from its record only when everything it imports is** (`lr_hits`, which
+decides each module after its imports). A record names its imports' functions by key, and only
+another record's stubs are registered under one. So a module lowered in full under a record that
+names it would leave the reference unresolved (`lowering record: nothing holds …`, a check
+error). Keys are Merkle hashes, so an unchanged module's imports are unchanged too. In practice
+the rule only adds a condition when a record is missing.
+
+**A load read from its record is still entered and left** (`lc_leave`'s `hit`), with no text.
+Its interval is then a kid of the load around it, so the modules it made are not taken for that
+load's own sub-records.
+
+A record is used only when the module's emitted text is cached too, so stubs are always in
+outputs emit is not asked for. Records are named on the target's `.used` record and pruned with
+the objects. `tools/ecache_check.sh` (`zig build test-ecache`) now also checks that `main.c` and
+`mpl_req.c` are what lowering everything makes of them: the server is built with the unchanged
+modules read from records and must link from the same objects as a cold build. The check also
+requires that records were read, at least ten modules per build, because its first run passed
+with none read.
+
+**A record written in one program has to replay in another**, and `test-lcheck` cannot show
+that, because there every load replays in the order it was recorded. Three things were
+program-dependent, and each one failed a build:
+
+- **Imports.** A load's `E L` lines are the loads it made. A module that some other load had
+  already loaded when the record was written is not among them. So `std/mem`'s record had no
+  `E L std/list`, and in `json_test`, where `mem` is the first module to import `list`, the
+  replay never loaded `list`. A replay now loads the file's own top-level imports first
+  (`lc_imports`).
+- **Requests that found what they asked for.** A specialisation, a member of a lazily lowered
+  module (a specialisation's or a block literal's), a wrapper or a deferred prop read that
+  another load had made first was logged nowhere. In another program the replay then made
+  nothing, though the module's cached C calls it. Each is now logged too, once per load
+  (`rq_again`).
+- **What the requests made.** A record names modules by path and functions by key, and these
+  were resolved only among records. A specialisation the replay's requests made had never been
+  a record anywhere. Everything the requests make is now registered under its path and key
+  (`lc_newmods`, `lc_newfns`).
+
+`ecache_check` covers both cases: every std test is built through one shared cache, and a pair
+of programs where `x`'s record holds only requests that hit (`pa`, `pb`). Each has to link from
+the same objects as the same sequence of builds with the records deleted first.
+
+**Not against a build with nothing cached, and that is the emitted-text cache's defect, not
+this one.** `mpl_req.c`'s declarations are taken from the chunks that emitting the modules which
+missed produced (`with_decls`). Which declarations it gets therefore depends on which modules
+hit. With the committed compiler, `std/io_test` built after the other tests links a different
+`mpl_req.o` from `io_test` built alone. The only difference is that one declares `write` (named
+in a `/* write */` comment) and the other does not, and which of a μ and its unrolling is the
+struct. It builds and runs the same either way; it costs a recompile of `mpl_req.c` it did not
+need.
 
 ### Step 4: verification
 

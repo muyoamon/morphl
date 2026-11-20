@@ -1,5 +1,6 @@
 #!/bin/bash
-# The emitted-text cache (INCREMENTAL.md step 3c) against emitting everything.
+# The emitted-text and lowering caches (INCREMENTAL.md step 3c) against emitting and lowering
+# everything.
 #
 #   tools/ecache_check.sh <mplc> <workdir>
 #
@@ -9,7 +10,9 @@
 # a member and the server is built again, so `str` and what imports it miss and the rest hit. In
 # `b` the same edit is made first and the server is built once, with nothing cached. The two
 # servers must be linked from the same objects, which are named by their C's hash: so every
-# output the cache supplied is byte-identical to the one emitting would have made.
+# output the cache supplied is byte-identical to the one emitting would have made, and `main.c`
+# and `mpl_req.c`, which no cache holds, are what lowering everything would have made of them
+# with the unchanged modules read from their lowering records.
 #
 # First, the premise the cache rests on, directly: every std test, the server, the stub and
 # every fixture that imports something are emitted (`emit_files`), and a module's output must
@@ -47,8 +50,12 @@ build() {
   (cd "$w/$1" && ulimit -v 8000000 && ulimit -c 0 && "$mplc" build "$2" > build.log 2>&1) \
     || { cat "$w/$1/build.log"; fail "mplc build $2 in $1"; }
 }
-objs() { tail -n +3 "$w/$1/.morphl/obj/bin-morphl-lsp.used" | grep -v '\.e$' | sort; }
+objs() { tail -n +3 "$w/$1/.morphl/obj/bin-morphl-lsp.used" | grep -v '\.[el]$' | sort; }
 ents() { grep -c '\.e$' "$w/$1/.morphl/obj/bin-morphl-lsp.used"; }
+# The lowering records the last build read rather than wrote: named on its record, older than
+# the marker made before it.
+lrs() { (cd "$w/$1/.morphl/obj" && grep '\.l$' bin-morphl-lsp.used \
+         | while read -r f; do [ "$f" -nt "$w/mark" ] || echo "$f"; done | wc -l); }
 
 setup a
 setup b
@@ -70,14 +77,93 @@ bad=$(cd "$w/em" && md5sum */*.c | grep -v -e '/main\.c$' -e '/mpl_req\.c$' \
 [ -z "$bad" ] || fail "a module's output differs between programs: $bad"
 shared=$(cd "$w/em" && ls */*.c | sed 's|^[0-9]*/||' | sort | uniq -d | wc -l)
 build a stub
+touch "$w/mark"; sleep 1
 build a morphl-lsp
 n1=$(ents a)
+r1=$(lrs a)
 edit a
+touch "$w/mark"; sleep 1
 build a morphl-lsp
 n2=$(ents a)
+r2=$(lrs a)
 edit b
 build b morphl-lsp
 diff <(objs a) <(objs b) > "$w/objs.diff" || { cat "$w/objs.diff"; fail "a cached build used other objects"; }
+
+# Every std test through one cache, as `mplc test` builds them: each reads the records the tests
+# before it wrote, in programs that load modules in other orders. `d` builds the same tests in
+# the same order with every record removed before each, so its emitted-text cache goes through
+# the same states and every module is lowered; each test must link from the same objects.
+# (Not against a build with nothing cached: `mpl_req.c`'s declarations are taken from what
+# emitting the modules that missed cut, so they depend on which hit, records or not.)
+mkdir -p "$w/c" "$w/d" || fail "mkdir c d"
+for t in c d; do cp -r "$repo/stage1" "$repo/std" "$repo/lsp" "$repo/build.mpl" "$w/$t/" \
+  || fail "copy $t"; done
+(cd "$w/c" && ulimit -v 8000000 && ulimit -c 0 && "$mplc" test > test.log 2>&1) \
+  || { tail -5 "$w/c/test.log"; fail "mplc test through one cache"; }
+tests=$(sed -n 's/^mplc build: \([^ ]*\) -> .*/\1/p' "$w/c/test.log")
+[ "$(echo "$tests" | wc -w)" -ge 10 ] || fail "mplc test built few tests: $tests"
+nr=0
+for t in $tests; do
+  u=".morphl/obj/bin-$(echo "$t" | tr / -).used"
+  nr=$((nr + $(grep -c '\.l$' "$w/c/$u")))
+  find "$w/d/.morphl/obj" -maxdepth 1 -name '*.l' -delete 2>/dev/null
+  (cd "$w/d" && ulimit -v 8000000 && ulimit -c 0 && "$mplc" test "$t" > build.log 2>&1) \
+    || { cat "$w/d/build.log"; fail "mplc test $t in d"; }
+  diff <(tail -n +3 "$w/c/$u" | grep -v '\.[el]$' | sort) \
+       <(tail -n +3 "$w/d/$u" | grep -v '\.[el]$' | sort) > "$w/t.diff" \
+    || { cat "$w/t.diff"; fail "$t through the shared cache used other objects"; }
+done
+# What a record must ask for although its load found it made. `z` and `x` both specialise
+# `P.list` at `w`'s `foo` and call a member lowered on first use; in program `pa`, `z` is loaded
+# first and makes them, so `x`'s load only finds them. Program `pb` imports `x` alone, read from
+# its record: what `x`'s code calls must be made all the same. `g` builds the same two with the
+# records removed before `pb`, and `pb` must link from the same objects.
+pair() {
+  mkdir -p "$w/$1/src" || fail "mkdir $1"
+  cp -r "$repo/stage1" "$repo/std" "$w/$1/" || fail "copy $1"
+  printf '%s\n' '$decl P $import "prelude"' '$decl foo { $decl a 0  $decl b "" }' > "$w/$1/src/w.mpl"
+  for m in z x; do
+    printf '%s\n' '$decl P $import "prelude"' '$decl W $import "w"' \
+      "\$decl ${m}s \$specialize P.list W.foo" \
+      "\$decl ${m}n \$func () \$call ${m}s.length (\$call ${m}s.cons (W.foo, ${m}s.nil), 0)" \
+      > "$w/$1/src/$m.mpl"
+  done
+  printf '%s\n' '$decl Z $import "z"' '$decl X $import "x"' \
+    '$decl main $func () $call add ($call Z.zn (), $call mul (10, $call X.xn ()))' \
+    > "$w/$1/src/pa.mpl"
+  printf '%s\n' '$decl X $import "x"' '$decl main $func () $call X.xn ()' > "$w/$1/src/pb.mpl"
+  cat > "$w/$1/build.mpl" <<'EOF2'
+$decl B $import "std/build"
+$decl main $func () {
+  $decl p   $call B.project ()
+  $decl r   $call p.roots ($array ".")
+  $decl a   $call p.exe ("pa", "src/pa.mpl")
+  $decl a1  $call a.roots ($array ("stage1", "src"))
+  $decl b   $call p.exe ("pb", "src/pb.mpl")
+  $decl b1  $call b.roots ($array ("stage1", "src"))
+  $decl ret $call p.done ()
+}.ret
+EOF2
+}
+pair f
+pair g
+build f pa
+touch "$w/mark"; sleep 1
+build f pb
+[ "$(cd "$w/f" && ./.morphl/bin/pb)" = 1 ] || fail "pb read from records answers otherwise"
+pr=$(cd "$w/f/.morphl/obj" && grep '\.l$' bin-pb.used \
+     | while read -r f; do [ "$f" -nt "$w/mark" ] || echo "$f"; done | wc -l)
+[ "$pr" -ge 3 ] || fail "pb read $pr records"
+build g pa
+find "$w/g/.morphl/obj" -maxdepth 1 -name '*.l' -delete
+build g pb
+diff <(tail -n +3 "$w/f/.morphl/obj/bin-pb.used" | grep -v '\.[el]$' | sort) \
+     <(tail -n +3 "$w/g/.morphl/obj/bin-pb.used" | grep -v '\.[el]$' | sort) > "$w/p.diff" \
+  || { cat "$w/p.diff"; fail "pb through records used other objects"; }
 [ "$n1" -ge 10 ] && [ "$n2" -ge 10 ] || fail "the cache was barely used: $n1 and $n2 entries"
-echo "ecache_check: same $(objs a | wc -l) objects, $n1 then $n2 cache entries used;" \
+[ "$r1" -ge 10 ] && [ "$r2" -ge 5 ] || fail "few modules read from records: $r1 and $r2"
+echo "ecache_check: same $(objs a | wc -l) objects, $n1 then $n2 cache entries used," \
+     "$r1 then $r2 modules read from lowering records;" \
+     "$(echo "$tests" | wc -w) std tests through one cache, $nr records named;" \
      "$shared outputs shared by programs, each the same text in every one of $k"

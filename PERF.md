@@ -3569,3 +3569,52 @@ What this says about the plan:
 - So a build where every module hits lowers in ~0.35–0.4s instead of ~1.5s, **~4x**. On
   2026-11-19's edited server build above that is ~2.68s → ~1.6–1.7s, before verify leaves stubs
   alone.
+
+## `mplc build` lowers an unchanged module from its record: an edited server build 2.85s → 1.35s (2026-11-20)
+
+`mplc build` now writes every load's record beside its emitted text (`obj/<key>.l`) and reads a
+module from its record when its outputs and its record are cached and every module it imports
+is read from its record too (INCREMENTAL.md 3c, fourth piece). Measured in a warm copy of the
+repository: the server built once, then a comment appended to `lsp/morphl_lsp.mpl` before each
+build. Five builds per compiler, interleaved, in two copies of the tree:
+
+| | committed compiler | reading records |
+|---|---|---|
+| edited server build | 2.69–3.00s | **1.32–1.39s** |
+| cold server build (mostly `cc`) | 33.6s | 31.3s |
+| modules read from records | — | 21 of 21 |
+| objects compiled | 0 of 43 | 0 of 43 |
+
+No object was compiled in either column, so `main.c` and `mpl_req.c`, which no cache holds,
+come out byte for byte what lowering everything makes of them. `perf` on the build, `-F 4000`,
+inclusive:
+
+| phase | before (2026-11-19) | now |
+|---|---|---|
+| lowering (`lower_file`) | 1.1–1.4s | **0.42s**: replaying the loads 0.39s, of which reading the records 0.20s |
+| inference (`infer_file_c`, interface cache) | ~0.4–0.5s | 0.45s |
+| emit | ~0.25s | 0.16s |
+| verify | 0.13–0.17s | **0.02s**: a stub's body is a unit |
+| parse | | 0.13s |
+| the keys (`target_key`, `mk_go`) | | 0.15s |
+
+What is left is spread out now. Inference is the largest part (parsing every module and reading
+its interface), then reading records (the per-record `T` tables, 2026-11-19 above), then the keys,
+which read every source twice more.
+
+A build that misses pays for writing the records: about 0.3s of rendering on a cold server
+build, and on an edited one only for the modules it lowered.
+
+The first version read nothing, which is how it went unnoticed. Two bugs did it: the reader
+checked the first record of a file it had decoded newest first, and the writer reversed a file's
+records twice. Both builds still linked from the same objects, because a miss is lowered
+correctly. So `tools/ecache_check.sh` now counts the records each build read, and fails under
+ten. A third bug hid every `std` module: the key scan finds `$import` in a comment, so
+`std/core.mpl` named itself as an import and failed the closure rule. A module's dependency on
+itself is ignored now.
+
+Three more bugs showed only when a record written in one program was replayed in another
+(INCREMENTAL.md 3c, fourth piece). They were the missing imports, requests that hit, and what
+the requests made. The fixes add logging to every build that writes records: a request that
+finds what it asks for is logged once per load, found by a scan of the load's log. The
+measurements above include it.

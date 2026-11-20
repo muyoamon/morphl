@@ -40,6 +40,7 @@ $decl IR $import "ir"
 $decl L  $import "lower"
 $decl E  $import "emit"
 $decl V  $import "verify"
+$decl Y  $import "tyio"
 
 // §8's operations that allocate a string, reached through `$primitives` (TEXT.md).
 $decl concat     $primitives.concat
@@ -406,6 +407,52 @@ $decl check $func ($decl p proto_parsed)
           p.cache))
       ($call checked (empty_program, $call Pa.diags.val (p.diagnostics)))
 
+// `check` reading a load from its record where `recs` holds one (INCREMENTAL.md 3c,
+// `L.lc_replay`) and writing a record of every other load (`lstate.lcheck`): what `mplc build`
+// lowers through. `recs` are whole loads, each its own record and those of the modules it made
+// (`sub`), the records of one load sharing an `ord` no other load's has. The lowering state is
+// kept for the records it wrote, which want emit's facts before they are stored (`emit_rec`).
+$decl lcrec  L.lcrec
+$decl lcrecs L.lcrec_list
+$decl proto_lcrec L.proto_lcrec
+$decl lowered_r $func ($decl c proto_checked, $decl s L.proto_lst) { $decl checked c  $decl st s }
+$decl proto_lowered $call lowered_r (proto_checked, $call L.lstate ())
+$decl lower_rec $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl base "",
+    $decl path "", $decl ua I.strs.node, $decl roots I.strs.node, $decl ms Pa.srcs.node,
+    $decl recs L.lcrec_list.node) {
+  $decl st    $call L.lstate ()
+  $decl uas   $set st.ualloc ua
+  $decl srs   $set st.srcs ms
+  $decl rts   $set st.roots roots
+  $decl named $set st.entry ($call Pa.mod_name (path, base, roots))
+  $decl on    $set st.lcheck true
+  $decl rp    $do ($set L.lc_rep true) ($do ($set L.lc_rrecs recs) ($set L.lc_x ($call L.lcx ())))
+  $decl prims $call L.prims_from (I.root_env, L.benv.nil)
+  $decl prog  $call L.lower_file (st, items, fty, prims, base)
+  $decl off   $do ($set L.lc_rep false) ($set L.lc_rrecs L.lcrec_list.nil)
+  // A reference a record names that no record holds: the records are not closed, and the
+  // program lowered from them is not one.
+  $decl ms2   $call I.strs.val (($call L.lcx_val (L.lc_x)).miss)
+  $decl es    $match ms2 (
+      $case {$prop tag "cons"}
+        $call Pa.diags.cons ($call Pa.diag ($call concat ("lowering record: nothing holds ",
+            ms2.head), 0, 0, path), $call Pa.diags.val (st.errs)),
+      $case ms2 ($call Pa.diags.val (st.errs)))
+  $decl ret   $call lowered_r ($call checked (prog, es), st)
+}.ret
+$decl check_rec $func ($decl p proto_parsed, $decl recs L.lcrec_list.node)
+  $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics))) {
+    $decl items $call Pa.nodes.val (p.ast)
+    $decl r     $call infer_ok (items, p.base, p.path, $call I.strs.val (p.roots), p.cache)
+    $decl ret2  $if ($call Pa.diags.is_nil ($call Pa.diags.val (r.diagnostics)))
+        ($call lower_rec (items, r.ty, p.base, p.path, $call I.strs.val (r.ualloc),
+            $call I.strs.val (p.roots), $call Pa.srcs.val (r.srcs), recs))
+        ($call lowered_r ($call checked (empty_program, $call Pa.diags.val (r.diagnostics)),
+            $call L.lstate ()))
+  }.ret2
+  ($call lowered_r ($call checked (empty_program, $call Pa.diags.val (p.diagnostics)),
+       $call L.lstate ()))
+
 // ------------------------------------------------------------------ verify
 //
 // §9.2: a pass is ordinary code, so it can be wrong, and this is how a
@@ -431,12 +478,79 @@ $decl ehits E.ehits
 $decl emitted_h $func ($decl fs IR.ofiles.node, $decl d Pa.diags.node, $decl n Pa.diags.node,
                        $decl dy E.strs.node)
   { $decl files fs  $decl diagnostics d  $decl notes n  $decl dirty dy }
+$decl proto_emitted_h $call emitted_h (IR.ofiles.nil, Pa.diags.nil, Pa.diags.nil, E.strs.nil)
 $decl emit_with $func ($decl pr IR.proto_program, $decl hs E.ehits.node) {
   $decl st  $call E.estate ()
   $decl h   $set st.hits hs
   $decl c   $call E.emit_program (st, pr)
   $decl ret $call emitted_h (c, $call E.emit_errs (st), $call E.emit_notes (st),
                 $call E.strs.val (st.dirty))
+}.ret
+
+// What emit found of a load's functions (`L.lc_facts`): each one of its file's outputs that
+// reports a pending call and can be named from outside it (`Y`, by key), and the callee types
+// of their indirect tail calls (`G`).
+$decl fact_sigs $func ($decl st L.proto_lst, $decl a L.proto_lcacc, $decl sg IR.ints.node)
+    $match sg (
+  $case {$prop tag "cons"}
+    $call fact_sigs (st, $call L.lc_line ($call L.lc_ty (a, $call L.ty_at (st, sg.head)),
+        $call L.tj ("G", $call int_to_str (a.n))), $call IR.ints.val (sg.tail)),
+  $case sg a
+)
+$decl fact_walk $func ($decl st L.proto_lst, $decl est E.proto_est, $decl top IR.fns.node,
+                       $decl fs IR.fns.node, $decl i 0, $decl fl "", $decl a L.proto_lcacc,
+                       $decl sg IR.ints.node) $match fs (
+  $case {$prop tag "cons"} {
+    $decl f    fs.head
+    $decl mine $call eq_str ($call P.sval (f.mod), fl)
+    $decl a2   $if ($if mine ($if f.pub ($call E.mem_int ($call IR.ints.val (est.reps), i)) false)
+                       false)
+                   ($call L.lc_line (a, $call L.tj ("Y", $call L.lc_key (st, top, true, i)))) a
+    $decl sg2  $if mine ($call E.tail_sigs (est, $call IR.eval (f.body), sg)) sg
+    $decl ret  $call fact_walk (st, est, top, $call IR.fns.val (fs.tail), $call add (i, 1), fl, a2,
+                   sg2)
+  }.ret,
+  $case fs ($call fact_sigs (st, a, sg))
+)
+$decl facts_of $func ($decl st L.proto_lst, $decl est E.proto_est, $decl top IR.fns.node,
+                      $decl fl "") {
+  $decl a   $call fact_walk (st, est, top, top, 0, fl, L.proto_lcacc, IR.ints.nil)
+  $decl cs  $call Y.cst ()
+  $decl w   $call L.lc_put_tys (cs, $call T.tys.reverse ($call T.tys.val (a.tys), T.tys.nil))
+  $decl ret $call concat ($call P.join_strs ($call I.strs.reverse ($call I.strs.val (a.lines),
+                I.strs.nil)), $call concat ("T\t", $call concat ($call int_to_str (a.n),
+                $call concat (";", $call Y.out_of ($call Y.strs.val (cs.out))))))
+}.ret
+// Each load's record of `xs` with its facts, but a load's that was read from its record and
+// holds no text; oldest first, as `xs` is.
+$decl with_facts $func ($decl st L.proto_lst, $decl est E.proto_est, $decl top IR.fns.node,
+                        $decl xs L.lcrec_list.node, $decl acc L.lcrec_list.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl r   xs.head
+    $decl r2  $if ($if r.sub true ($call eq_str (r.text, ""))) r
+                  ($call L.lcrec (r.key, r.text, r.delta, r.ord, $call IR.ints.val (r.blens),
+                      $call IR.ints.val (r.alens), r.mid, r.sub, r.reqs,
+                      $call facts_of (st, est, top, ($call L.lc_mem (st, r.mid)).file)))
+    $decl ret $call with_facts (st, est, top, $call L.lcrec_list.val (xs.tail),
+                  $call L.lcrec_list.cons (r2, acc))
+  }.ret,
+  $case xs ($call L.lcrec_list.reverse (acc, L.lcrec_list.nil))
+)
+// `emit_with` over a program `lower_rec` made, and the records it wrote with their facts,
+// oldest first.
+$decl emitted_rec $func ($decl e proto_emitted_h, $decl rs L.lcrec_list.node)
+  { $decl emitted e  $decl recs rs }
+$decl emit_rec $func ($decl lw proto_lowered, $decl hs E.ehits.node) {
+  $decl pr  lw.checked.program
+  $decl st  $call E.estate ()
+  $decl h   $set st.hits hs
+  $decl c   $call E.emit_program (st, pr)
+  $decl e   $call emitted_h (c, $call E.emit_errs (st), $call E.emit_notes (st),
+                $call E.strs.val (st.dirty))
+  $decl rs  $call with_facts (lw.st, st, $call IR.fns.val (pr.funcs),
+                $call L.lcrec_list.reverse ($call L.lcrec_list.val (lw.st.lcrecs),
+                    L.lcrec_list.nil), L.lcrec_list.nil)
+  $decl ret $call emitted_rec (e, rs)
 }.ret
 
 // -------------------------------------------------------------------- link

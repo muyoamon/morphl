@@ -503,13 +503,14 @@ $decl kept_of $func ($decl obj "", $decl xs strs.node, $decl dots strs.node, $de
   $case xs k
 )
 // An object or its unit, `<digits>.o` or `.c`, that no kept record names, and an emitted-text
-// cache entry, `<digits>.e`, likewise.
+// cache entry, `<digits>.e`, or a lowering record, `<digits>.l`, likewise.
 $decl unkept $func ($decl xs strs.node, $decl keep strs.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"} {
     $decl n    xs.head
     $decl stem $call I.less_suffix (n, ".o")
     $decl st2  $if ($call eq_str (stem, "")) ($call I.less_suffix (n, ".c")) stem
-    $decl ste  $call I.less_suffix (n, ".e")
+    $decl ste0 $call I.less_suffix (n, ".e")
+    $decl ste  $if ($call eq_str (ste0, "")) ($call I.less_suffix (n, ".l")) ste0
     $decl gone $if ($call I.all_digits (st2, 0))
                    ($call P.not ($call mem (keep, $call concat (st2, ".o"))))
                    ($if ($call I.all_digits (ste, 0)) ($call P.not ($call mem (keep, n))) false)
@@ -659,8 +660,10 @@ $decl target_key $func ($decl r "", $decl entry "", $decl roots strs.node, $decl
 // path and text and its imports' keys, under this compiler's checksum, the entry's directory
 // and the resolver, which name modules (`Pa.mod_name`). Entries are kept as objects are: the
 // target's record names the ones it used, and `prune` removes the rest.
-$decl mk_ent   $func ($decl p "", $decl n "", $decl k 0) { $decl path p  $decl name n  $decl key k }
-$decl proto_mk $call mk_ent ("", "", 0)
+// `deps` the paths the module imports.
+$decl mk_ent   $func ($decl p "", $decl n "", $decl k 0, $decl d strs.node)
+  { $decl path p  $decl name n  $decl key k  $decl deps $alloc d }
+$decl proto_mk $call mk_ent ("", "", 0, strs.nil)
 $decl mk_ents  $specialize P.list proto_mk
 $decl mk_find  $func ($decl xs mk_ents.node, $decl p "") $match xs (
   $case {$prop tag "cons"} $if ($call eq_str (xs.head.path, p)) xs ($call mk_find (xs.tail, p)),
@@ -696,7 +699,7 @@ $decl mk_go $func ($decl p "", $decl base "", $decl rs strs.node, $decl h0 0, $d
     $decl ds   $call resolve_all ($call P.dirname (p), base, rs, $call text_imports (t), strs.nil)
     $decl m1   $call mk_deps (ds, base, rs, h0, $call strs.cons (p, vis), memo)
     $decl k    $call mk_fold (ds, m1, $call piece_hash (t, $call piece_hash (p, h0)))
-    $decl ret2 $call mk_ents.cons ($call mk_ent (p, $call Pa.mod_name (p, base, rs), k), m1)
+    $decl ret2 $call mk_ents.cons ($call mk_ent (p, $call Pa.mod_name (p, base, rs), k, ds), m1)
   }.ret2
 
 // Outputs as one text: each one's path, its length and its text, a line each before the text.
@@ -779,18 +782,158 @@ $decl ec_store $func ($decl ec no_ec, $decl ks mk_ents.node, $decl hs C.ehits.no
   }.ret,
   $case ks acc
 )
-$decl ec_emit $func ($decl path "", $decl pr IR.proto_program, $decl ec no_ec) {
-  $decl base $call P.dirname (path)
+// ------------------------------------------------------------- the lowering cache
+//
+// INCREMENTAL.md 3c: an unchanged module is not lowered either. A load's record (`L.lc_leave`,
+// with emit's facts, `C.emit_rec`) is kept beside its emitted text as `obj/<key>.l`, and a module
+// whose record and outputs are both cached, and every module it imports likewise, is read from
+// its record (`L.lc_replay`). The rest are lowered, and their records written. The closure rule
+// is what keeps the records closed: a record names functions of the modules it imports by key,
+// and only another record's stubs are registered under one.
+//
+// A record file holds one load: `M\t<path>` its text, `Q` its requests, `F` its facts, then
+// `S\t<path>` each module it made, as `ec_ser` writes outputs.
+$decl lr_name $func ($decl k 0) $call concat ($call int_to_str (k), ".l")
+$decl lr_file $func ($decl ec no_ec, $decl k 0) $call rooted (ec.dir, $call lr_name (k))
+$decl lr_ser $func ($decl r C.proto_lcrec, $decl subs C.lcrecs.node, $decl acc IR.ofiles.node)
+    $match subs (
+  $case {$prop tag "cons"}
+    $call lr_ser (r, $call C.lcrecs.val (subs.tail),
+        $if ($if subs.head.sub ($call eq_int (subs.head.ord, r.ord)) false)
+            ($call IR.ofiles.cons ($call IR.ofile ($call concat ("S\t", subs.head.key),
+                 subs.head.text), acc)) acc),
+  $case subs ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
+)
+$decl lr_text $func ($decl r C.proto_lcrec, $decl all C.lcrecs.node)
+  $call ec_ser ($call lr_ser (r, all,
+      $call IR.ofiles.cons ($call IR.ofile ("F", r.facts),
+      $call IR.ofiles.cons ($call IR.ofile ("Q", r.reqs),
+      $call IR.ofiles.cons ($call IR.ofile ($call concat ("M\t", r.key), r.text),
+          IR.ofiles.nil)))), strs.nil)
+$decl after_tab $func ($decl s "") $call slice (s, 2, $call len (s))
+// A record file's load as records, oldest first onto `acc` (newest first), all of `ord`.
+$decl lr_de $func ($decl fs IR.ofiles.node, $decl ord 0, $decl cur C.proto_lcrec,
+                   $decl acc C.lcrecs.node) $match fs (
+  $case {$prop tag "cons"} {
+    $decl f   fs.head
+    $decl p   f.path
+    $decl tl  $call IR.ofiles.val (fs.tail)
+    $decl ret $if ($call starts_with (p, "M\t"))
+        ($call lr_de (tl, ord, $call C.lcrec ($call after_tab (p), f.text, "", ord, IR.ints.nil,
+             IR.ints.nil, 0, false, "", ""), acc))
+      ($if ($call eq_str (p, "Q"))
+        ($call lr_de (tl, ord, $call C.lcrec (cur.key, cur.text, "", ord, IR.ints.nil,
+             IR.ints.nil, 0, false, f.text, ""), acc))
+      ($if ($call eq_str (p, "F"))
+        ($call lr_de (tl, ord, cur, $call C.lcrecs.cons ($call C.lcrec (cur.key, cur.text, "",
+             ord, IR.ints.nil, IR.ints.nil, 0, false, cur.reqs, f.text), acc)))
+        ($call lr_de (tl, ord, cur, $call C.lcrecs.cons ($call C.lcrec ($call after_tab (p),
+             f.text, "", ord, IR.ints.nil, IR.ints.nil, 0, true, "", ""), acc)))))
+  }.ret,
+  $case fs acc
+)
+// What the lowering cache read: the records, newest first, the modules read from them by
+// path, and their entries' names.
+$decl lr_got $func ($decl rs C.lcrecs.node, $decl ps strs.node, $decl ns strs.node)
+  { $decl recs rs  $decl paths ps  $decl names ns }
+$decl proto_lg $call lr_got (C.lcrecs.nil, strs.nil, strs.nil)
+// Every one of `xs` but `me` among `ys`. A module's imports are found in its text
+// (`text_imports`), which takes an `$import` in a comment too, so one can name the module itself.
+$decl all_in $func ($decl xs strs.node, $decl ys strs.node, $decl me "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call P.or ($call eq_str (xs.head, me), $call mem (ys, xs.head)))
+        ($call all_in ($call strs.val (xs.tail), ys, me)) false,
+  $case xs true
+)
+$decl lr_find $func ($decl rs C.lcrecs.node, $decl p "") $match rs (
+  $case {$prop tag "cons"}
+    $if ($if rs.head.sub false ($call eq_str (rs.head.key, p))) rs
+        ($call lr_find ($call C.lcrecs.val (rs.tail), p)),
+  $case rs rs
+)
+// Each module of `ks`, oldest first so a module's imports are decided before it, read from its
+// record when its outputs are among `hs` and all its imports were.
+$decl lr_hits $func ($decl ec no_ec, $decl ks mk_ents.node, $decl hs C.ehits.node, $decl n 0,
+                     $decl acc proto_lg) $match ks (
+  $case {$prop tag "cons"} {
+    $decl e   ks.head
+    $decl can $if ($call hit_of (hs, e.name))
+                  ($call all_in ($call strs.val (e.deps), acc.paths, e.path)) false
+    $decl fs  $if can {
+        $decl rf   $call read_file ($call lr_file (ec, e.key))
+        $decl ret2 $match rf ($case {$prop tag "some"} ($call ec_de (rf.v, 0, IR.ofiles.nil)),
+                              $case rf IR.ofiles.nil)
+      }.ret2 IR.ofiles.nil
+    $decl rs  $call lr_de (fs, n, C.proto_lcrec, C.lcrecs.nil)
+    $decl ok  $call P.not ($call C.lcrecs.is_nil ($call lr_find (rs, e.path)))
+    $decl ret $call lr_hits (ec, $call mk_ents.val (ks.tail), hs, $call add (n, 1),
+                  $if ok ($call lr_got ($call C.lcrecs.reverse (rs, $call C.lcrecs.val (acc.recs)),
+                      $call strs.cons (e.path, acc.paths), $call strs.cons ($call lr_name (e.key),
+                      acc.names))) acc)
+  }.ret,
+  $case ks acc
+)
+// The record of each module of `ks` that was lowered and whose outputs are cached (`outs`, the
+// `.e` entries this build read or wrote), written; their entries onto `acc`.
+$decl lr_store $func ($decl ec no_ec, $decl ks mk_ents.node, $decl got strs.node,
+                      $decl outs strs.node, $decl rs C.lcrecs.node, $decl acc strs.node)
+    $match ks (
+  $case {$prop tag "cons"} {
+    $decl e   ks.head
+    $decl r   $if ($call P.or ($call mem (got, e.path),
+                               $call P.not ($call mem (outs, $call ec_name (e.key)))))
+                  C.lcrecs.nil ($call lr_find (rs, e.path))
+    $decl w   $match r (
+        $case {$prop tag "cons"}
+          $if ($call eq_str (r.head.text, "")) false {
+            $decl wr   $call write_file ($call lr_file (ec, e.key), $call lr_text (r.head, rs))
+            $decl ret2 $match wr ($case {$prop tag "err"} false, $case wr true)
+          }.ret2,
+        $case r false)
+    $decl ret $call lr_store (ec, $call mk_ents.val (ks.tail), got, outs, rs,
+                  $if w ($call strs.cons ($call lr_name (e.key), acc)) acc)
+  }.ret,
+  $case ks acc
+)
+// What a build lowers through: the modules keyed, the cached outputs, and the records read.
+$decl lrx $func ($decl u $union (false, true), $decl k mk_ents.node, $decl h proto_hr,
+                 $decl g proto_lg, $decl l C.proto_lowered)
+  { $decl use u  $decl ks k  $decl hr h  $decl got g  $decl low l }
+$decl no_lr $call lrx (false, mk_ents.nil, proto_hr, proto_lg, C.proto_lowered)
+// `p` checked through the lowering cache: every module keyed, the cached outputs found, and
+// the records of the modules that can be read from them.
+$decl lr_check $func ($decl p C.proto_parsed, $decl ec no_ec) {
+  $decl base $call P.dirname (p.path)
   $decl h0   $call strs_hash (ec.roots, $call piece_hash (base, $call piece_hash ("emit", ec.sum)))
-  $decl ks   $call mk_go (path, base, ec.roots, h0, strs.nil, mk_ents.nil)
+  $decl ks   $call mk_go (p.path, base, ec.roots, h0, strs.nil, mk_ents.nil)
   $decl md   $call make_dir (ec.dir)
   $decl hr   $call ec_hits (ec, ks, proto_hr)
+  $decl g    $call lr_hits (ec, $call mk_ents.reverse (ks, mk_ents.nil),
+                 $call C.ehits.val (hr.hits), 0, proto_lg)
+  $decl lw   $call C.check_rec (p, $call C.lcrecs.reverse ($call C.lcrecs.val (g.recs),
+                 C.lcrecs.nil))
+  $decl ret  $call lrx (true, ks, hr, g, lw)
+}.ret
+
+$decl ec_emit $func ($decl path "", $decl pr IR.proto_program, $decl ec no_ec, $decl lr no_lr) {
+  $decl base $call P.dirname (path)
+  $decl h0   $call strs_hash (ec.roots, $call piece_hash (base, $call piece_hash ("emit", ec.sum)))
+  $decl ks   $if lr.use lr.ks ($call mk_go (path, base, ec.roots, h0, strs.nil, mk_ents.nil))
+  $decl md   $call make_dir (ec.dir)
+  $decl hr   $if lr.use lr.hr ($call ec_hits (ec, ks, proto_hr))
   $decl hs   $call C.ehits.val (hr.hits)
-  $decl o    $call C.emit_with (pr, hs)
+  $decl er   $if lr.use ($call C.emit_rec (lr.low, hs))
+                 ($call C.emitted_rec ($call C.emit_with (pr, hs), C.lcrecs.nil))
+  $decl o    er.emitted
   $decl ok   $call Pa.diags.is_nil ($call Pa.diags.val (o.diagnostics))
   $decl st   $if ok ($call ec_store (ec, ks, hs, o.dirty, $call IR.ofiles.val (o.files),
                  strs.nil)) strs.nil
-  $decl ret  $call ec_res (o, $call append (hr.names, st))
+  $decl es   $call append (hr.names, st)
+  $decl ls   $if ($if ok lr.use false)
+                 ($call lr_store (ec, ks, lr.got.paths, es,
+                     $call C.lcrecs.reverse ($call C.lcrecs.val (er.recs), C.lcrecs.nil), strs.nil))
+                 strs.nil
+  $decl ret  $call ec_res (o, $call append (es, $call append (lr.got.names, ls)))
 }.ret
 
 // ------------------------------------------------------------- the pipeline
@@ -824,8 +967,9 @@ $decl step $func ($decl s proto_staged, $decl name "", $decl f proto_pass)
   }.ret
 
 $decl emit_go $func ($decl path "", $decl pr IR.proto_program, $decl levels strs.node,
-                     $decl ec no_ec) {
-  $decl er  $if ec.use ($call ec_emit (path, pr, ec)) ($call ec_res ($call C.emit (pr), strs.nil))
+                     $decl ec no_ec, $decl lr no_lr) {
+  $decl er  $if ec.use ($call ec_emit (path, pr, ec, lr))
+                ($call ec_res ($call C.emit (pr), strs.nil))
   $decl out er.out
   $decl lv  $call C.levelled ($call Pa.diags.val (out.notes), levels)
   $decl w   $call warn_all (lv.warnings, path)
@@ -837,7 +981,7 @@ $decl emit_go $func ($decl path "", $decl pr IR.proto_program, $decl levels strs
 // What the passes left, emitted: `verify` runs once more unless it already has on this tree,
 // since emit must not be handed one a pass broke.
 $decl passed_go $func ($decl path "", $decl s proto_staged, $decl levels strs.node,
-                       $decl ec no_ec) {
+                       $decl ec no_ec, $decl lr no_lr) {
   $decl bad $if ($if s.checked true ($call P.not ($call eq_str (s.msg, "")))) Pa.diags.nil
                 ($call C.verify (s.program))
   $decl nv  $call Pa.diags.length (bad, 0)
@@ -845,28 +989,31 @@ $decl passed_go $func ($decl path "", $decl s proto_staged, $decl levels strs.no
       ($if ($call lt (0, nv))
            ($call emitted_r ($call first_msg (bad, "verify after the passes", nv, path),
                              C.proto_emitted))
-           ($call emit_go (path, s.program, levels, ec)))
+           ($call emit_go (path, s.program, levels, ec, lr)))
 }.ret
 $decl verify_go $func ($decl path "", $decl ckd C.proto_checked, $decl levels strs.node,
-                       $decl pipe no_passes, $decl v P.boolean, $decl ec no_ec) {
+                       $decl pipe no_passes, $decl v P.boolean, $decl ec no_ec,
+                       $decl lr no_lr) {
   $decl bad $call C.verify (ckd.program)
   $decl nv  $call Pa.diags.length (bad, 0)
   $decl ret $if ($call lt (0, nv))
                 ($call emitted_r ($call first_msg (bad, "verify", nv, path), C.proto_emitted))
                 ($call passed_go (path, $call pipe ($call staged (ckd.program, "", v, true, path)),
-                                  levels, ec))
+                                  levels, ec, lr))
 }.ret
 // `src`, the text of `path`, checked, verified, put through the passes `pipe` (`v`: verified
 // after each) and emitted, its `-L`/`-I` resolver `roots` and its warning levels `levels`
 // (`code=level`, B6); `cache` is §9's interface cache, a directory or "" for none (`C.cached`).
 $decl emit_src $func ($decl src "", $decl path "", $decl roots strs.node, $decl levels strs.node,
                       $decl cache "", $decl pipe no_passes, $decl v P.boolean, $decl ec no_ec) {
-  $decl ckd $call C.check ($call C.cached ($call C.parse (src, path, roots), cache))
+  $decl pd  $call C.cached ($call C.parse (src, path, roots), cache)
+  $decl lr  $if ec.use ($call lr_check (pd, ec)) no_lr
+  $decl ckd $if ec.use lr.low.checked ($call C.check (pd))
   $decl cd  $call Pa.diags.val (ckd.diagnostics)
   $decl nc  $call Pa.diags.length (cd, 0)
   $decl ret $if ($call lt (0, nc))
                 ($call emitted_r ($call first_msg (cd, "check", nc, path), C.proto_emitted))
-                ($call verify_go (path, ckd, levels, pipe, v, ec))
+                ($call verify_go (path, ckd, levels, pipe, v, ec, lr))
 }.ret
 $decl emit_file $func ($decl path "", $decl roots strs.node, $decl levels strs.node,
                        $decl cache "", $decl pipe no_passes, $decl v P.boolean, $decl ec no_ec) {
