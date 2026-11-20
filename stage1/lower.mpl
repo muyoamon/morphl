@@ -4725,7 +4725,7 @@ $decl eff_split $func ($decl st proto_lst, $decl e benv.node, $decl xs eff_items
 // completing `$decl` gives it — and the completing `$decl` is then skipped,
 // having already been counted. That ordering is what `later_members` reads.
 $decl file_props_at $func ($decl all Pa.nodes.node, $decl xs Pa.nodes.node,
-                           $decl acc mprops.node) $match xs (
+                           $decl acc mprops.node, $decl fwds strs.node) $match xs (
   $case {$prop tag "cons"} {
     $decl nm  $if ($call is_form (xs.head, "fwd"))
           ($call name_of ($call op (xs.head, 0)))
@@ -4734,8 +4734,10 @@ $decl file_props_at $func ($decl all Pa.nodes.node, $decl xs Pa.nodes.node,
     // §3.3: an item that binds nothing is not skipped — it runs for effect,
     // and it has to keep its place among the members so §4.10's order holds.
     $decl bare $call eq_str (nm, "")
-    $decl seen $if bare false
-                   ($call not ($call mprops.is_nil ($call find_mprop (acc, nm))))
+    // §4.1 binds a name once in a block, so a name already seen is a `$fwd`'s: asked of
+    // those alone, as scanning every earlier member made a module's members quadratic.
+    $decl isf  $call is_form (xs.head, "fwd")
+    $decl seen $if bare false ($call mem_strs (fwds, nm))
     $decl a2 $if bare ($call mprops.cons ($call mprop ("", xs.head, "effect"), acc))
         ($if seen acc
         ($if ($call is_form (xs.head, "fwd"))
@@ -4744,13 +4746,14 @@ $decl file_props_at $func ($decl all Pa.nodes.node, $decl xs Pa.nodes.node,
         ($if ($call is_form (xs.head, "prop"))
              ($call mprops.cons ($call mprop (nm, $call op (xs.head, 1), "prop"), acc))
              ($call mprops.cons ($call mprop (nm, $call op (xs.head, 1), "decl"), acc)))))
-    $decl ret $call file_props_at (all, $call Pa.nodes.val (xs.tail), a2)
+    $decl ret $call file_props_at (all, $call Pa.nodes.val (xs.tail), a2,
+                  $if ($if isf ($call not (seen)) false) ($call strs.cons (nm, fwds)) fwds)
   }.ret,
   $case xs ($call mprops.reverse (acc, mprops.nil))
 )
 
 $decl file_props $func ($decl xs Pa.nodes.node, $decl acc mprops.node)
-  $call file_props_at (xs, xs, acc)
+  $call file_props_at (xs, xs, acc, strs.nil)
 
 // The entry file's `$prop` items, and **only** those. `file_props` takes every member
 // because §4.14 answers a projection onto a module for all of them; the entry file is
@@ -11201,7 +11204,7 @@ $decl lc_kept $func ($decl st proto_lst, $decl x proto_lcx, $decl mid 0, $decl n
 // (`short_callee`), as `lower_prop_func` records it.
 $decl lc_fdef $func ($decl st proto_lst, $decl mid 0, $decl nm "", $decl idx 0) {
   $decl m   $call lc_mem (st, mid)
-  $decl src $call find_mprop ($call mprops.val (m.props), nm)
+  $decl src $call mprops.val (($call mp_find (m.mix, nm)).rest)
   $decl ret $match src (
       $case {$prop tag "cons"}
         $if ($call is_form (src.head.node, "func")) {
@@ -11345,17 +11348,27 @@ $decl lc_has_opq $func ($decl xs opq_list.node, $decl id 0, $decl nm "", $decl m
         ($call lc_has_opq ($call opq_list.val (xs.tail), id, nm, mid)),
   $case xs false
 )
-$decl lc_opqs $func ($decl st proto_lst, $decl mid 0, $decl ls strs.node) $match ls (
+// The entries of one module: what `lc_opqs` asks about, gathered once rather than scanning
+// every module's entries at each line.
+$decl lc_opq_of $func ($decl xs opq_list.node, $decl mid 0, $decl acc opq_list.node) $match xs (
+  $case {$prop tag "cons"}
+    $call lc_opq_of ($call opq_list.val (xs.tail), mid,
+        $if ($call eq_int (xs.head.mod, mid)) ($call opq_list.cons (xs.head, acc)) acc),
+  $case xs acc
+)
+$decl lc_opqs $func ($decl st proto_lst, $decl mid 0, $decl ls strs.node,
+                     $decl have opq_list.node) $match ls (
   $case {$prop tag "cons"} {
     $decl fs  $call lc_fields (ls.head)
     $decl id  $call lc_int ($call lc_nth (fs, 1))
     $decl nm  $call lc_nth (fs, 2)
-    $decl w   $if ($call and ($call eq_str ($call lc_nth (fs, 0), "o"),
-                      $call not ($call lc_has_opq ($call opq_list.val (st.opaqs), id, nm, mid))))
-                  ($set st.opaqs ($call opq_list.cons ($call opq_ent (id, mid, nm),
-                      $call opq_list.val (st.opaqs))))
+    $decl add $call and ($call eq_str ($call lc_nth (fs, 0), "o"),
+                  $call not ($call lc_has_opq (have, id, nm, mid)))
+    $decl e   $call opq_ent (id, mid, nm)
+    $decl w   $if add ($set st.opaqs ($call opq_list.cons (e, $call opq_list.val (st.opaqs))))
                   ($call opq_list.val (st.opaqs))
-    $decl ret $call lc_opqs (st, mid, $call strs.val (ls.tail))
+    $decl ret $call lc_opqs (st, mid, $call strs.val (ls.tail),
+                  $if add ($call opq_list.cons (e, have)) have)
   }.ret,
   $case ls 0
 )
@@ -11368,7 +11381,8 @@ $decl lc_load $func ($decl st proto_lst, $decl x proto_lcx, $decl mid 0, $decl t
   // Built here only when `mv`: on a replay the load builds it as lowering it would have, and a
   // second build takes frame slots of whatever function is being lowered.
   $decl v   $if ($if mv ($call lc_hasrec (t.lines)) false) ($do ($call mod_value (st, mid)) 0) 0
-  $decl o   $call lc_opqs (st, mid, t.lines)
+  $decl o   $call lc_opqs (st, mid, t.lines,
+                $call lc_opq_of ($call opq_list.val (st.opaqs), mid, opq_list.nil))
   $decl ret $call strs.length ($call strs.val (x.miss), 0)
 }.ret
 

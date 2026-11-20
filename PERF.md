@@ -3518,3 +3518,54 @@ body to verify: an edited server build of **~1.3–1.6s** from 2.68s. Next after
 inference at ~0.4–0.5s, nearly all of it parsing modules and reading their interfaces. The
 cheap ones: reading each source once instead of three times (~3%), and `emit_program`'s
 setup, which is whole-program work redone for every module the cache already has (~0.2s).
+
+## What lowering again from records costs: ~0.35s against ~1.5s (2026-11-19)
+
+INCREMENTAL.md 3c's third piece lowers a program a second time with every load read from its
+record (`L.lc_replay`). This is what that second lowering costs, measured before `mplc build`
+uses it. A scratch copy of `lcheck.mpl` (not committed) stops after a chosen phase, so phases
+are the differences between wall times. Compiled `-O2`, roots `stage1` and `.`, no interface
+cache, every module a hit:
+
+| stop after | server | `mplc.mpl` |
+|---|---|---|
+| parse + infer | 1.9–2.1s | 1.65–1.7s |
+| + lowering, no records | 3.45–3.6s (lowering ~1.5s) | 3.1–3.2s (~1.45s) |
+| + lowering writing records | +0.2–0.35s | |
+| + emit and the §6a facts | 4.7–4.8s | 4.0–4.1s |
+| + the second lowering, every load replayed | 5.05–5.2s (**~0.35–0.4s**) | 4.4–4.5s (**~0.35s**) |
+
+`perf record -F 2000 --call-graph fp` over the server's run, the samples of the second
+lowering split by the innermost `lc_*` frame on their stack:
+
+| where | before | after |
+|---|---|---|
+| the second lowering, from emit's last sample to the end | 0.44s | 0.38s |
+| reading records (`lc_load`, not counting what it replays) | 0.23s | 0.19s |
+| …of which decoding each record's `T` table (`lc_rdtys`, `tyio`) | 0.12s | 0.12s |
+| replaying requests (`lc_evs`, not counting nested loads' records) | 0.10s | 0.09s |
+| …lowering the members and specialisations asked for (`lower_prop`, `spec_args`) | | ~0.06s |
+| …a nested load's own work before its record (`load_items` → `file_props`) | | ~0.05s |
+| lowering the load's own specialisations' members again (`lc_relowers`) | 0.01s | 0.01s |
+| the entry file, outside every replay | 0.03s | 0.03s |
+
+Two scans in the reader were quadratic and are gone: `lc_fdef` found a member by walking its
+module's list, where the module's `mix` index answers (`find_mprop` was 43 of 465 samples),
+and `lc_opqs` asked whether an identity was registered by scanning every module's (`lc_has_opq`,
+64): it asks this module's now, gathered once (`lc_opq_of`). A third, in `file_props_at`, was
+in both lowerings: each member asked whether its name was already a member by scanning the
+ones before it, and §4.1 makes that only ever a `$fwd`'s name, so it asks those.
+
+What this says about the plan:
+
+- **The prediction (~0.15s, 2026-11-18 above) was low by half.** It counted interning the
+  types once; each record carries its own `T` table, so a type the 711 records share is
+  decoded and interned once per record. One table for the whole cache would remove most of
+  the 0.12s.
+- **Re-lowering a load's own specialisations' members costs nothing**: by the time
+  `lc_relowers` runs, the replayed requests have lowered nearly all of them.
+- **Writing records costs about what reading them does** (`lc_leave` 0.34s of the first
+  lowering, nearly all `lc_render`). A real build writes only the records of loads it missed.
+- So a build where every module hits lowers in ~0.35–0.4s instead of ~1.5s, **~4x**. On
+  2026-11-19's edited server build above that is ~2.68s → ~1.6–1.7s, before verify leaves stubs
+  alone.
