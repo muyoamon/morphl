@@ -65,7 +65,15 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "id": 22, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 2, "character": 35}}}Content-Length: 176
 
-{"jsonrpc": "2.0", "id": 23, "method": "textDocument/completion", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 2, "character": 54}}}Content-Length: 49
+{"jsonrpc": "2.0", "id": 23, "method": "textDocument/completion", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 2, "character": 54}}}Content-Length: 261
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl", "version": 1, "text": "$decl f $func ($decl n 0, $decl s \"\") $call add (n, 1)\n$decl g $func () $call f (1, $call add (2, \n$decl z 1\n"}}}Content-Length: 179
+
+{"jsonrpc": "2.0", "id": 24, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl"}, "position": {"line": 1, "character": 29}}}Content-Length: 179
+
+{"jsonrpc": "2.0", "id": 25, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl"}, "position": {"line": 1, "character": 43}}}Content-Length: 178
+
+{"jsonrpc": "2.0", "id": 26, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl"}, "position": {"line": 0, "character": 0}}}Content-Length: 49
 
 {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 36
 

@@ -1,6 +1,6 @@
-Content-Length: 356
+Content-Length: 412
 
-{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{}},"hoverProvider":true,"definitionProvider":true,"completionProvider":{"triggerCharacters":["."]},"referencesProvider":true,"documentSymbolProvider":true,"renameProvider":{"prepareProvider":true}},"serverInfo":{"name":"morphl-lsp","version":"0.1"}}}Content-Length: 663
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{}},"hoverProvider":true,"definitionProvider":true,"completionProvider":{"triggerCharacters":["."]},"referencesProvider":true,"documentSymbolProvider":true,"renameProvider":{"prepareProvider":true},"signatureHelpProvider":{"triggerCharacters":["(",","]}},"serverInfo":{"name":"morphl-lsp","version":"0.1"}}}Content-Length: 663
 
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/a%20b.mpl","diagnostics":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":13}},"severity":1,"source":"morphl","message":"no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments (§4.8)"},{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":25}},"severity":1,"source":"morphl","message":"unknown name 'zz'"},{"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"nope\" (/nonexistent/ws/nope.mpl)"}]}}Content-Length: 175
 
@@ -62,6 +62,14 @@ Content-Length: 356
 
 {"jsonrpc":"2.0","id":22,"result":{"uri":"file:///nonexistent/ws/r.mpl","range":{"start":{"line":2,"character":18},"end":{"line":2,"character":19}}}}Content-Length: 83
 
-{"jsonrpc":"2.0","id":23,"result":[{"label":"f","kind":3,"detail":"(Int) -> Int"}]}Content-Length: 38
+{"jsonrpc":"2.0","id":23,"result":[{"label":"f","kind":3,"detail":"(Int) -> Int"}]}Content-Length: 450
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/s.mpl","diagnostics":[{"range":{"start":{"line":1,"character":39},"end":{"line":1,"character":40}},"severity":1,"source":"morphl","message":"unclosed '(' — group is missing its ')'"},{"range":{"start":{"line":1,"character":25},"end":{"line":1,"character":26}},"severity":1,"source":"morphl","message":"unclosed '(' — group is missing its ')'"}]}}Content-Length: 178
+
+{"jsonrpc":"2.0","id":24,"result":{"signatures":[{"label":"f (n: Int, s: Str) -> Int","parameters":[{"label":[3,9]},{"label":[11,17]}]}],"activeSignature":0,"activeParameter":1}}Content-Length: 264
+
+{"jsonrpc":"2.0","id":25,"result":{"signatures":[{"label":"add (Int, Int) -> Int","parameters":[{"label":[5,8]},{"label":[10,13]}]},{"label":"add (Float, Float) -> Float","parameters":[{"label":[5,10]},{"label":[12,17]}]}],"activeSignature":0,"activeParameter":1}}Content-Length: 39
+
+{"jsonrpc":"2.0","id":26,"result":null}Content-Length: 38
 
 {"jsonrpc":"2.0","id":3,"result":null}

@@ -834,6 +834,44 @@ $decl use_ty $func ($decl t T.proto_ty) {
   $decl ret $if ($call lt (use_cap, $call len (s)))
                 ($call concat ($call slice_cp (s, use_cap), " …")) s
 }.ret
+// Signature help's (lsp/README.md): each signature a callable type has — one for a function,
+// one per function candidate of an `$overload` — as its result and then each parameter, every
+// part rendered as `use_ty` renders a type and `\u{1f}` between them, and `\u{1e}` between
+// signatures. "" for anything else. Rendered apart, since a parameter's type holds commas.
+$decl sig_strip $func ($decl t T.proto_ty) $match t (
+  $case {$prop tag "ref"} $call sig_strip ($call T.tval (t.inner)),
+  $case t $call T.unroll (t)
+)
+$decl sig_parts $func ($decl ps T.tys.node, $decl acc strs.node) $match ps (
+  $case {$prop tag "cons"}
+    $call sig_parts ($call T.tys.val (ps.tail),
+        $call strs.cons ($call use_ty (ps.head), $call strs.cons ("\u{1f}", acc))),
+  $case ps acc
+)
+$decl sig_one $func ($decl t0 T.proto_ty) {
+  $decl t   $call sig_strip (t0)
+  $decl ret $match t (
+    $case {$prop tag "func"}
+      $call P.join_chunks ($call sig_parts ($call T.tys.val (t.params),
+          $call strs.cons ($call use_ty (t.result), strs.nil))),
+    $case t "")
+}.ret
+$decl sig_cands $func ($decl cs T.tys.node, $decl acc "") $match cs (
+  $case {$prop tag "cons"} {
+    $decl s    $call sig_one (cs.head)
+    $decl ret2 $call sig_cands ($call T.tys.val (cs.tail),
+                   $if ($call eq_str (s, "")) acc
+                       ($if ($call eq_str (acc, "")) s
+                            ($call concat (acc, $call concat ("\u{1e}", s)))))
+  }.ret2,
+  $case cs acc
+)
+$decl use_sigs $func ($decl t0 T.proto_ty) {
+  $decl t   $call sig_strip (t0)
+  $decl ret $match t (
+    $case {$prop tag "over"} $call sig_cands ($call T.tys.val (t.cands), ""),
+    $case t $call sig_one (t))
+}.ret
 // Whether a name at line `l` is recorded: the index is on, this typing is not a quiet one,
 // and the name is in the entry file, on the line asked about. Asked before a site is looked
 // up, since finding one walks the environment.
@@ -847,7 +885,7 @@ $decl wants $func ($decl cx proto_ctx, $decl l 0)
 $decl wants_at $func ($decl cx proto_ctx, $decl n Pa.proto_node)
   $call wants (cx, ($call P.span_of (n)).line)
 // A name `nm` written in the entry file at line `l`, column `c`, recorded with type `t` and
-// the site `site`.
+// the site `site` (three fields, empty when it has none), then `use_sigs`'s signatures.
 $decl note_lc $func ($decl cx proto_ctx, $decl l 0, $decl c 0, $decl nm "", $decl t T.proto_ty,
                      $decl site "")
   $if ($call wants (cx, l)) {
@@ -855,7 +893,9 @@ $decl note_lc $func ($decl cx proto_ctx, $decl l 0, $decl c 0, $decl nm "", $dec
                    $call int_to_str (c), $call concat ("\t", $call concat (
                    $call int_to_str ($call len (nm)), $call concat ("\t", $call concat (
                    $if ($call bval (cx.ityped)) ($call use_ty (t)) "",
-                   $call concat ("\t", site))))))))
+                   $call concat ("\t", $call concat ($if ($call eq_str (site, "")) "\t\t" site,
+                   $call concat ("\t",
+                   $if ($call bval (cx.ityped)) ($call use_sigs (t)) ""))))))))))
     $decl ret2 $do ($set cx.uses ($call strs.cons (u, $call strs.val (cx.uses)))) ()
   }.ret2 ()
 $decl note_at $func ($decl cx proto_ctx, $decl n Pa.proto_node, $decl nm "", $decl t T.proto_ty,
@@ -1365,7 +1405,18 @@ $decl infer_primitive $func ($decl cx proto_ctx, $decl n proto_projn) {
 }.ret
 
 // `M.f` and `x.f` with a name to the left: the field recorded at its own column, the name's
-// plus its length and the dot, with `f`'s site when `M` names a module (`mod_bind`).
+// plus its length and the dot, with `f`'s site when `M` names a module (`mod_bind`). After a
+// longer chain of names (`M.t.f`) the field is recorded with no site, and only in a typed
+// index (hover's, signature help's): to `--uses` it stays a projection off something other
+// than a name, which rename refuses rather than guess at.
+$decl chain_end $func ($decl n Pa.proto_node) $match n (
+  $case {$prop tag "name"} $call add (n.col, $call len (n.text)),
+  $case {$prop tag "proj_name"} {
+    $decl e    $call chain_end (n.target)
+    $decl ret2 $if ($call lt (e, 0)) -1 ($call add (e, $call add (1, $call len (n.field))))
+  }.ret2,
+  $case n -1
+)
 $decl note_field $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_projn,
                        $decl t T.proto_ty) {
   $decl tg  n.target
@@ -1378,6 +1429,12 @@ $decl note_field $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_proj
         $decl ret2 $call note_lc (cx, tg.line,
                        $call add (tg.col, $call add ($call len (tg.text), 1)), n.field, t, site)
       }.ret2 (),
+      $case {$prop tag "proj_name"}
+        $if ($call P.and ($call bval (cx.ityped), $call wants (cx, n.line))) {
+          $decl ce   $call chain_end (tg)
+          $decl ret2 $if ($call lt (ce, 0)) ()
+                         ($call note_lc (cx, n.line, $call add (ce, 1), n.field, t, ""))
+        }.ret2 (),
       $case tg ()
     )
 }.ret

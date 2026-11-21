@@ -24,6 +24,12 @@ rtext = ("$decl f $func ($decl n 0) $call add (n, 1)\n"
          "$decl h $func ($decl n 0) $if ($call lt (n, 1)) 0 ($call h ($call sub (n, 1)))\n")
 
 
+suri = "file:///nonexistent/ws/s.mpl"
+stext = ("$decl f $func ($decl n 0, $decl s \"\") $call add (n, 1)\n"
+         "$decl g $func () $call f (1, $call add (2, \n"
+         "$decl z 1\n")
+
+
 def at(line, word):
     return {"line": line, "character": rtext.split("\n")[line].index(word)}
 
@@ -119,6 +125,19 @@ msgs = [
     {"id": 23, "method": "textDocument/completion",
      "params": {"textDocument": {"uri": ruri},
                 "position": {"line": 2, "character": rtext.split("\n")[2].index("f (x)") + 1}}},
+    # Signature help in a document being typed, which does not parse: inside `f`'s arguments,
+    # at its second, with its parameters' names; inside `add`'s, typed within them, its two
+    # candidates; and before any call, nothing.
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": suri, "version": 1, "text": stext}}},
+    {"id": 24, "method": "textDocument/signatureHelp",
+     "params": {"textDocument": {"uri": suri},
+                "position": {"line": 1, "character": stext.split("\n")[1].index("$call add")}}},
+    {"id": 25, "method": "textDocument/signatureHelp",
+     "params": {"textDocument": {"uri": suri},
+                "position": {"line": 1, "character": len(stext.split("\n")[1])}}},
+    {"id": 26, "method": "textDocument/signatureHelp",
+     "params": {"textDocument": {"uri": suri}, "position": {"line": 0, "character": 0}}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]

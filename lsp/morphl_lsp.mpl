@@ -796,6 +796,208 @@ $decl uses_mode $func () {
   $decl ret  ()
 }.ret
 
+// ------------------------------------------------------------- signature help
+//
+// `--sig <buffer> <path> <out> <line> <col> <roots…>`: the call whose arguments the cursor at
+// line `<line>`, byte column `<col>` (both from 1) is among — the innermost `$call <callee> (`
+// not yet closed before it — and the argument it is at, counted by the commas between. The
+// callee's type comes from `C.infer_index` on its line: each signature's result and parameters,
+// rendered apart (`I.use_sigs`, the entry's last field), and, when its definition is a `$func`
+// the site names, the parameters' names. Text being typed rarely parses, so a buffer that does
+// not is checked again with the call's arguments, up to the end of the cursor's line, replaced
+// by as many `)` as keep it balanced and the line breaks they held — and then, if that does
+// not parse either, by what closes every bracket still open around the call. Written to
+// `<out>` as `{active, name, sigs, names}`, `sigs` an array of `[result, param…]`; `null`
+// outside a call.
+$decl frame $func ($decl iscall $union (false, true), $decl nl 0, $decl nc 0, $decl pl 0,
+                   $decl pc 0, $decl k 0, $decl callee "", $decl isbrace $union (false, true))
+  { $decl call iscall  $decl l nl  $decl c nc  $decl pline pl  $decl pcol pc  $decl args k
+    $decl name callee  $decl brace isbrace }
+$decl frames $specialize Pr.list ($call frame (false, 0, 0, 0, 0, 0, "", false))
+$decl before $func ($decl t Lx.proto_token, $decl l 0, $decl c 0)
+  $call Co.or ($call lt (t.line, l), $call Co.and ($call eq (t.line, l), $call lt (t.col, c)))
+$decl bump_args $func ($decl fs frames.node) $match fs (
+  $case {$prop tag "cons"} {
+    $decl f    fs.head
+    $decl ret2 $call frames.cons ($call frame (f.call, f.l, f.c, f.pline, f.pcol,
+                   $call add (f.args, 1), f.name, f.brace), fs.tail)
+  }.ret2,
+  $case fs fs
+)
+$decl pop_frame $func ($decl fs frames.node) $match fs (
+  $case {$prop tag "cons"} $call frames.val (fs.tail),
+  $case fs fs
+)
+// `pend` is 1 after a `$call` and 2 in the callee's name, `nm` as far as it is written, its
+// last name at `nl`, `nc`.
+$decl sig_walk $func ($decl ts Lx.toks.node, $decl l 0, $decl c 0, $decl fs frames.node,
+                      $decl pend 0, $decl nm "", $decl nl 0, $decl nc 0) $match ts (
+  $case {$prop tag "cons"} {
+    $decl t    ts.head
+    $decl k    t.kind
+    $decl rest $call Lx.toks.val (ts.tail)
+    $decl ret2 $if ($call Co.not ($call before (t, l, c))) fs
+      ($if ($call eq_str (k, "lparen"))
+           ($call sig_walk (rest, l, c, $call frames.cons ($call frame ($call eq (pend, 2), nl, nc,
+                t.line, t.col, 0, nm, false), fs), 0, "", 0, 0))
+      ($if ($call eq_str (k, "lbrace"))
+           ($call sig_walk (rest, l, c, $call frames.cons ($call frame (false, 0, 0, t.line, t.col,
+                0, "", true), fs), 0, "", 0, 0))
+      ($if ($call Co.or ($call eq_str (k, "rparen"), $call eq_str (k, "rbrace")))
+           ($call sig_walk (rest, l, c, $call pop_frame (fs), 0, "", 0, 0))
+      ($if ($call eq_str (k, "comma"))
+           ($call sig_walk (rest, l, c, $call bump_args (fs), 0, "", 0, 0))
+      ($if ($call Co.and ($call eq_str (k, "keyword"), $call eq_str (t.text, "call")))
+           ($call sig_walk (rest, l, c, fs, 1, "", 0, 0))
+      ($if ($call Co.and ($call eq_str (k, "name"), $call eq (pend, 1)))
+           ($call sig_walk (rest, l, c, fs, 2, t.text, t.line, t.col))
+      ($if ($call Co.and ($call eq_str (k, "proj_name"), $call eq (pend, 2)))
+           ($call sig_walk (rest, l, c, fs, 2, $call spliced (nm, ".", t.text), t.line,
+                $call add (t.col, 1)))
+           ($call sig_walk (rest, l, c, fs, 0, "", 0, 0)))))))))
+  }.ret2,
+  $case ts fs
+)
+// The frames from the nearest that is a call outward; none when no frame is a call.
+$decl from_call $func ($decl fs frames.node) $match fs (
+  $case {$prop tag "cons"} $if fs.head.call fs ($call from_call ($call frames.val (fs.tail))),
+  $case fs fs
+)
+$decl call_frame $func ($decl fs frames.node) $match fs (
+  $case {$prop tag "cons"} fs.head,
+  $case fs ($call frame (false, 0, 0, 0, 0, 0, "", false))
+)
+// What closes each of the frames, innermost first.
+$decl closers $func ($decl fs frames.node, $decl t S.proto_text) $match fs (
+  $case {$prop tag "cons"}
+    $do ($call t.write ($if fs.head.brace "}" ")")) ($call closers ($call frames.val (fs.tail), t)),
+  $case fs ()
+)
+// How many more brackets the tokens after line `pl`, column `pc` and up to line `l` open than
+// close.
+$decl after_paren $func ($decl t Lx.proto_token, $decl pl 0, $decl pc 0)
+  $call Co.or ($call lt (pl, t.line), $call Co.and ($call eq (t.line, pl), $call lt (pc, t.col)))
+$decl balance $func ($decl ts Lx.toks.node, $decl pl 0, $decl pc 0, $decl l 0, $decl acc 0)
+    $match ts (
+  $case {$prop tag "cons"} {
+    $decl t    ts.head
+    $decl k    t.kind
+    $decl d    $if ($call Co.not ($call Co.and ($call after_paren (t, pl, pc),
+                       $call Co.not ($call lt (l, t.line))))) 0
+                   ($if ($call Co.or ($call eq_str (k, "lparen"), $call eq_str (k, "lbrace"))) 1
+                   ($if ($call Co.or ($call eq_str (k, "rparen"), $call eq_str (k, "rbrace"))) -1 0))
+    $decl ret2 $if ($call lt (l, t.line)) acc
+                   ($call balance ($call Lx.toks.val (ts.tail), pl, pc, l, $call add (acc, d)))
+  }.ret2,
+  $case ts acc
+)
+$decl repeat $func ($decl s "", $decl n 0, $decl t S.proto_text)
+  $if ($call lt (0, n)) ($do ($call t.write (s)) ($call repeat (s, $call sub (n, 1), t))) ()
+$decl split_by $func ($decl s "", $decl b 0, $decl i 0, $decl from 0, $decl acc Pa.pstrs.node)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), b))
+           ($call split_by (s, b, $call add (i, 1), $call add (i, 1),
+                $call Pa.pstrs.cons ($call slice (s, from, i), acc)))
+           ($call split_by (s, b, $call add (i, 1), from, acc)))
+      ($call Pa.pstrs.reverse ($call Pa.pstrs.cons ($call slice (s, from, i), acc), Pa.pstrs.nil))
+// The parameters' names of the `$func` a `$decl` or `$prop` at line `l`, column `c` binds,
+// in order; none when there is no such binder or it binds something else.
+$fwd def_params
+$decl def_list $func ($decl xs Pa.nodes.node, $decl l 0, $decl c 0) $match xs (
+  $case {$prop tag "cons"} {
+    $decl r    $call def_params (xs.head, l, c)
+    $decl ret2 $if ($call Pa.pstrs.is_nil (r)) ($call def_list ($call Pa.nodes.val (xs.tail), l, c))
+                   r
+  }.ret2,
+  $case xs Pa.pstrs.nil
+)
+$decl def_params $func ($decl n Pa.proto_node, $decl l 0, $decl c 0) $match n (
+  $case {$prop tag "form"} {
+    $decl nn   $call Pa.operand (n, 0)
+    $decl here $call Co.and ($call Co.or ($call Pa.is_kw (n, "decl"), $call Pa.is_kw (n, "prop")),
+                   $call Co.and ($call eq (nn.line, l), $call eq (nn.col, c)))
+    $decl ret2 $if here {
+                   $decl init $call Pa.operand (n, 1)
+                   $decl ret3 $if ($call Pa.is_kw (init, "func"))
+                       ($call Pa.pstrs.reverse ($call Pa.param_binders ($call Pa.operand (init, 0)),
+                            Pa.pstrs.nil))
+                       Pa.pstrs.nil
+                 }.ret3
+                   ($call def_list ($call Pa.nodes.val (n.operands), l, c))
+  }.ret2,
+  $case {$prop tag "group"} $call def_list ($call Pa.nodes.val (n.items), l, c),
+  $case {$prop tag "block"} $call def_list ($call Pa.nodes.val (n.items), l, c),
+  $case n Pa.pstrs.nil
+)
+$decl strs_json $func ($decl xs Pa.pstrs.node, $decl a abuild) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call a.push ($call J.str (xs.head))) ($call strs_json (xs.tail, a)),
+  $case xs ()
+)
+$decl sigs_json $func ($decl xs Pa.pstrs.node, $decl a abuild) $match xs (
+  $case {$prop tag "cons"} {
+    $decl one  $call J.array_of ()
+    $decl w    $call strs_json ($call split_by (xs.head, 31, 0, 0, Pa.pstrs.nil), one)
+    $decl w2   $call a.push ($call one.build ())
+    $decl ret2 $call sigs_json (xs.tail, a)
+  }.ret2,
+  $case xs ()
+)
+$decl sig_mode $func () {
+  $decl path $call arg_at (2)
+  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl l    $call Co.or_else ($call str_to_int ($call arg_at (4)), 1)
+  $decl c    $call Co.or_else ($call str_to_int ($call arg_at (5)), 1)
+  $decl rs   $call roots_from (6, Pa.pstrs.nil)
+  $decl ts   $call Lx.tokenize (src)
+  $decl fs   $call from_call ($call sig_walk (ts, l, c, frames.nil, 0, "", 0, 0))
+  $decl f    $call call_frame (fs)
+  $decl out  $if ($call Co.not (f.call)) "null" {
+    $decl po   $call add ($call line_start (src, f.pline, 0), f.pcol)
+    $decl le   $call line_end (src, $call line_start (src, l, 0))
+    $decl b    $call balance (ts, f.pline, f.pcol, l, 0)
+    $decl t    $call S.text ()
+    $decl w1   $call t.write ($call slice (src, 0, po))
+    $decl w2   $call repeat (")", $call Co.max (1, $call sub (0, b)), t)
+    $decl w3   $call repeat ("\n", $call sub (l, f.pline), t)
+    $decl w4   $call t.write ($call slice (src, $call Co.max (le, po), $call len (src)))
+    // And with every bracket still open around the call closed there too: a call typed
+    // inside another that is not finished either.
+    $decl t2   $call S.text ()
+    $decl v1   $call t2.write ($call slice (src, 0, po))
+    $decl v2   $call closers (fs, t2)
+    $decl v3   $call repeat ("\n", $call sub (l, f.pline), t2)
+    $decl v4   $call t2.write ($call slice (src, $call Co.max (le, po), $call len (src)))
+    $decl p1   $call C.parse (src, path, rs)
+    $decl p2   $call C.parse ($call S.copy_out ($call t.view ()), path, rs)
+    $decl p    $if ($call parses (p1)) p1 ($if ($call parses (p2)) p2
+                   ($call C.parse ($call S.copy_out ($call t2.view ()), path, rs)))
+    $decl ix   $call C.infer_index ($call C.cached (p, $call cache_dir ()), f.l)
+    $decl us   $call to_pstrs (ix.uses, Pa.pstrs.nil)
+    $decl e    $call entry_exact (us, f.l, f.c)
+    $decl df   $call field_at (e, 4, 0)
+    $decl dl   $call int_at (e, 5)
+    $decl dc   $call int_at (e, 6)
+    $decl ast  $if ($call eq_str (df, "")) Pa.nodes.nil
+                   ($if ($call eq_str (df, path)) ($call Pa.nodes.val (p.ast))
+                        ($call Pa.nodes.val (($call Pa.parse ($call Co.or_else ($call I.read (df),
+                             ""))).exprs)))
+    $decl o    $call J.object ()
+    $decl sa   $call J.array_of ()
+    $decl ws   $call sigs_json ($call split_by ($call field_at (e, 7, 0), 30, 0, 0, Pa.pstrs.nil),
+                   sa)
+    $decl na   $call J.array_of ()
+    $decl wn   $call strs_json ($call def_list (ast, dl, dc), na)
+    $decl o1   $call o.put ("active", $call J.num (f.args))
+    $decl o2   $call o.put ("name", $call J.str (f.name))
+    $decl o3   $call o.put ("sigs", $call sa.build ())
+    $decl o4   $call o.put ("names", $call na.build ())
+    $decl ret2 $call J.text ($call o.build ())
+  }.ret2
+  $decl wr   $call write_file ($call arg_at (3), out)
+  $decl ret  ()
+}.ret
+
 // The range of `n` bytes from line `l`, byte column `c` (both from 1) of `text`.
 $decl span_range $func ($decl text "", $decl l 0, $decl c 0, $decl n 0) {
   $decl ls  $call line_start (text, l, 0)
@@ -898,6 +1100,94 @@ $decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more P
     $case {$prop tag "some"} $call J.parse (out.v),
     $case out $call J.err_at ("", 0))
   $decl ret $match got ($case {$prop tag "ok"} got.v, $case got J.null)
+}.ret
+
+// LSP's signature help: a `--sig` child's signatures for the call around the position, each
+// labelled `<callee> (<name>: <type>, …) -> <result>` (a parameter with no name known is its
+// type alone), its parameters as offsets into the label, in UTF-16 units. The active one is
+// the first signature with more parameters than the argument the cursor is at, else the
+// first. Null outside a call, or when the callee's type is not a function's.
+$decl ulen $func ($decl s "") $call units (s, 0, $call len (s), 0)
+$decl sig_params $func ($decl ps J.values.node, $decl ns J.values.node, $decl t S.proto_text,
+                        $decl at 0, $decl first $union (true, false), $decl a abuild) $match ps (
+  $case {$prop tag "cons"} {
+    $decl nm   $match ns ($case {$prop tag "cons"} $call J.str_or (ns.head, ""), $case ns "")
+    $decl ty   $call J.str_or (ps.head, "")
+    $decl one  $if ($call eq_str (nm, "")) ty ($call spliced (nm, ": ", ty))
+    $decl sep  $if first "" ", "
+    $decl w1   $call t.write (sep)
+    $decl from $call add (at, $call ulen (sep))
+    $decl w2   $call t.write (one)
+    $decl to   $call add (from, $call ulen (one))
+    $decl off  $call J.array_of ()
+    $decl f1   $call off.push ($call J.num (from))
+    $decl f2   $call off.push ($call J.num (to))
+    $decl pi   $call J.object ()
+    $decl p1   $call pi.put ("label", $call off.build ())
+    $decl w3   $call a.push ($call pi.build ())
+    $decl ret2 $call sig_params (ps.tail, $match ns ($case {$prop tag "cons"} ns.tail,
+                   $case ns ns), t, to, false, a)
+  }.ret2,
+  $case ps ()
+)
+$decl sig_info $func ($decl name "", $decl sg J.null, $decl ns J.values.node) {
+  $decl xs   $call J.items (sg)
+  $decl res  $match xs ($case {$prop tag "cons"} $call J.str_or (xs.head, ""), $case xs "")
+  $decl ps   $match xs ($case {$prop tag "cons"} xs.tail, $case xs xs)
+  $decl t    $call S.text ()
+  $decl w1   $call t.write (name)
+  $decl w2   $call t.write (" (")
+  $decl pa   $call J.array_of ()
+  $decl w3   $call sig_params (ps, ns, t, $call add ($call ulen (name), 2), true, pa)
+  $decl w4   $call t.write (") -> ")
+  $decl w5   $call t.write (res)
+  $decl o    $call J.object ()
+  $decl o1   $call o.put ("label", $call J.str ($call S.copy_out ($call t.view ())))
+  $decl o2   $call o.put ("parameters", $call pa.build ())
+  $decl ret  $call o.build ()
+}.ret
+$decl sig_infos $func ($decl name "", $decl sgs J.values.node, $decl ns J.values.node,
+                       $decl a abuild) $match sgs (
+  $case {$prop tag "cons"}
+    $do ($call a.push ($call sig_info (name, sgs.head, ns)))
+        ($call sig_infos (name, sgs.tail, ns, a)),
+  $case sgs ()
+)
+$decl count $func ($decl xs J.values.node, $decl n 0) $match xs (
+  $case {$prop tag "cons"} $call count (xs.tail, $call add (n, 1)),
+  $case xs n
+)
+// The first of the signatures with more than `k` parameters, counting from `i`; 0 for none.
+$decl sig_pick $func ($decl sgs J.values.node, $decl k 0, $decl i 0) $match sgs (
+  $case {$prop tag "cons"}
+    $if ($call lt ($call add (k, 1), $call count ($call J.items (sgs.head), 0))) i
+        ($call sig_pick (sgs.tail, k, $call add (i, 1))),
+  $case sgs 0
+)
+$decl signature_help $func ($decl id J.null, $decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl pos  $call J.get (ps, "position")
+  $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
+  $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
+  $decl text $call docs.get_or (uri, "")
+  $decl got  $if ($call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0))))
+                 ($call child_json ("--sig", uri, text,
+                     $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
+                         $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
+                             ch)), Pa.pstrs.nil))))
+                 J.null
+  $decl sgs  $call J.items ($call J.get (got, "sigs"))
+  $decl k    $call J.int_or ($call J.get (got, "active"), 0)
+  $decl ret  $call respond (id, $if ($call eq ($call count (sgs, 0), 0)) J.null {
+    $decl a    $call J.array_of ()
+    $decl w    $call sig_infos ($call J.str_or ($call J.get (got, "name"), ""), sgs,
+                   $call J.items ($call J.get (got, "names")), a)
+    $decl o    $call J.object ()
+    $decl o1   $call o.put ("signatures", $call a.build ())
+    $decl o2   $call o.put ("activeSignature", $call J.num ($call sig_pick (sgs, k, 0)))
+    $decl o3   $call o.put ("activeParameter", $call J.num (k))
+    $decl ret2 $call o.build ()
+  }.ret2)
 }.ret
 
 // LSP's find-references: the uses in the document of the name under the position — the
@@ -1393,6 +1683,12 @@ $decl capabilities $func () {
   $decl rp   $call J.object ()
   $decl rp1  $call rp.put ("prepareProvider", $call J.boolean (true))
   $decl c7   $call caps.put ("renameProvider", $call rp.build ())
+  $decl sht  $call J.array_of ()
+  $decl st1  $call sht.push ($call J.str ("("))
+  $decl st2  $call sht.push ($call J.str (","))
+  $decl sh   $call J.object ()
+  $decl sh1  $call sh.put ("triggerCharacters", $call sht.build ())
+  $decl c8   $call caps.put ("signatureHelpProvider", $call sh.build ())
   $decl info $call J.object ()
   $decl i1   $call info.put ("name", $call J.str ("morphl-lsp"))
   $decl i2   $call info.put ("version", $call J.str ("0.1"))
@@ -1494,8 +1790,9 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/documentSymbol")) ($call symbols (id, ps))
     ($if ($call eq_str (m, "textDocument/prepareRename")) ($call prepare_rename (id, ps))
     ($if ($call eq_str (m, "textDocument/rename")) ($call rename (id, ps))
+    ($if ($call eq_str (m, "textDocument/signatureHelp")) ($call signature_help (id, ps))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call respond_err (id, -32601, $call unknown (m))) ()))))))))))))))
+    ($if req ($call respond_err (id, -32601, $call unknown (m))) ())))))))))))))))
 }.ret
 
 $decl handle_text $func ($decl body "") {
@@ -1520,5 +1817,6 @@ $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--refs")) ($call refs_mode ())
   ($if ($call eq_str ($call arg_at (0), "--symbols")) ($call symbols_mode ())
   ($if ($call eq_str ($call arg_at (0), "--uses")) ($call uses_mode ())
-       ($do ($call cache_export ()) ($call serve ($call read_message ())))))))))
+  ($if ($call eq_str ($call arg_at (0), "--sig")) ($call sig_mode ())
+       ($do ($call cache_export ()) ($call serve ($call read_message ()))))))))))
   ""

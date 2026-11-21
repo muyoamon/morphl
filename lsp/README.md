@@ -8,7 +8,8 @@ the module binds `f`. It **completes** a name: what is in scope at the cursor, o
 `.` what the target has, starting with the word typed so far. It finds a name's
 **references** in the document, and lists the document's **symbols** — its top-level names,
 a block's members under it. It **renames** a name everywhere it is used, across files, or
-says why it will not.
+says why it will not. Inside a call's arguments it gives **signature help**: the callee's
+parameters, with their names where its definition is a `$func`, and the one being typed.
 
 ## Building
 
@@ -118,7 +119,9 @@ still unsolved where it is read. At most ten members a block and three levels de
 module's record ends in `…` rather than in every member it has. A name the root block binds has
 a type and no definition. A field of a value
 (`x.f`) has a type and no definition, since a block's type does not say where its fields
-were written.
+were written. After a longer chain (`M.t.f`, `a.b.c`) the field has a type and no
+definition, and only in this index: to rename's it is a projection off something other than
+a name, which it refuses rather than guess at.
 
 **Completion** is a child of the same kind, `morphl-lsp --complete <buffer> <path> <out>
 <line> <col> [roots…]`. It replaces the word at the cursor with a name no program binds,
@@ -128,6 +131,20 @@ binding of each, with its type and whether it is a function — and projecting i
 target type's fields, props or trait members. Text being typed often does not parse; then
 the cursor's line is replaced by the name alone, after the `a.b.` it follows, and if that
 does not parse either there is nothing to offer. `.` triggers it.
+
+**Signature help** is a child too, `--sig <buffer> <path> <out> <line> <col> [roots…]`. It
+finds the call the cursor is in from the tokens before it — the innermost `$call <callee> (`
+not yet closed, skipping a group or a block opened inside it — and the argument it is at, by
+the commas between. The callee's entry from the index on its line carries each signature
+(one for a function, one per function candidate of an `$overload`) with its result and each
+parameter's type rendered apart, since a type holds commas; when the entry's definition is a
+`$decl` or `$prop` of a `$func`, its parameters' names come from that file's syntax. The
+label is `f (n: Int, s: Str) -> Int`, a parameter with no name known being its type alone,
+and the active signature the first with more parameters than the argument the cursor is at.
+Text being typed rarely parses, so a buffer that does not is checked again with the call's
+arguments, up to the end of the cursor's line, replaced by as many `)` as keep it balanced
+(and the line breaks they held, so no line moves), and then with every bracket still open
+around the call closed there. `(` and `,` trigger it.
 
 **References** are a child too, `--refs <buffer> <path> <out> <line> <col> [roots…]`: it
 indexes every line, rendering no types (`C.infer_uses`), and writes the uses whose definition
