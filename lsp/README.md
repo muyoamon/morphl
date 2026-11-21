@@ -99,6 +99,13 @@ the intermediate texts are never published. A recording on a seekable stdin is t
 and is checked as each change arrives, so `zig build test-lsp`'s replies depend on the
 messages alone; its second recording, piped in one write, pins the deferral.
 
+**A save checks every open document again.** A document's `$import`s are read from disk, not
+from the editor's other buffers, so saving a module changes what the documents importing it
+see; their diagnostics would otherwise stay as they were until they were next edited. The
+server does not work out which documents import the saved one: it marks them all, the saved
+one first, and the deferral above checks them together. A module none of them changed is a
+cache hit, so each costs about its own file's inference.
+
 **The children share §9's interface cache**, in `$XDG_RUNTIME_DIR/morphl-lsp-cache`: a module
 whose source and imports have not changed since a check stored it is read rather than typed.
 A check of `lsp/morphl_lsp.mpl`, which imports the compiler, takes 0.45s warm against 2.0s

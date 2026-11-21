@@ -1778,8 +1778,17 @@ $decl changed $func ($decl ps J.null) {
   $decl w   $call docs.put (uri, $call last_text ($call J.items ($call J.get (ps, "contentChanges")), old))
   $decl ret $call to_check (uri)
 }.ret
-$decl saved $func ($decl ps J.null)
-  $call to_check ($call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), ""))
+// A save changes what every other open document imports from disk, so they are checked
+// again too: the saved one first, the rest in the order `docs` keeps them.
+$decl other $func ($decl uri "", $decl k "") $if ($call eq_str (k, uri)) () ($call to_check (k))
+$decl others_go $func ($decl uri "", $decl i 0)
+  $if ($call lt (i, $call docs.length ()))
+      ($do ($call other (uri, $call docs.key_at (i))) ($call others_go (uri, $call add (i, 1)))) ()
+$decl saved $func ($decl ps J.null) {
+  $decl uri $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl w   $call to_check (uri)
+  $decl ret $call others_go (uri, 0)
+}.ret
 $decl closed $func ($decl ps J.null) {
   $decl uri $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
   $decl w   $call docs.remove (uri)

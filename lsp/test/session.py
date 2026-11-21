@@ -138,6 +138,9 @@ msgs = [
                 "position": {"line": 1, "character": len(stext.split("\n")[1])}}},
     {"id": 26, "method": "textDocument/signatureHelp",
      "params": {"textDocument": {"uri": suri}, "position": {"line": 0, "character": 0}}},
+    # A save checks every open document again, since each may import the saved one from
+    # disk: `r.mpl` first, then the rest by URI.
+    {"method": "textDocument/didSave", "params": {"textDocument": {"uri": ruri}}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]

@@ -73,7 +73,9 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "id": 25, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl"}, "position": {"line": 1, "character": 43}}}Content-Length: 178
 
-{"jsonrpc": "2.0", "id": 26, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl"}, "position": {"line": 0, "character": 0}}}Content-Length: 49
+{"jsonrpc": "2.0", "id": 26, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl"}, "position": {"line": 0, "character": 0}}}Content-Length: 121
+
+{"jsonrpc": "2.0", "method": "textDocument/didSave", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}}}Content-Length: 49
 
 {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 36
 
