@@ -392,16 +392,26 @@ program-dependent, and each one failed a build:
 
 `ecache_check` covers both cases: every std test is built through one shared cache, and a pair
 of programs where `x`'s record holds only requests that hit (`pa`, `pb`). Each has to link from
-the same objects as the same sequence of builds with the records deleted first.
+the same objects as the same builds with every record and every cached output removed first.
 
-**Not against a build with nothing cached, and that is the emitted-text cache's defect, not
-this one.** `mpl_req.c`'s declarations are taken from the chunks that emitting the modules which
-missed produced (`with_decls`). Which declarations it gets therefore depends on which modules
-hit. With the committed compiler, `std/io_test` built after the other tests links a different
-`mpl_req.o` from `io_test` built alone. The only difference is that one declares `write` (named
-in a `/* write */` comment) and the other does not, and which of a μ and its unrolling is the
-struct. It builds and runs the same either way; it costs a recompile of `mpl_req.c` it did not
-need.
+**That comparison used to be against the records alone, because of a defect in the
+emitted-text cache.** A cached output carries the declarations it names, and two of them
+depended on the program that emitted it. `std/io_test` built after the other tests linked a
+different `str.o` from `io_test` built alone:
+
+- **Identifiers in comments were scanned.** `str.c`'s `/* write */` (a function's morphl
+  name) took `std/io`'s `$extern "write"` declaration in a program whose table held that
+  extern's chunk, and nothing in one read from records, which held no such body. The scan now
+  skips comments (`cmt_at`).
+- **A μ and its unrolling were one struct under the name that sorted first**, chosen among
+  the entries the table held. A program lowered from records interned the μ and not its
+  unrolling, so the μ's own name was the struct there and a `typedef` elsewhere. Now a μ is
+  always a `typedef` of its unrolling's struct, named by the unrolling's content; when no entry
+  is the unrolling, the μ declares and defines it under that name (`rec_tag`). That's a
+  function of the type alone.
+
+It built and ran the same either way, but it recompiled outputs it did not need to, and it was
+the one known way an output's text was not a function of its module's closure.
 
 ### Step 4: verification
 

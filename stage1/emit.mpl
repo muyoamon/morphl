@@ -461,8 +461,10 @@ $decl ft_fill $func ($decl tr ftrie, $decl fs IR.fns.node, $decl ks strs.node,
 $decl em_fnix $mut $alloc ftrie
 $decl em_tyix $mut $alloc IR.proto_trie
 $decl em_tyhx $mut $alloc IR.proto_trie
-// Each `μ` entry's unrolling, by content (`rec_hx`), for `alias_of`.
-$decl em_rechx $mut $alloc IR.proto_trie
+// The unrollings whose struct a `μ` has declared (`f`) or defined (`d`) because the table
+// holds no entry for them (`rec_tag`), by content hash.
+$decl em_ftags $mut $alloc IR.proto_trie
+$decl em_dtags $mut $alloc IR.proto_trie
 // `IR.find_ty` through `em_tyhx`, the table by content, right inside an `emit_program` call
 // as `type_at` is.
 $decl find_ty $func ($decl ts T.tys.node, $decl t T.proto_ty)
@@ -744,84 +746,62 @@ $decl is_structy $func ($decl t T.proto_ty) $match t (
   $case t false
 )
 
-// The first index *before* `i` naming the same type, or -1.
+// §5.5 makes `μR. B(R)` and its one-step unrolling the same type, and the checker treats
+// them so — which is why a value of one is assigned to a slot of the other. But they are
+// distinct *terms*, so `T.same` separates them and `intern` gives them two indices, and two
+// C structs for one type is what `cc` refuses. So a `μ` has no struct of its own: its name
+// is a `typedef` of its unrolling's struct, which is the truth and costs nothing, since the
+// unrolling's members and their order are the `μ`'s. Two `μ`s with one unrolling share it.
 //
-// §5.5 makes `μR. B(R)` and its one-step unrolling the same type, and the
-// checker treats them so — which is why a value of one is assigned to a slot
-// of the other. But they are distinct *terms*, so `T.same` separates them and
-// `intern` gives them two indices, and two C structs for one type is what `cc`
-// refuses. The later index becomes a `typedef` of the earlier, which is the
-// truth and costs nothing: `T.unroll` agreeing means the members and their
-// order are identical, so every discriminator already assigned still holds.
-//
-// Nothing but a `μ` can match here. Two structurally identical types that are
-// not one are impossible — `intern` would have returned the first — so the
-// only pairs this finds are a binder and its unrolling.
+// The struct is named by the unrolling's content, whether or not the table holds the
+// unrolling as an entry: when it does not, the `μ` declares and defines it under that name
+// itself (`em_ftags`, `em_dtags`). It used to be whichever of the pair the table held whose
+// name sorted first, so an output's declarations depended on the program — `str.c` named a
+// `μ` that was a `typedef` in one program and a struct in another (INCREMENTAL.md 3c).
 $decl is_rec $func ($decl t T.proto_ty) $match t (
   $case {$prop tag "rec"} true,
   $case t false
 )
-
-// One side of the pair must be the `μ` — a `μ` is interned *before* the members
-// it embeds, so it is usually the earlier index and its unrolling the later.
-// Only `rec` entries are unrolled: every structured `μ` entry, filed by its unrolling's
-// content (`T.unroll` is memoised, so `alias_of` meets the same terms).
-$decl rec_fill $func ($decl tr IR.proto_trie, $decl xs T.tys.node, $decl i 0) $match xs (
-  $case {$prop tag "cons"} {
-    $decl e   $call T.tval (xs.head)
-    $decl tr2 $if ($call and ($call is_structy (e), $call is_rec (e)))
-                  ($call IR.hx_put (tr, i, $call T.unroll (e))) tr
-    $decl ret $call rec_fill (tr2, $call T.tys.val (xs.tail), $call add (i, 1))
-  }.ret,
-  $case xs tr
-)
-$decl rec_hx $func ($decl xs T.tys.node) $call rec_fill (IR.trie_empty, xs, 0)
+// The struct a `μ` entry is laid out as, or "" for a type that is its own.
+$decl rec_tag $func ($decl t T.proto_ty)
+  $if ($call is_rec (t))
+      ($if ($call T.has_var (t, 0)) "" {
+        $decl u    $call T.unroll (t)
+        $decl ret2 $if ($if ($call is_structy (u)) ($call not ($call is_rec (u))) false)
+                       ($call concat ("mpl_t", $call int_to_str ($call T.hash_of (u)))) ""
+      }.ret2)
+      ""
 $decl in_bucket $func ($decl tr IR.proto_trie, $decl t T.proto_ty)
   $call IR.hx_scan ($call IR.ix_leaf (tr, $call IR.bucket_of ($call T.hash_of (t))), t, false, 0)
-
-// The first index below `i` that is the same type as `t` to C: one whose own type is `t`'s
-// unrolling when `t` is a `μ` (interning makes it the only one, `em_tyhx`), or a `μ` entry
-// whose unrolling is (`em_rechx`). It used to compare every entry below `i` with `T.same`,
-// once per structured type: quadratic in the table, 4% of a warm `mplc build`.
-$decl name_first $func ($decl all T.tys.node, $decl x 0, $decl y 0)
-  $if ($call lt (y, 0)) x
-      ($if ($call key_lt ($call ty_name (all, y), $call ty_name (all, x), 0)) y x)
-$decl alias_of $func ($decl all T.tys.node, $decl t T.proto_ty, $decl j 0, $decl i 0) {
-  $decl ut  $call T.unroll (t)
-  $decl a   $if ($call is_rec (t)) {
-    $decl f    $call in_bucket ($call IR.tval_trie (em_tyhx), ut)
-    $decl e    $call T.tval ($call type_at (all, f.id))
-    $decl ret2 $if f.hit ($if ($call is_rec (e)) -1 ($if ($call is_structy (e)) f.id -1)) -1
-  }.ret2 -1
-  $decl r   $call in_bucket ($call IR.tval_trie (em_rechx), ut)
-  $decl b   $if ($if r.hit ($call not ($call eq_int (r.id, i))) false) r.id -1
-  // The struct is defined under the name that sorts first and the others alias it: by name,
-  // not index, which is the order the program interned them in (INCREMENTAL.md 3c).
-  $decl lo  $call name_first (all, $call name_first (all, i, a), b)
-  $decl ret $if ($call eq_int (lo, i)) -1 lo
-}.ret
+// Whether the table holds `u` as an entry.
+$decl in_table $func ($decl u T.proto_ty) ($call in_bucket ($call IR.tval_trie (em_tyhx), u)).hit
 
 // Every struct is declared before any is defined, so a field that is a
 // *pointer* to one needs nothing else — §5.5 makes every recursive edge a
 // pointer, which is what keeps the definitions themselves acyclic.
-// One entry's forward declaration. Split out for the same reason as
-// `alias_hit`: the walk below covers the whole type table, and §7.7 makes a
-// call inside a block a real frame. The two used to nest — `emit_fwds` held a
-// frame per entry *and* called `alias_of`, which held another per entry — which
-// is how 6,348 types became 8,763 nested calls and 48 MB of a 64 MB stack.
+// One entry's forward declaration, and a `μ`'s unrolling's when no entry is that (`rec_tag`).
+// Split out of the walk below, which covers the whole type table: §7.7 makes a call inside a
+// block a real frame.
 $decl emit_fwd1 $func ($decl st proto_est, $decl all T.tys.node, $decl t0 T.proto_ty,
                        $decl i 0) {
   $decl t $call T.tval (t0)
   $decl ret $if ($call is_structy (t)) {
-    $decl k $call alias_of (all, t, 0, i)
-    // An alias names the type of the pair whose name sorts first (`alias_of`); an output
-    // takes its typedef before this one (`needs`).
-    $decl ret2 $if ($call lt (-1, k))
-        ($call say (st, $call concat ("typedef ", $call concat ($call ty_name (all, k),
-             $call concat (" ", $call concat ($call ty_name (all, i), ";\n"))))))
-        ($call say (st, $call concat ("typedef struct ", $call concat ($call ty_name (all, i),
-             $call concat (" ", $call concat ($call ty_name (all, i), ";\n"))))))
-    $decl mk $call mark (st, "f", $call ty_name (all, i))
+    $decl nm $call ty_name (all, i)
+    $decl tg $call rec_tag (t)
+    $decl sn $if ($call eq_str (tg, "")) nm tg
+    $decl d0 $call say (st, $call concat ("typedef struct ", $call concat (sn,
+                 $call concat (" ", $call concat (nm, ";\n")))))
+    $decl mk $call mark (st, "f", nm)
+    $decl u  $call T.unroll (t)
+    $decl hu $call T.hash_of (u)
+    $decl ret2 $if ($call eq_str (tg, "")) ()
+        ($if ($call in_table (u)) ()
+             ($if ($call IR.ix_has ($call IR.tval_trie (em_ftags), hu)) () {
+               $decl w    $set em_ftags ($call IR.ix_put ($call IR.tval_trie (em_ftags), hu, u))
+               $decl d1   $call say (st, $call concat ("typedef struct ", $call concat (tg,
+                              $call concat (" ", $call concat (tg, ";\n")))))
+               $decl ret3 $call mark (st, "f", tg)
+             }.ret3))
   }.ret2
       ()
 }.ret
@@ -876,96 +856,103 @@ $decl emit_gfields $func ($decl st proto_est, $decl ts T.tys.node, $decl xs T.ty
 )
 
 $decl emit_group_struct $func ($decl st proto_est, $decl all T.tys.node,
-                               $decl its T.tys.node, $decl i 0) {
+                               $decl its T.tys.node, $decl nm "") {
   $decl d $call emit_dep_tys (st, all, its)
-  $decl h $call say (st, $call concat ("struct ", $call concat ($call ty_name (all, i),
+  $decl h $call say (st, $call concat ("struct ", $call concat (nm,
                $call concat (" {", $if ($call T.tys.is_nil (its)) " char unit;" ""))))
   $decl f   $call emit_gfields (st, all, its, 0)
   $decl ret $call say (st, " };\n")
-  $decl mk  $call mark (st, "d", $call ty_name (all, i))
+  $decl mk  $call mark (st, "d", nm)
 }.ret
 
 $decl emit_block_struct $func ($decl st proto_est, $decl all T.tys.node,
-                               $decl fs T.fields.node, $decl i 0) {
+                               $decl fs T.fields.node, $decl nm "") {
   $decl d $call emit_dep_flds (st, all, fs)
-  $decl h $call say (st, $call concat ("struct ", $call concat ($call ty_name (all, i),
+  $decl h $call say (st, $call concat ("struct ", $call concat (nm,
                $call concat (" {", $if ($call T.fields.is_nil (fs)) " char unit;" ""))))
   $decl f   $call emit_fields (st, all, fs, 0)
   $decl ret $call say (st, " };\n")
-  $decl mk  $call mark (st, "d", $call ty_name (all, i))
+  $decl mk  $call mark (st, "d", nm)
 }.ret
 
 // §7.5's discriminator plus the members, which is what `$match` tests and
 // nothing else reads.
 $decl emit_union_struct $func ($decl st proto_est, $decl all T.tys.node,
-                               $decl ms T.tys.node, $decl i 0) {
+                               $decl ms T.tys.node, $decl nm "") {
   $decl d $call emit_dep_tys (st, all, ms)
-  $decl h $call say (st, $call concat ("struct ", $call concat ($call ty_name (all, i),
+  $decl h $call say (st, $call concat ("struct ", $call concat (nm,
                " { int64_t tag; union {")))
   $decl m   $call emit_members (st, all, ms, 0)
   $decl ret $call say (st, " } u; };\n")
-  $decl mk  $call mark (st, "d", $call ty_name (all, i))
+  $decl mk  $call mark (st, "d", nm)
 }.ret
 
 // §8's array: a pointer to the elements and a count. The element is *behind*
 // the pointer, so — unlike a block's fields — this embeds nothing and needs
 // only the element's forward declaration, which `emit_fwds` has already made.
 $decl emit_array_struct $func ($decl st proto_est, $decl all T.tys.node,
-                               $decl el T.proto_ty, $decl i 0) {
+                               $decl el T.proto_ty, $decl nm "") {
   $decl f  $call find_ty (all, el)
   $decl et $if f.hit ($call c_type (st, all, f.id)) ($call miss_ctype (st, el))
-  $decl ret  $call say (st, $call concat ("struct ", $call concat ($call ty_name (all, i),
+  $decl ret  $call say (st, $call concat ("struct ", $call concat (nm,
                $call concat (" { ", $call concat (et, " *p; int64_t n; };\n")))))
-  $decl mk   $call mark (st, "d", $call ty_name (all, i))
+  $decl mk   $call mark (st, "d", nm)
 }.ret
 
 // Marked *before* the dependencies are walked, which is what stops a cycle —
 // and §5.5's guardedness is why marking early cannot emit a type before
 // something it embeds: every recursive edge is a pointer, so it is not an
 // embedding.
+$decl emit_layout $func ($decl st proto_est, $decl all T.tys.node, $decl t T.proto_ty,
+                         $decl nm "") $match t (
+  $case {$prop tag "block"} ($call emit_block_struct (st, all, $call T.fields.val (t.fields), nm)),
+  $case {$prop tag "group"} ($call emit_group_struct (st, all, $call T.tys.val (t.items), nm)),
+  $case {$prop tag "over"}  ($call emit_group_struct (st, all, $call T.tys.val (t.cands), nm)),
+  // A `const [T]` has `[T]`'s struct (`c_type`).
+  $case {$prop tag "array"}
+    $if ($call eq_str (t.qual, "")) ($call emit_array_struct (st, all, $call T.tval (t.elem), nm))
+        (),
+  $case {$prop tag "union"}
+    $if ($call T.same (t, T.t_bool)) ()
+        ($call emit_union_struct (st, all, $call T.tys.val (t.members), nm)),
+  $case t ()
+)
 $decl emit_struct_at $func ($decl st proto_est, $decl all T.tys.node, $decl i 0)
   $if ($call IR.ix_has ($call IR.tval_trie (st.emitted), i)) () {
-    $decl t $call T.tval ($call type_at (all, i))
-    $decl m $call mark_emitted (st, i)
-    // An index the forward pass aliased has no struct of its own — it *is*
-    // the earlier index, which still has to be defined, and may not be
-    // reached any other way.
-    $decl k $if ($call is_structy (t)) ($call alias_of (all, t, 0, i)) -1
-    // A type still holding a §5.5 placeholder was derived in a type-only
-    // position (§5.7) whose tree was discarded — it is in the table only
-    // because interning is unconditional, and nothing at run time has it.
-    // Skipped rather than failed on; `c_type` still refuses it if
+    $decl t  $call T.tval ($call type_at (all, i))
+    $decl m  $call mark_emitted (st, i)
+    $decl tg $call rec_tag (t)
+    // A `μ` laid out as its unrolling (`rec_tag`) defines nothing of its own: the unrolling's
+    // entry does, or, when the table holds none, the first `μ` to need it does, under its name.
+    // A type still holding a §5.5 placeholder was derived in a type-only position (§5.7) whose
+    // tree was discarded — it is in the table only because interning is unconditional, and
+    // nothing at run time has it. Skipped rather than failed on; `c_type` still refuses it if
     // something live turns out to name it.
-    $decl d $if ($call lt (-1, k)) ($call emit_struct_at (st, all, k))
-        ($if ($call T.has_var (t, 0)) () ($match t (
-        $case {$prop tag "block"}
-          ($call emit_block_struct (st, all, $call T.fields.val (t.fields), i)),
-        $case {$prop tag "group"}
-          ($call emit_group_struct (st, all, $call T.tys.val (t.items), i)),
-        $case {$prop tag "over"}
-          ($call emit_group_struct (st, all, $call T.tys.val (t.cands), i)),
-        // A `const [T]` has `[T]`'s struct (`c_type`).
-        $case {$prop tag "array"}
-          $if ($call eq_str (t.qual, ""))
-              ($call emit_array_struct (st, all, $call T.tval (t.elem), i)) (),
-        $case {$prop tag "union"}
-          $if ($call T.same (t, T.t_bool)) ()
-              ($call emit_union_struct (st, all, $call T.tys.val (t.members), i)),
-        // §5.5: a `μ` is laid out as its unrolling, under its own name.
-        // The unrolling's parts were interned when the `μ` was, so they
-        // have names of their own to be referred to by.
+    $decl d  $if ($call not ($call eq_str (tg, ""))) {
+        $decl u    $call T.unroll (t)
+        $decl f    $call in_bucket ($call IR.tval_trie (em_tyhx), u)
+        $decl hu   $call T.hash_of (u)
+        $decl ret2 $if f.hit ($call emit_struct_at (st, all, f.id))
+            ($if ($call IR.ix_has ($call IR.tval_trie (em_dtags), hu)) ()
+                 ($do ($set em_dtags ($call IR.ix_put ($call IR.tval_trie (em_dtags), hu, u)))
+                      ($call emit_layout (st, all, u, tg))))
+      }.ret2
+      ($if ($call T.has_var (t, 0)) () ($match t (
+        // §5.5: a `μ` whose unrolling has no struct of its own (`rec_tag`) is laid out as
+        // that unrolling, under its own name.
         $case {$prop tag "rec"} {
-          $decl u $call T.unroll (t)
+          $decl u    $call T.unroll (t)
           $decl ret2 $match u (
               $case {$prop tag "block"}
-                ($call emit_block_struct (st, all, $call T.fields.val (u.fields), i)),
+                ($call emit_block_struct (st, all, $call T.fields.val (u.fields),
+                    $call ty_name (all, i))),
               $case {$prop tag "union"}
-                ($call emit_union_struct (st, all, $call T.tys.val (u.members), i)),
+                ($call emit_union_struct (st, all, $call T.tys.val (u.members),
+                    $call ty_name (all, i))),
               $case u ()
             )
         }.ret2,
-        $case t ()
-      )))
+        $case t ($call emit_layout (st, all, t, $call ty_name (all, i))))))
     $decl ret ()
   }.ret
 
@@ -5363,7 +5350,10 @@ $decl fl_get $func ($decl a fl_empty, $decl n "")
 // The `mpl_` identifiers in C text `s`, newest first, repeats and all: a letter, digit, `_`
 // or `$` run that starts with `mpl_` — `$` because a default's wrapper is named after the
 // callee as written (`…$fn_dflt_m1`), which C compilers take in an identifier. Inside a
-// string or a comment too, which only ever takes a declaration too many.
+// string too, which only ever takes a declaration too many; never inside a comment, which
+// is where a function's morphl name is written: `/* write */` took `std/io`'s `$extern`'s
+// declaration into `str.c` in a program that had it and not in one that had none, so the
+// output's text depended on the program (INCREMENTAL.md 3c).
 $decl is_idc $func ($decl c 0)
   $if ($call eq_int (c, 36)) true ($if ($call lt (c, 48)) false ($if ($call lt (c, 58)) true
   ($if ($call lt (c, 65)) false ($if ($call lt (c, 91)) true ($if ($call eq_int (c, 95)) true
@@ -5379,14 +5369,30 @@ $decl took $func ($decl s "", $decl from 0, $decl i 0, $decl acc strs.node, $dec
                                ($call strs.cons ($call slice (s, from, i), acc)) acc)
                      acc)
 }.ret
+// The position after the `*/` closing a comment that opened before `i`, or `n`.
+$decl two_at $func ($decl s "", $decl n 0, $decl i 0, $decl a 0, $decl b 0)
+  $if ($call lt ($call add (i, 1), n))
+      ($if ($call eq_int ($call byte (s, i), a))
+           ($call eq_int ($call byte (s, $call add (i, 1)), b)) false)
+      false
+$decl cmt_end $func ($decl s "", $decl n 0, $decl i 0)
+  $if ($call lt (i, n))
+      ($if ($call two_at (s, n, i, 42, 47)) ($call add (i, 2))
+           ($call cmt_end (s, n, $call add (i, 1))))
+      n
+$decl cmt_at $func ($decl s "", $decl n 0, $decl i 0) $call two_at (s, n, i, 47, 42)
 $decl ids_go $func ($decl s "", $decl n 0, $decl i 0, $decl from -1, $decl acc strs.node,
                     $decl xs fl_empty, $decl anyx P.boolean)
   $if ($call lt (i, n))
+      ($if ($call cmt_at (s, n, i))
+           ($call ids_go (s, n, $call cmt_end (s, n, $call add (i, 2)), -1,
+                          $if ($call lt (from, 0)) acc ($call took (s, from, i, acc, xs, anyx)),
+                          xs, anyx))
       ($if ($call is_idc ($call byte (s, i)))
            ($call ids_go (s, n, $call add (i, 1), $if ($call lt (from, 0)) i from, acc, xs, anyx))
            ($call ids_go (s, n, $call add (i, 1), -1,
                           $if ($call lt (from, 0)) acc ($call took (s, from, i, acc, xs, anyx)),
-                          xs, anyx)))
+                          xs, anyx))))
       ($if ($call lt (from, 0)) acc ($call took (s, from, i, acc, xs, anyx)))
 $decl ids_x $func ($decl s "", $decl xs fl_empty, $decl anyx P.boolean)
   $call ids_go (s, $call len (s), 0, -1, strs.nil, xs, anyx)
@@ -5522,18 +5528,21 @@ $decl needs $func ($decl x proto_dctx, $decl c proto_dent, $decl d 0) {
            true))
 }.ret
 $fwd take_one
-$decl has_struct_kw $func ($decl t "", $decl i 0)
-  $if ($call lt ($call len (t), $call add (i, 15))) false
-      ($if ($call eq_str ($call slice (t, i, $call add (i, 15)), "typedef struct ")) true
-           ($call has_struct_kw (t, $call add (i, 1))))
-// A struct holding an alias by value (`typedef mpl_tJ mpl_tI;`, `alias_of`) needs the struct
-// the alias names defined first: the alias's own `d_` references.
+// Whether a forward declaration is a type's own struct, `typedef struct N N;`, rather than a
+// `μ`'s alias of its unrolling's (`rec_tag`).
+$decl own_fwd $func ($decl t "", $decl nm "") {
+  $decl p   $call concat ("typedef struct ", $call concat (nm, " "))
+  $decl n   $call len (p)
+  $decl ret $if ($call lt ($call len (t), n)) false ($call eq_str ($call slice (t, 0, n), p))
+}.ret
+// A struct holding an alias by value (`typedef struct mpl_tJ mpl_tI;`, `rec_tag`) needs the
+// struct the alias names defined first: the alias's own `d_` references.
 $decl alias_defs $func ($decl x proto_dctx, $decl c proto_dent, $decl d 0) {
   $decl e   $call at (x.store, d)
+  $decl en  $call slice (e.name, 2, $call len (e.name))
   $decl ret $if ($call eq_str ($call kind_of (c.name), "d_"))
       ($if ($call eq_str ($call kind_of (e.name), "f_"))
-           ($if ($call P.not ($call has_struct_kw (e.text, 0)))
-                ($call byval (c.text, $call slice (e.name, 2, $call len (e.name)), 0)) false)
+           ($if ($call P.not ($call own_fwd (e.text, en))) ($call byval (c.text, en, 0)) false)
            false) false
 }.ret
 $decl d_refs $func ($decl x proto_dctx, $decl ds IR.ints.node, $decl acc IR.ints.node) $match ds (
@@ -6189,7 +6198,7 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
       0))
   $decl tx $set em_tyix ($call IR.ix_of (ts))
   $decl hx $set em_tyhx ($call IR.hx_of (ts))
-  $decl rx $set em_rechx ($call rec_hx (ts))
+  $decl rx $do ($set em_ftags IR.trie_empty) ($set em_dtags IR.trie_empty)
   $decl ex $do ($set em_envin IR.ints.nil) ($set em_envout IR.ints.nil)
   $decl tk $set st.thunks ($call thunk_ids (fs, 0, IR.ints.nil))
   // Before anything is emitted: `res_fn` is asked at every global callee.

@@ -3543,7 +3543,7 @@ $decl join $func ($decl a proto_ty, $decl b proto_ty) {
 // of the subterm closed by the enclosing `μ`s (`ctx`, index 0 the innermost), with
 // `equi_on` set, since below an invariant reference two spellings are compared too. This is
 // a normal form for what the knots write, not for every regular tree — a type that is the
-// unrolling of a `μ` nowhere around it is left as it is, as `alias_of` already handles.
+// unrolling of a `μ` nowhere around it is left as it is, as emit's `rec_tag` already handles.
 $decl ctx_up $func ($decl xs vsubs.node, $decl acc vsubs.node) $match xs (
   $case {$prop tag "cons"}
     $call ctx_up ($call vsubs.val (xs.tail),

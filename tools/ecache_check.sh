@@ -90,12 +90,11 @@ edit b
 build b morphl-lsp
 diff <(objs a) <(objs b) > "$w/objs.diff" || { cat "$w/objs.diff"; fail "a cached build used other objects"; }
 
-# Every std test through one cache, as `mplc test` builds them: each reads the records the tests
-# before it wrote, in programs that load modules in other orders. `d` builds the same tests in
-# the same order with every record removed before each, so its emitted-text cache goes through
-# the same states and every module is lowered; each test must link from the same objects.
-# (Not against a build with nothing cached: `mpl_req.c`'s declarations are taken from what
-# emitting the modules that missed cut, so they depend on which hit, records or not.)
+# Every std test through one cache, as `mplc test` builds them: each reads the records and the
+# emitted text the tests before it wrote, in programs that load modules in other orders. `d`
+# builds the same tests with every record and every cached output removed before each, so each
+# is lowered and emitted whole; each test must link from the same objects. (It once could not:
+# a module's output named declarations it took from the program that emitted it.)
 mkdir -p "$w/c" "$w/d" || fail "mkdir c d"
 for t in c d; do cp -r "$repo/stage1" "$repo/std" "$repo/lsp" "$repo/build.mpl" "$w/$t/" \
   || fail "copy $t"; done
@@ -107,7 +106,7 @@ nr=0
 for t in $tests; do
   u=".morphl/obj/bin-$(echo "$t" | tr / -).used"
   nr=$((nr + $(grep -c '\.l$' "$w/c/$u")))
-  find "$w/d/.morphl/obj" -maxdepth 1 -name '*.l' -delete 2>/dev/null
+  find "$w/d/.morphl/obj" -maxdepth 1 -name '*.[el]' -delete 2>/dev/null
   (cd "$w/d" && ulimit -v 8000000 && ulimit -c 0 && "$mplc" test "$t" > build.log 2>&1) \
     || { cat "$w/d/build.log"; fail "mplc test $t in d"; }
   diff <(tail -n +3 "$w/c/$u" | grep -v '\.[el]$' | sort) \
@@ -118,7 +117,7 @@ done
 # `P.list` at `w`'s `foo` and call a member lowered on first use; in program `pa`, `z` is loaded
 # first and makes them, so `x`'s load only finds them. Program `pb` imports `x` alone, read from
 # its record: what `x`'s code calls must be made all the same. `g` builds the same two with the
-# records removed before `pb`, and `pb` must link from the same objects.
+# records and cached outputs removed before `pb`, and `pb` must link from the same objects.
 pair() {
   mkdir -p "$w/$1/src" || fail "mkdir $1"
   cp -r "$repo/stage1" "$repo/std" "$w/$1/" || fail "copy $1"
@@ -156,7 +155,7 @@ pr=$(cd "$w/f/.morphl/obj" && grep '\.l$' bin-pb.used \
      | while read -r f; do [ "$f" -nt "$w/mark" ] || echo "$f"; done | wc -l)
 [ "$pr" -ge 3 ] || fail "pb read $pr records"
 build g pa
-find "$w/g/.morphl/obj" -maxdepth 1 -name '*.l' -delete
+find "$w/g/.morphl/obj" -maxdepth 1 -name '*.[el]' -delete
 build g pb
 diff <(tail -n +3 "$w/f/.morphl/obj/bin-pb.used" | grep -v '\.[el]$' | sort) \
      <(tail -n +3 "$w/g/.morphl/obj/bin-pb.used" | grep -v '\.[el]$' | sort) > "$w/p.diff" \
