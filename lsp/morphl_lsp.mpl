@@ -36,7 +36,6 @@ $decl array $primitives.array
 
 $decl c_getpid $extern "int getpid(void)" $func () 0
 $decl c_unlink $extern "int unlink(const char *)" $func ($decl p 0) 0
-$decl c_exit   $extern "void exit(int)" $func ($decl code 0) ()
 $decl c_getenv $extern "char *getenv(const char *)" $func ($decl name 0) 0
 $decl c_setenv $extern "int setenv(const char *, const char *, int)"
                  $func ($decl name 0, $decl v 0, $decl over 0) 0
@@ -1459,14 +1458,14 @@ $decl closed $func ($decl ps J.null) {
   $decl ret $call publish (uri, $call J.arr (J.values.nil))
 }.ret
 
-// LSP's `exit`: 0 after a `shutdown`, 1 without one.
+// LSP's `exit`: 0 after a `shutdown`, 1 without one, through BOOTSTRAP §2's `exit`.
 $decl leave $func () {
   $decl u1  $call unlink (tmp_buf)
   $decl u2  $call unlink (tmp_out)
   $decl u3  $call unlink (tmp_idx)
   $decl u4  $call unlink (tmp_lst)
   $decl f   $call I.stdout.flush ()
-  $decl ret $call c_exit ($if ($call Co.bval (st.down)) 0 1)
+  $decl ret $call exit ($if ($call Co.bval (st.down)) 0 1)
 }.ret
 
 $decl unknown $func ($decl m "") {
