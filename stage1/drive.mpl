@@ -42,6 +42,12 @@ $decl strs Pa.pstrs
 
 // ------------------------------------------------------------- diagnostics
 
+// How every command fails: the message and a newline on stderr, and status 1 through
+// BOOTSTRAP §2's `exit`. It was §8's `panic`, which §7.8 makes an abort: status 134, the
+// code of a crash, for what is a user's mistake or a failing program.
+$decl fail $func ($decl msg "")
+  $do ($call eprint ($call concat (msg, "\n"))) ($call exit (1))
+
 // The first diagnostic, formatted like stage 0's. `Pa.diag` carries the file that raised
 // it, which need not be the file compiled (§10.7: a `$template`'s body is checked at the
 // specialization site); `path` stands in when it has none.
@@ -110,7 +116,7 @@ $decl proto_jres $call jres (other, 0)
 $decl jr         $func ($decl r proto_jres) r
 
 $decl bad_json $func ($decl i 0)
-  $call panic ($call concat ("mplc build: .morphl/project.json is malformed at byte ",
+  $call fail ($call concat ("mplc build: .morphl/project.json is malformed at byte ",
       $call int_to_str (i)))
 
 $decl at_b $func ($decl s "", $decl i 0) $if ($call lt (i, $call len (s))) ($call byte (s, i)) -1
@@ -312,7 +318,7 @@ $decl is_file $func ($decl p "") {
 // The project's root: the working directory or the nearest above it holding `build.mpl`,
 // as a path from here — "", "..", "../..". Sixteen levels up, then none.
 $decl find_root $func ($decl r "", $decl n 0)
-  $if ($call eq (n, 16)) ($call panic ("mplc build: no build.mpl here or in a directory above"))
+  $if ($call eq (n, 16)) ($call fail ("mplc build: no build.mpl here or in a directory above"))
       ($if ($call is_file ($call rooted (r, "build.mpl"))) r
            ($call find_root ($if ($call eq_str (r, "")) ".." ($call concat (r, "/..")),
                              $call add (n, 1))))
@@ -392,7 +398,7 @@ $decl cmd_of $func ($decl xs strs.node, $decl c proto_cmd) $match xs (
         $case {$prop tag "cons"}
           $call cmd_of ($call strs.val (rest.tail), $call cmd (c.names, c.defs,
               $call strs.cons (rest.head, c.libs))),
-        $case rest ($call panic ("mplc build: -L takes a directory"))))
+        $case rest ($call fail ("mplc build: -L takes a directory"))))
       ($if ($call starts_with (xs.head, "-D"))
            ($call cmd_of (rest, $call cmd (c.names, $call strs.cons (xs.head, c.defs), c.libs)))
            ($call cmd_of (rest, $call cmd ($call strs.cons (xs.head, c.names), c.defs, c.libs))))
@@ -1059,14 +1065,14 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
   $decl nm   $if hit old {
       $decl e    $call emit_file (path, rs, strs.nil, $call iface_dir (r), no_passes, false)
       $decl g1   $if ($call eq_str (e.msg, "")) ()
-                     ($call panic ($call concat ("mplc build: ", e.msg)))
+                     ($call fail ($call concat ("mplc build: ", e.msg)))
       $decl n2   $call concat ("build-", $call int_to_str ($call text_hash (
                      $call C.sole_text (e.out), 0)))
       $decl made $if ($call has_entry (dot, n2)) ""
           ($do ($call eprint ($call concat ("mplc build: compiling ", $call concat (path, "\n"))))
                ($call link_to (e.out, $call rooted (dot, n2), $call array (0, ""), path)))
       $decl g2   $if ($call eq_str (made, "")) ()
-                     ($call panic ($call concat ("mplc build: ", made)))
+                     ($call fail ($call concat ("mplc build: ", made)))
       $decl w    $if ($call eq_str (key, "")) ()
                      ($do ($call write_file (kf, $call concat (kn, n2))) ())
       $decl ret2 n2
@@ -1080,7 +1086,7 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
   $decl st   $call status_of ($call strs.cons (runp, $call strs.cons ("--out",
                  $call strs.cons (out, c.defs))))
   $decl g3   $if ($call eq (st, 0)) ()
-      ($call panic ($call concat ("mplc build: ", $call concat (path,
+      ($call fail ($call concat ("mplc build: ", $call concat (path,
           $call concat (" exited with status ", $call int_to_str (st))))))
   $decl rf   $call read_file (out)
   $decl ret  $match rf (
@@ -1088,7 +1094,7 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
         $decl got  $call jr ($call jvalue (rf.v, 0))
         $decl ret2 got.v
       }.ret2,
-      $case rf ($call panic ($call concat ("mplc build: the build program wrote no ", out))))
+      $case rf ($call fail ($call concat ("mplc build: the build program wrote no ", out))))
 }.ret
 
 // ------------------------------------------------------------- objects (B7)
@@ -1346,7 +1352,7 @@ $decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots
                        v, own, key, $call ecx (obj, roots, sum,
                            $call P.and (ec, $call P.not ($call lt (sum, 0)))))
         $decl g    $if ($call eq_str (k.msg, "")) ()
-            ($call panic ($call concat ("mplc build: ", $call concat (nm,
+            ($call fail ($call concat ("mplc build: ", $call concat (nm,
                 $call concat (": ", k.msg)))))
         $decl ret2 $call eprint ($call concat ("mplc build: ", $call concat (nm,
                        $call concat (" -> ", $call concat (exe, $call concat (" (",
@@ -1372,7 +1378,7 @@ $decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots
 $decl pass_name $func ($decl nm "", $decl i 0)
   $if ($call eq (i, $call len (nm))) nm
       ($if ($if ($call eq ($call byte (nm, i), 34)) true ($call eq ($call byte (nm, i), 92)))
-           ($call panic ($call concat ("mplc build: a pass's name may not hold a quote or a",
+           ($call fail ($call concat ("mplc build: a pass's name may not hold a quote or a",
                $call concat (" backslash: ", nm))))
            ($call pass_name (nm, $call add (i, 1))))
 // The driver's imports, one per pass from `k` on, newest first onto `cs`.
@@ -1438,7 +1444,7 @@ $decl run_passes $func ($decl r "", $decl nm "", $decl entry "", $decl roots str
       $decl ret2 k.msg
     }.ret2
   $decl g1   $if ($call eq_str (made, "")) ()
-      ($call panic ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", made)))))
+      ($call fail ($call concat ("mplc build: ", $call concat (nm, $call concat (": ", made)))))
   $decl av   $call flagged ("-c", $call strs.reverse (cc, strs.nil),
                  $call flagged ("-W", $call strs.reverse (lv, strs.nil),
                  $call flagged ("-L", $call strs.reverse (roots, strs.nil), strs.nil)))
@@ -1446,7 +1452,7 @@ $decl run_passes $func ($decl r "", $decl nm "", $decl entry "", $decl roots str
                  $call strs.cons (entry, $call strs.cons ($if v "1" "0",
                  $call strs.reverse (av, strs.nil)))))))
   $decl g2   $if ($call eq (st, 0)) ()
-      ($call panic ($call concat ("mplc build: ", $call concat (nm,
+      ($call fail ($call concat ("mplc build: ", $call concat (nm,
           $call concat (": its passes' driver exited with status ", $call int_to_str (st))))))
   $decl ret  $call rooted ($call rooted (r, ".morphl/bin"), $call file_name (nm))
 }.ret
@@ -1470,7 +1476,7 @@ $decl pass_args $func ($decl av $const ($call array (0, "")), $decl i 0, $decl c
 $decl pass_main $func ($decl pipe no_passes) {
   $decl av  $call args ()
   $decl g   $if ($call lt ($call alen (av), 4))
-                ($call panic ("usage: <root> <name> <entry> <1|0> [-L r | -W l | -c f]...")) ()
+                ($call fail ("usage: <root> <name> <entry> <1|0> [-L r | -W l | -c f]...")) ()
   $decl arg $func ($decl i 0) $call P.sval ($call at (av, i))
   $decl c   $call pass_args (av, 4, proto_cmd, strs.nil)
   $decl exe $call compile_target ($call arg (0), $call arg (1), $call arg (2), c.names, c.defs,
@@ -1522,7 +1528,7 @@ $decl each $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl ts jvs.nod
       ($if ($call eq_str (kind, "command")) {
          $decl st   $call status_of ($call strs_of ($call get (t, "argv")))
          $decl g    $if ($call eq (st, 0)) ()
-             ($call panic ($call concat ("mplc build: ", $call concat (nm,
+             ($call fail ($call concat ("mplc build: ", $call concat (nm,
                  $call concat (" exited with status ", $call int_to_str (st))))))
          $decl ret2 k
        }.ret2 {
@@ -1556,7 +1562,7 @@ $decl named_go $func ($decl xs strs.node, $decl ts jvs.node) $match xs (
   $case {$prop tag "cons"} {
     $decl hit $call any_named (ts, xs.head)
     $decl ret $if hit ($call named_go ($call strs.val (xs.tail), ts))
-                  ($call panic ($call concat ("mplc build: no target named ", xs.head)))
+                  ($call fail ($call concat ("mplc build: no target named ", xs.head)))
   }.ret,
   $case xs ()
 )
@@ -1574,6 +1580,6 @@ $decl subcommand $func ($decl args strs.node, $decl testing P.boolean) {
       $decl say  $call eprint ($call concat ("mplc test: ",
                      $call concat ($call int_to_str (k.passed), $call concat (" passed, ",
                      $call concat ($call int_to_str (k.failed), " failed\n")))))
-      $decl ret2 $if ($call eq (k.failed, 0)) "" ($call panic ("mplc test: failed"))
+      $decl ret2 $if ($call eq (k.failed, 0)) "" ($call fail ("mplc test: failed"))
     }.ret2 ""
 }.ret

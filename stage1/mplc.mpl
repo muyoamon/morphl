@@ -31,7 +31,7 @@ $decl usage "usage: mplc <file.mpl> [-L <dir> | -I <name>=<path> | -W <code>=<le
 $decl nargv $call alen (argv)
 $decl arg_at $func ($decl i 0) $if ($call lt (i, nargv)) ($call P.sval ($call at (argv, i))) ""
 
-$decl path $if ($call lt (0, nargv)) ($call arg_at (0)) ($call panic (usage))
+$decl path $if ($call lt (0, nargv)) ($call arg_at (0)) ($call D.fail (usage))
 // A subcommand takes the rest of the arguments, and none of what follows reads them.
 $decl subcmd $if ($call eq_str (path, "build")) true ($call eq_str (path, "test"))
 
@@ -41,7 +41,7 @@ $decl eq_at $func ($decl s "", $decl i 0)
       ($if ($call eq ($call byte (s, i), 61)) i ($call eq_at (s, $call add (i, 1)))) -1
 $decl map_entry $func ($decl a "") {
   $decl k   $call eq_at (a, 0)
-  $decl ret $if ($call lt (k, 1)) ($call panic (usage))
+  $decl ret $if ($call lt (k, 1)) ($call D.fail (usage))
                 ($call concat ($call slice (a, 0, k), $call concat ("\t",
                     $call slice (a, $call add (k, 1), $call len (a)))))
 }.ret
@@ -60,7 +60,7 @@ $decl lib_roots $func ($decl i 0, $decl acc Pa.pstrs.node, $decl w P.boolean)
                  ($call Pa.pstrs.cons ($if ($call eq_str (a, "-I")) ($call map_entry (v)) v, acc))
                  acc, w)
        }.ret2
-           ($call panic (usage)))
+           ($call D.fail (usage)))
       ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
 $decl lib_end $func ($decl i 0)
   $if ($call is_lib ($call arg_at (i))) ($call lib_end ($call add (i, 2))) i
@@ -72,20 +72,19 @@ $decl o_at  $call lib_end (1)
 // `-o <exe>`, or "" to print the C.
 $decl out_path $if subcmd "" ($if ($call lt ($call add (o_at, 1), nargv))
     ($if ($call eq_str ($call arg_at (o_at), "-o")) ($call arg_at ($call add (o_at, 1)))
-         ($call panic (usage)))
-    ($if ($call lt (o_at, nargv)) ($call panic (usage)) ""))
+         ($call D.fail (usage)))
+    ($if ($call lt (o_at, nargv)) ($call D.fail (usage)) ""))
 
 $decl rf  $call read_file ($if subcmd "" path)
 $decl src $if subcmd "" ($match rf (
   $case {$prop tag "some"} rf.v,
-  $case rf ($call panic ($call concat ("cannot read ", path)))
+  $case rf ($call D.fail ($call concat ("cannot read ", path)))
 ))
 
 // **A compiler that cannot compile must not print C and exit 0.** It used to:
 // `mplc` returned only `out.text`, so a program that did not typecheck got 202
-// lines of plausible C, an exit status of 0, and nothing on stderr. §8's `panic`
-// is the only route to stderr that is emitted (`mpl_panic_str` writes and
-// aborts), so that is what a check or verify failure takes.
+// lines of plausible C, an exit status of 0, and nothing on stderr. A check or
+// verify failure now writes its first message to stderr and exits 1 (`D.fail`).
 //
 // So is an emit error: it means a construct was emitted wrongly or not at all — a
 // coercion with no C form, an intrinsic with no emission — and the C it came with would
@@ -120,14 +119,14 @@ $decl rest_go $func ($decl i 0, $decl acc Pa.pstrs.node)
 $decl compile_main $func () {
   // A misspelt `-W` is refused before anything is compiled, not ignored.
   $decl lb  $call C.bad_levels (wlevel)
-  $decl g0  $if ($call eq_str (lb, "")) "" ($call panic ($call concat ("mplc: ", lb)))
+  $decl g0  $if ($call eq_str (lb, "")) "" ($call D.fail ($call concat ("mplc: ", lb)))
   $decl ckd $call C.check ($call C.parse (src, path, roots))
   $decl cd  $call Pa.diags.val (ckd.diagnostics)
   $decl nc  $call Pa.diags.length (cd, 0)
-  $decl g1  $if ($call lt (0, nc)) ($call panic ($call D.first_msg (cd, "check", nc, path))) ""
+  $decl g1  $if ($call lt (0, nc)) ($call D.fail ($call D.first_msg (cd, "check", nc, path))) ""
   $decl bad $call C.verify (ckd.program)
   $decl nv  $call Pa.diags.length (bad, 0)
-  $decl g2  $if ($call lt (0, nv)) ($call panic ($call D.first_msg (bad, "verify", nv, path))) ""
+  $decl g2  $if ($call lt (0, nv)) ($call D.fail ($call D.first_msg (bad, "verify", nv, path))) ""
   $decl out $call C.emit (ckd.program)
   // Emit's notes are not fatal, and they used to be invisible here, because §8 gave a
   // program stdout (the C) and `panic` (fatal) and nothing between. BOOTSTRAP §2's
@@ -138,13 +137,13 @@ $decl compile_main $func () {
   $decl w   $call D.warn_all (lv.warnings, path)
   $decl ed  $call Pa.diags.reverse ($call Pa.diags.val (out.diagnostics), lv.errors)
   $decl ne  $call Pa.diags.length (ed, 0)
-  $decl g4  $if ($call lt (0, ne)) ($call panic ($call D.first_msg (ed, "emit", ne, path))) ""
+  $decl g4  $if ($call lt (0, ne)) ($call D.fail ($call D.first_msg (ed, "emit", ne, path))) ""
   $decl ret $if ($call eq_str (out_path, "")) ($call C.sole_text (out)) {
     // A link failure is fatal, like a check failure: there is no executable.
     $decl lk   $call C.link (out, out_path, extra)
     $decl ld   $call Pa.diags.val (lk.diagnostics)
     $decl nl   $call Pa.diags.length (ld, 0)
-    $decl g3   $if ($call lt (0, nl)) ($call panic ($call D.first_msg (ld, "link", nl, path))) ""
+    $decl g3   $if ($call lt (0, nl)) ($call D.fail ($call D.first_msg (ld, "link", nl, path))) ""
     $decl ret2 ""
   }.ret2
 }.ret

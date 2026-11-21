@@ -641,6 +641,49 @@ pub fn build(b: *std.Build) void {
             panic_step.dependOn(&prun0.step);
             test_step.dependOn(&prun0.step);
         }
+        // BOOTSTRAP §2's `exit`: the status is the code, the output before it is flushed and
+        // no deferral runs, compiled and under stage 0; a code outside 0..255 panics in both.
+        {
+            const xsrc = "stage1/fixtures/exit.mpl";
+            const xemit = b.addRunArtifact(runner);
+            xemit.addArgs(&.{ "--run", "stage1/emit_c.mpl", xsrc });
+            xemit.setCwd(b.path("."));
+            xemit.has_side_effects = true;
+            const xc = xemit.captureStdOut(.{ .basename = "out.c" });
+            const xcc = b.addSystemCommand(&.{ "cc", "-O0", "-Wall", "-Wno-unused-function", "-Wno-unused-but-set-variable", "-Werror", "-o" });
+            const xbin = xcc.addOutputFileArg("exit");
+            xcc.addFileArg(xc);
+            for ([_][]const []const u8{ &.{}, &.{"big"} }) |xa| {
+                const big = xa.len > 0;
+                const xrun = std.Build.Step.Run.create(b, "run exit");
+                xrun.addFileArg(xbin);
+                xrun.addArgs(xa);
+                xrun.has_side_effects = true;
+                if (big) {
+                    xrun.addCheck(.{ .expect_stderr_match = "panic: exit: 300 is outside 0..255" });
+                    xrun.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+                } else {
+                    xrun.addCheck(.{ .expect_stdout_exact = "before\n" });
+                    xrun.addCheck(.{ .expect_term = .{ .exited = 3 } });
+                }
+                panic_step.dependOn(&xrun.step);
+                test_step.dependOn(&xrun.step);
+                const xrun0 = b.addRunArtifact(runner);
+                xrun0.addArgs(&.{ "--run", "--main", xsrc });
+                xrun0.addArgs(xa);
+                xrun0.setCwd(b.path("."));
+                xrun0.has_side_effects = true;
+                if (big) {
+                    xrun0.addCheck(.{ .expect_stderr_match = "panic: exit: 300 is outside 0..255" });
+                    xrun0.expectExitCode(1);
+                } else {
+                    xrun0.addCheck(.{ .expect_stdout_exact = "before\n" });
+                    xrun0.expectExitCode(3);
+                }
+                panic_step.dependOn(&xrun0.step);
+                test_step.dependOn(&xrun0.step);
+            }
+        }
         // §8's `$primitives.to_u8` outside 0..255, compiled only: stage 0 has no byte type.
         {
             const bsrc = "stage1/fixtures/byte_range.mpl";
@@ -1459,7 +1502,7 @@ pub fn build(b: *std.Build) void {
         bad.setCwd(b.path("."));
         bad.has_side_effects = true;
         bad.addCheck(.{ .expect_stderr_match = "link: cc exited with status 1" });
-        bad.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        bad.addCheck(.{ .expect_term = .{ .exited = 1 } });
         link_step.dependOn(&bad.step);
         test_step.dependOn(&bad.step);
     }
@@ -1472,7 +1515,7 @@ pub fn build(b: *std.Build) void {
         noroot.setCwd(b.path("."));
         noroot.has_side_effects = true;
         noroot.addCheck(.{ .expect_stderr_match = "cannot read the file for $import \"std/lr_twice\"" });
-        noroot.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        noroot.addCheck(.{ .expect_term = .{ .exited = 1 } });
         link_step.dependOn(&noroot.step);
         test_step.dependOn(&noroot.step);
     }
@@ -1515,7 +1558,7 @@ pub fn build(b: *std.Build) void {
         werr.has_side_effects = true;
         werr.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at stage1/fixtures/import_util.mpl: no top-level $decl named 'main' [-W no-main=error]" });
         werr.addCheck(.{ .expect_stdout_exact = "" });
-        werr.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        werr.addCheck(.{ .expect_term = .{ .exited = 1 } });
         s2_step.dependOn(&werr.step);
         test_step.dependOn(&werr.step);
 
@@ -1525,7 +1568,7 @@ pub fn build(b: *std.Build) void {
         unk.setCwd(b.path("."));
         unk.has_side_effects = true;
         unk.addCheck(.{ .expect_stderr_match = "mplc: unknown warning code 'no-mian'; the codes are group-first-item, no-main" });
-        unk.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        unk.addCheck(.{ .expect_term = .{ .exited = 1 } });
         s2_step.dependOn(&unk.step);
         test_step.dependOn(&unk.step);
     }
@@ -1547,7 +1590,7 @@ pub fn build(b: *std.Build) void {
             err_has: []const []const u8 = &.{},
             err_is: ?[]const u8 = null,
             out_is: ?[]const u8 = null,
-            abort: bool = false,
+            fails: bool = false,
             exe: bool = false,
         };
         const lib = "../../..";
@@ -1569,17 +1612,17 @@ pub fn build(b: *std.Build) void {
             } },
             .{ .args = &.{".morphl/bin/folded"}, .out_is = "142\n", .exe = true },
             .{ .args = &.{ "build", "folded", "-Dpasses", "-L", lib }, .err_is = "mplc build: folded -> .morphl/bin/folded (up to date)\n" },
-            .{ .args = &.{ "build", "twice", "-Dpasses", "-L", lib }, .abort = true, .err_has = &.{
+            .{ .args = &.{ "build", "twice", "-Dpasses", "-L", lib }, .fails = true, .err_has = &.{
                 "mplc build: twice: verify after the passes: 1 error(s), first at src/arith.mpl: program node ",
-                "mplc build: twice: its passes' driver exited with status 134\n",
+                "mplc build: twice: its passes' driver exited with status 1\n",
             } },
             .{ .args = &.{ "test", "tests/pass_test", "-L", lib }, .err_has = &.{
                 "mplc test: PASS tests/pass_test\n", "mplc test: 1 passed, 0 failed\n",
             } },
-            .{ .args = &.{ "test", "-L", lib }, .abort = true, .err_has = &.{
+            .{ .args = &.{ "test", "-L", lib }, .fails = true, .err_has = &.{
                 "mplc test: FAIL tests/fail_test (exit 134)\n", "mplc test: 1 passed, 1 failed\n",
             } },
-            .{ .args = &.{ "build", "nosuch", "-L", lib }, .abort = true, .err_has = &.{"mplc build: no target named nosuch"} },
+            .{ .args = &.{ "build", "nosuch", "-L", lib }, .fails = true, .err_has = &.{"mplc build: no target named nosuch"} },
             .{ .args = &.{ "build", "ok", "-L", lib }, .err_is = "" },
         }) |c| {
             const r = std.Build.Step.Run.create(b, b.fmt("mplc {s}", .{c.args[0]}));
@@ -1590,7 +1633,7 @@ pub fn build(b: *std.Build) void {
             for (c.err_has) |m| r.addCheck(.{ .expect_stderr_match = m });
             if (c.err_is) |m| r.addCheck(.{ .expect_stderr_exact = m });
             if (c.out_is) |m| r.addCheck(.{ .expect_stdout_exact = m });
-            r.addCheck(.{ .expect_term = if (c.abort) .{ .signal = .ABRT } else .{ .exited = 0 } });
+            r.addCheck(.{ .expect_term = if (c.fails) .{ .exited = 1 } else .{ .exited = 0 } });
             if (prev) |pv| r.step.dependOn(pv);
             prev = &r.step;
             build_step.dependOn(&r.step);
@@ -1609,7 +1652,7 @@ pub fn build(b: *std.Build) void {
         fail.has_side_effects = true;
         fail.addCheck(.{ .expect_stderr_match = "stage1/fixtures/emit_err.mpl: warning: no top-level $decl named 'main' [-W no-main]\n" });
         fail.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at stage1/fixtures/emit_err.mpl: $extern \"long labs(long, long)\": the C prototype and the signature take different numbers of parameters (§4.16)" });
-        fail.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        fail.addCheck(.{ .expect_term = .{ .exited = 1 } });
         s2_step.dependOn(&fail.step);
         test_step.dependOn(&fail.step);
 
@@ -1621,7 +1664,7 @@ pub fn build(b: *std.Build) void {
         mparams.setCwd(b.path("."));
         mparams.has_side_effects = true;
         mparams.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at stage1/fixtures/main_params.mpl: 'main' takes parameters; the entry point is called with none" });
-        mparams.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        mparams.addCheck(.{ .expect_term = .{ .exited = 1 } });
         s2_step.dependOn(&mparams.step);
         test_step.dependOn(&mparams.step);
 

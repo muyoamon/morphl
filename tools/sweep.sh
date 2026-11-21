@@ -176,6 +176,11 @@ for f in "${files[@]}"; do
   if [ $s0rc -ne 0 ] && [ -n "$s0p" ] && [ "$ccrc" = 0 ] && [ $lib = 0 ]; then
     # 134 is §7.8's abort, under `timeout` as without it.
     [ "$runrc" = 134 ] || { cls=MISCOMPILE; why="stage 0 ${s0p#error: }, compiled exit $runrc: $out"; }
+  elif [ $s0rc -ne 0 ] && ! printf '%s\n' "$s0" | grep -q 'error' && [ "$ccrc" = 0 ] \
+       && [ $lib = 0 ]; then
+    # BOOTSTRAP §2's `exit`: a status and no diagnostic, which the compiled program must match.
+    [ "$runrc" = "$s0rc" ] && [ "$out" = "$s0l" ] \
+      || { cls=MISCOMPILE; why="stage 0 exited $s0rc ($s0l), compiled $runrc ($out)"; }
   elif [ "$tcn" = 0 ] && [ $mcrc -ne 0 ]; then
     cls=NOT-COMPILED; why=$mcl
     r=""; is_lifted "$f" && r=${refused[$(orig_name "$f")@lift]}

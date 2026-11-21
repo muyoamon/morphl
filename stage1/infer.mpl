@@ -1084,6 +1084,7 @@ $decl sii_s $call T.t_func ($call T.tys.cons (T.t_str,
                                 T.tys.nil))), T.t_str)
 $decl s_u   $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), T.t_unit)
 $decl s_bot $call T.t_func ($call T.tys.cons (T.t_str, T.tys.nil), T.t_bot)
+$decl i_bot $call T.t_func ($call T.tys.cons (T.t_int, T.tys.nil), T.t_bot)
 
 // §4.15's shapes, and the `option` that §8 requires failing operations to use.
 $decl t_none $call T.tag_block ("tag", "none")
@@ -1195,11 +1196,11 @@ $decl root_env0
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
-  $call bind ($call bind ($call bind ($call bind ($call bind (
+  $call bind ($call bind ($call bind ($call bind ($call bind ($call bind (
   $call bind ($call bind ($call bind ($call bind ($call hide_prims (prim_env, hidden_at),
     "add", num2), "sub", num2), "mul", num2), "div", num2), "mod", num2), "neg", num1),
     "lt", cmp2), "eq", eq4), "to_float", i_f), "to_int", toint),
-    "run", run_t), "errno", errno_t), "allocator", T.ffi_alloc),
+    "run", run_t), "errno", errno_t), "exit", i_bot), "allocator", T.ffi_alloc),
     "add_wrap", ii_i), "sub_wrap", ii_i), "mul_wrap", ii_i),
     "add_sat", ii_i), "sub_sat", ii_i), "mul_sat", ii_i),
     "band", ii_i), "bor", ii_i), "bxor", ii_i), "shl", ii_i), "shr", ii_i),

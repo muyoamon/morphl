@@ -462,6 +462,18 @@ fn eprintFn(rt: *Runtime, args: []const Value, span: Span) Error!Value {
     return .unit;
 }
 
+/// `exit (code)` → ⊥ (BOOTSTRAP §2): the process ends here with `code` as its status, what
+/// was printed flushed first. A code outside 0..255 panics, as the compiled runtime's does,
+/// since a host keeps only the low byte. Like `panic` it runs no deferral, top-level ones
+/// included: it exists so that a command-line program can fail with 1 rather than abort.
+fn exitFn(rt: *Runtime, args: []const Value, span: Span) Error!Value {
+    const code = try wantInt(rt, args, 0, "exit", span);
+    if (code < 0 or code > 255) return rt.panic(span, "exit: {d} is outside 0..255", .{code});
+    if (rt.out) |w| w.flush() catch {};
+    if (rt.err_out) |w| w.flush() catch {};
+    std.process.exit(@intCast(code));
+}
+
 /// `errno ()`: the platform's last error code, which a compiled program reads after an
 /// `$extern` call fails (BOOTSTRAP §2). Stage 0 has no `$extern` (§1.2), so nothing in it
 /// can have set one, and the answer is 0.
@@ -661,6 +673,7 @@ const table = [_]value.Builtin{
     .{ .name = "args", .arity = 0, .func = argsFn },
     .{ .name = "run", .arity = 1, .func = runFn },
     .{ .name = "errno", .arity = 0, .func = errnoFn },
+    .{ .name = "exit", .arity = 1, .func = exitFn },
     .{ .name = "str_ptr", .arity = 1, .func = ffiFn },
     .{ .name = "str_from_ptr", .arity = 2, .func = ffiFn },
     .{ .name = "raw_alloc", .arity = 1, .func = ffiFn },
@@ -692,7 +705,7 @@ test "the root block is complete per BOOTSTRAP 2" {
         "str_to_int", "at",   "alen", "panic",
         // Shapes (§4.15) and platform.
         "err",        "none",       "print", "eprint", "write_file", "make_dir", "args",
-        "run",        "errno",      "allocator",
+        "run",        "errno",      "exit",       "allocator",
     }) |name| {
         if (scope.findLocalText(name) == null) {
             std.debug.print("root block is missing '{s}'\n", .{name});
