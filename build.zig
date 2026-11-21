@@ -1447,18 +1447,28 @@ pub fn build(b: *std.Build) void {
         const install = b.addInstallBinFile(lsp_bin, "morphl-lsp");
         install.step.dependOn(&lsp_build.step);
         lsp_step.dependOn(&install.step);
-        const session = std.Build.Step.Run.create(b, "an LSP session");
-        session.addFileArg(lsp_bin);
-        session.step.dependOn(&lsp_build.step);
-        session.setStdIn(.{ .lazy_path = b.path("lsp/test/session.in") });
-        session.has_side_effects = true;
-        session.expectExitCode(0);
-        const replies = session.captureStdOut(.{ .basename = "session.out" });
-        const same = b.addSystemCommand(&.{"cmp"});
-        same.addFileArg(replies);
-        same.addFileArg(b.path("lsp/test/session.out"));
-        lsp_test_step.dependOn(&same.step);
-        test_step.dependOn(&same.step);
+        // Redirected, not `setStdIn`, which pipes the file: a recording on a seekable stdin is
+        // checked as each change arrives, so its replies depend on the messages alone. The
+        // burst is piped in one write, as an editor's input is, and pins the deferral: a change
+        // waiting behind another is not checked (`lsp/test/burst.py`).
+        for ([_][3][]const u8{
+            .{ "an LSP session", "exec \"$0\" < \"$1\"", "session" },
+            .{ "an LSP burst of changes", "cat \"$1\" | \"$0\"", "burst" },
+        }) |c| {
+            const session = b.addSystemCommand(&.{ "sh", "-c", c[1] });
+            session.setName(c[0]);
+            session.addFileArg(lsp_bin);
+            session.addFileArg(b.path(b.fmt("lsp/test/{s}.in", .{c[2]})));
+            session.step.dependOn(&lsp_build.step);
+            session.has_side_effects = true;
+            session.expectExitCode(0);
+            const replies = session.captureStdOut(.{ .basename = b.fmt("{s}.out", .{c[2]}) });
+            const same = b.addSystemCommand(&.{"cmp"});
+            same.addFileArg(replies);
+            same.addFileArg(b.path(b.fmt("lsp/test/{s}.out", .{c[2]})));
+            lsp_test_step.dependOn(&same.step);
+            test_step.dependOn(&same.step);
+        }
     }
 
     const link_step = b.step("test-link", "mplc -o builds a working executable");

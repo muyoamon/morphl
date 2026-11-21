@@ -37,6 +37,9 @@ $decl array $primitives.array
 $decl c_getpid $extern "int getpid(void)" $func () 0
 $decl c_unlink $extern "int unlink(const char *)" $func ($decl p 0) 0
 $decl c_getenv $extern "char *getenv(const char *)" $func ($decl name 0) 0
+$decl c_poll   $extern "int poll(void *, unsigned long, int)"
+                 $func ($decl fds 0, $decl n 0, $decl timeout 0) 0
+$decl c_lseek  $extern "long lseek(int, long, int)" $func ($decl fd 0, $decl off 0, $decl wh 0) 0
 $decl c_setenv $extern "int setenv(const char *, const char *, int)"
                  $func ($decl name 0, $decl v 0, $decl over 0) 0
 
@@ -142,6 +145,10 @@ $decl index_mode $func () {
 
 $decl docs_t $specialize M.map ("", "")
 $decl docs   $call docs_t.new (S.less)
+// The open documents changed since their last check, checked once the input is quiet: a
+// check of a large file takes most of a second, and one per keystroke, each before the next
+// message is read, left a request waiting behind every one (lsp/README.md).
+$decl dirty  $call docs_t.new (S.less)
 $decl st {
   $decl down  $mut $alloc $union (false, true)
   $decl roots $mut $alloc Pa.pstrs.node
@@ -174,6 +181,24 @@ $decl unlink $func ($decl p "") $call c_unlink ($call I.c_path (p))
 // into `carry`, and what is read past a message is kept there for the next one.
 
 $decl carry $call S.text ()
+
+// ------------------------------------------------------------ deferred checks
+//
+// Whether more input is waiting: what was read past the last message, or fd 0 readable now,
+// asked of `poll` with no wait. Its `struct pollfd` is one 8-byte cell — `fd` 0 in its first
+// four bytes, `events` POLLIN (1) in the short after — so `events` is 2^32 in it on a
+// little-endian machine and 2^16 on a big-endian one, which the cell's own first byte says.
+$decl probe  $alloc 1
+$decl little $call eq ($call $primitives.of_u8 ($call $primitives.unbox (
+                 $call $primitives.box_ptr (probe), $primitives.u8)), 1)
+$decl pfd    $mut $alloc $if little 4294967296 65536
+$decl waiting $func ()
+  $if ($call lt (0, $call carry.size ())) true
+      ($call lt (0, $call c_poll ($call $primitives.box_ptr (pfd), 1, 0)))
+// A recording — stdin a file, as `zig build test-lsp` plays one — is checked as each change
+// arrives, so its replies are a function of the messages alone: a file is always readable,
+// and an editor's pipe is not seekable.
+$decl seekable $call Co.not ($call lt ($call c_lseek (0, 0, 1), 0))
 
 $decl input $alloc $call I.fd_reader (0, 65536)
 
@@ -507,6 +532,13 @@ $decl check_doc $func ($decl uri "") {
     $case {$prop tag "some"} $call publish (uri, $call check_text ($call uri_path (uri), t.v)),
     $case t ())
 }.ret
+// A document to check: now, playing a recording; otherwise once the input is quiet.
+$decl to_check $func ($decl uri "")
+  $if seekable ($call check_doc (uri)) ($do ($call dirty.put (uri, "")) ())
+$decl flush_go $func ($decl i 0)
+  $if ($call lt (i, $call dirty.length ()))
+      ($do ($call check_doc ($call dirty.key_at (i))) ($call flush_go ($call add (i, 1)))) ()
+$decl flush $func () $do ($call flush_go (0)) ($call dirty.clear ())
 
 // `--complete <buffer> <path> <out> <line> <col> <roots…>`: what could stand at line `<line>`,
 // byte column `<col>` (both from 1) — the names in scope there, or after a `.` the target's
@@ -1738,19 +1770,20 @@ $decl opened $func ($decl ps J.null) {
   $decl td  $call J.get (ps, "textDocument")
   $decl uri $call J.str_or ($call J.get (td, "uri"), "")
   $decl w   $call docs.put (uri, $call J.str_or ($call J.get (td, "text"), ""))
-  $decl ret $call check_doc (uri)
+  $decl ret $call to_check (uri)
 }.ret
 $decl changed $func ($decl ps J.null) {
   $decl uri $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
   $decl old $call docs.get_or (uri, "")
   $decl w   $call docs.put (uri, $call last_text ($call J.items ($call J.get (ps, "contentChanges")), old))
-  $decl ret $call check_doc (uri)
+  $decl ret $call to_check (uri)
 }.ret
 $decl saved $func ($decl ps J.null)
-  $call check_doc ($call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), ""))
+  $call to_check ($call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), ""))
 $decl closed $func ($decl ps J.null) {
   $decl uri $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
   $decl w   $call docs.remove (uri)
+  $decl d   $call dirty.remove (uri)
   $decl ret $call publish (uri, $call J.arr (J.values.nil))
 }.ret
 
@@ -1803,9 +1836,13 @@ $decl handle_text $func ($decl body "") {
 }.ret
 
 // One message at a time until the input ends; a tail call, so a session is a loop (§7.7).
+// The changed documents are checked whenever no message is waiting, so a burst of changes is
+// checked once, at its last text, after any request that came with it is answered.
 $decl serve $func ($decl m ($call read_message ())) $match m (
-  $case {$prop tag "some"} $do ($call handle_text (m.v)) ($call serve ($call read_message ())),
-  $case m ()
+  $case {$prop tag "some"}
+    $do ($call handle_text (m.v))
+        ($do ($if ($call waiting ()) () ($call flush ())) ($call serve ($call read_message ()))),
+  $case m $call flush ()
 )
 
 // `main` answers "", so nothing is printed after it: an answer of unit would print `0`, and

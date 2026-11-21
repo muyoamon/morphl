@@ -1,0 +1,13 @@
+Content-Length: 120
+
+{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"rootUri": "file:///nonexistent/ws", "capabilities": {}}}Content-Length: 57
+
+{"jsonrpc": "2.0", "method": "initialized", "params": {}}Content-Length: 205
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/burst.mpl", "languageId": "morphl", "version": 1, "text": "$decl a $call add (1, \"x\")\n"}}}Content-Length: 201
+
+{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///nonexistent/ws/burst.mpl", "version": 2}, "contentChanges": [{"text": "$decl a $call add (1, 2)\n"}]}}Content-Length: 231
+
+{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///nonexistent/ws/burst.mpl", "version": 3}, "contentChanges": [{"text": "$decl a $call add (1, 2)\n$decl b $call add (a, \"y\")\n"}]}}Content-Length: 182
+
+{"jsonrpc": "2.0", "id": 2, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/burst.mpl"}, "position": {"line": 1, "character": 22}}}

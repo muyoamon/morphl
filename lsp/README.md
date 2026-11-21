@@ -88,10 +88,24 @@ a temporary file in `$XDG_RUNTIME_DIR` (or `/tmp`) and runs itself as
 file `<path>` and writes every diagnostic to `<out>` as JSON (`std/json`). The process's
 exit gives all of it back.
 
+**A change is checked once the input is quiet.** A check of a large file takes most of a
+second, and the server used to run one for each `didChange` before reading the next message,
+so a request waited behind one check per keystroke: in `lower.mpl`, signature help after
+eleven one-character changes came 5.5s later. Now a change only marks its document, and the
+marked ones are checked whenever no message is waiting — anything read past the last message,
+or fd 0 readable to a `poll` that does not wait — so a burst is checked once, at its last text,
+after the request that came with it is answered (0.81s for the same eleven). Diagnostics for
+the intermediate texts are never published. A recording on a seekable stdin is the exception
+and is checked as each change arrives, so `zig build test-lsp`'s replies depend on the
+messages alone; its second recording, piped in one write, pins the deferral.
+
 **The children share §9's interface cache**, in `$XDG_RUNTIME_DIR/morphl-lsp-cache`: a module
 whose source and imports have not changed since a check stored it is read rather than typed.
-A check of `lsp/morphl_lsp.mpl`, which imports the compiler, takes 0.75s warm against 4.8s
-cold; of `stage1/lower.mpl`, whose own 9,000 lines are most of the work, 2.3s against 2.9s.
+A check of `lsp/morphl_lsp.mpl`, which imports the compiler, takes 0.45s warm against 2.0s
+cold; of `stage1/lower.mpl`, whose own 11,700 lines are most of the work, 0.61s against 0.87s
+(2026-11-21). Warm, what is left is typing the document itself: of an index of one line of
+`lower.mpl`, inference is 86%, parsing 10% and reading the imports' interfaces under 1%, and
+starting the child about 0.01s.
 Beside each interface are the keys its typing recorded for lowering, which inference reads
 too (a member that frees its parameter, for `$free`'s check), replayed on a hit; an interface
 without them is typed again. Only a module that typed with no diagnostic is stored, since a
@@ -107,7 +121,7 @@ against the document's text, and widens a diagnostic's start to the token there.
 writes what it found on that one line: each name read or bound there, its column and
 length, its type, and its definition's file, line and column. Only the line asked about,
 because rendering every name's type in a large file costs more than checking it (all of
-`stage1/lower.mpl` is an 11 MB index and 5.4s; one line of it 3.4s, against 3.0s for the
+`stage1/lower.mpl` is an 18 MB index and 6.8s; one line of it 0.68s, against 0.61s for the
 check), and only in a child, because the server would keep what it parsed of the answer.
 The definition comes from hidden environment entries a binder leaves while the index is
 on, `$s:<name>@<file>\t<line>\t<col>`, so it follows inference's own scoping — source

@@ -1,0 +1,7 @@
+Content-Length: 412
+
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{}},"hoverProvider":true,"definitionProvider":true,"completionProvider":{"triggerCharacters":["."]},"referencesProvider":true,"documentSymbolProvider":true,"renameProvider":{"prepareProvider":true},"signatureHelpProvider":{"triggerCharacters":["(",","]}},"serverInfo":{"name":"morphl-lsp","version":"0.1"}}}Content-Length: 263
+
+{"jsonrpc":"2.0","id":2,"result":{"signatures":[{"label":"add (Int, Int) -> Int","parameters":[{"label":[5,8]},{"label":[10,13]}]},{"label":"add (Float, Float) -> Float","parameters":[{"label":[5,10]},{"label":[12,17]}]}],"activeSignature":0,"activeParameter":1}}Content-Length: 335
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/burst.mpl","diagnostics":[{"range":{"start":{"line":1,"character":8},"end":{"line":1,"character":13}},"severity":1,"source":"morphl","message":"no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments (§4.8)"}]}}
