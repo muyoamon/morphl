@@ -19,8 +19,9 @@
 //     $decl ret $call T.finish (r)
 //   }.ret
 //
-// A failure is reported on stderr as it happens and `finish` panics if there was one, so
-// the exit status is the verdict (§7.8 makes that 134). Nothing is printed on success, so
+// A failure is reported on stderr as it happens and `finish` exits with status 1 if there
+// was one (BOOTSTRAP §2's `exit`), so the exit status is the verdict. It was a `panic`, which
+// §7.8 makes an abort: 134, a crash's status, for a failed check. Nothing is printed on success, so
 // `main`'s answer — the number that passed — is the whole of stdout.
 
 $decl C $import "std/core"
@@ -49,11 +50,13 @@ $decl check $func ($decl r proto_results, $decl t test) $call record (r, t.name,
 $decl expect $func ($decl r proto_results, $decl name "", $decl ok C.bool)
   $call record (r, name, ok)
 
-// The verdict: the number that passed, or a panic naming how many did not.
+// The verdict: the number that passed, or how many did not on stderr and status 1.
 $decl finish $func ($decl r proto_results) {
   $decl p   $call C.ival (r.passed)
   $decl f   $call C.ival (r.failed)
   $decl ret $if ($call eq (f, 0)) p
-                ($call panic ($call concat ($call int_to_str (f), $call concat (" of ",
-                     $call concat ($call int_to_str ($call add (p, f)), " checks failed")))))
+                ($do ($call eprint ($call concat ($call int_to_str (f), $call concat (" of ",
+                          $call concat ($call int_to_str ($call add (p, f)),
+                                        " checks failed\n")))))
+                     ($call exit (1)))
 }.ret

@@ -492,7 +492,8 @@ and under ASan like `test-asan`. **Done**, and three things came out of writing 
   the outermost frame, and §5.3a keeps a trait object over frame storage out of `$alloc`ed
   storage such as a list's cells — the rule working as written. So `T.check (r, t)` takes
   each test, a `results` record tallies them, failures go to stderr as they happen, and
-  `T.finish (r)` answers the count or panics. `T.expect (r, name, ok)` is the inline form.
+  `T.finish (r)` answers the count or exits with status 1 (BOOTSTRAP §2's `exit`).
+  `T.expect (r, name, ok)` is the inline form.
   Discovery stays a build-time job (§9: "reflection lives in the compiler library at build
   time"), which a build program would do by writing the `check` calls.
 

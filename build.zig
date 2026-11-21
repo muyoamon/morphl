@@ -1361,7 +1361,7 @@ pub fn build(b: *std.Build) void {
     // P5). The three runs share `.morphl/` — its `project.json`, the build program, `bin/` —
     // so they run in order: the server, then the tests plain, then under ASan with UBSan
     // (`-Dasan`). A test's `main` answers how many checks passed, printed on stdout in the
-    // tests' order, and a failing one panics, so a run that stopped early cannot match.
+    // tests' order, and a failing one exits with 1, so a run that stopped early cannot match.
     const std_step = b.step("test-std", "Build and run the standard library's tests");
     const lsp_step = b.step("lsp", "Build the language server, zig-out/bin/morphl-lsp");
     const lsp_test_step = b.step("test-lsp", "Play a recorded LSP session through morphl-lsp");
@@ -1404,12 +1404,12 @@ pub fn build(b: *std.Build) void {
         build_exe.setCwd(b.path("."));
         build_exe.has_side_effects = true;
         build_exe.expectExitCode(0);
-        const run_exe = std.Build.Step.Run.create(b, "a failing std test aborts");
+        const run_exe = std.Build.Step.Run.create(b, "a failing std test exits with 1");
         run_exe.addFileArg(exe_out);
         run_exe.has_side_effects = true;
         run_exe.addCheck(.{ .expect_stderr_match = "FAIL broken" });
         run_exe.addCheck(.{ .expect_stderr_match = "1 of 3 checks failed" });
-        run_exe.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        run_exe.addCheck(.{ .expect_term = .{ .exited = 1 } });
         std_step.dependOn(&run_exe.step);
         test_step.dependOn(&run_exe.step);
     }
