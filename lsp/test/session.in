@@ -73,7 +73,13 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "id": 25, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl"}, "position": {"line": 1, "character": 43}}}Content-Length: 178
 
-{"jsonrpc": "2.0", "id": 26, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl"}, "position": {"line": 0, "character": 0}}}Content-Length: 121
+{"jsonrpc": "2.0", "id": 26, "method": "textDocument/signatureHelp", "params": {"textDocument": {"uri": "file:///nonexistent/ws/s.mpl"}, "position": {"line": 0, "character": 0}}}Content-Length: 189
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/i.mpl", "version": 1, "text": "$decl a 1\n$decl s \"é😀\"  $decl b 2\n"}}}Content-Length: 389
+
+{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///nonexistent/ws/i.mpl", "version": 2}, "contentChanges": [{"range": {"start": {"line": 1, "character": 23}, "end": {"line": 1, "character": 24}}, "text": "zz"}, {"range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 0}}, "text": "$decl c $call add (1, \"x\")\n"}]}}Content-Length: 257
+
+{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///nonexistent/ws/i.mpl", "version": 3}, "contentChanges": [{"range": {"start": {"line": 2, "character": 0}, "end": {"line": 99, "character": 0}}, "text": ""}]}}Content-Length: 121
 
 {"jsonrpc": "2.0", "method": "textDocument/didSave", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}}}Content-Length: 49
 

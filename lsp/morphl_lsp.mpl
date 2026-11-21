@@ -178,9 +178,13 @@ $decl unlink $func ($decl p "") $call c_unlink ($call I.c_path (p))
 // ----------------------------------------------------------- reading messages
 //
 // A message is headers, a blank line and `Content-Length` bytes of JSON. The input is read
-// into `carry`, and what is read past a message is kept there for the next one.
+// into `carry`, and what is read past a message is kept there for the next one: the messages
+// before `cpos` are read, and `carry` is emptied when it holds no more, or moved down once
+// `cpos` passes 1 MiB. Copying what follows each message out and back in made a burst of small
+// messages keep up to 64 KiB each, since the compiled runtime frees no `Str`.
 
 $decl carry $call S.text ()
+$decl cpos  $mut $alloc 0
 
 // ------------------------------------------------------------ deferred checks
 //
@@ -193,7 +197,7 @@ $decl little $call eq ($call $primitives.of_u8 ($call $primitives.unbox (
                  $call $primitives.box_ptr (probe), $primitives.u8)), 1)
 $decl pfd    $mut $alloc $if little 4294967296 65536
 $decl waiting $func ()
-  $if ($call lt (0, $call carry.size ())) true
+  $if ($call lt (cpos, $call carry.size ())) true
       ($call lt (0, $call c_poll ($call $primitives.box_ptr (pfd), 1, 0)))
 // A recording — stdin a file, as `zig build test-lsp` plays one — is checked as each change
 // arrives, so its replies are a function of the messages alone: a file is always readable,
@@ -213,7 +217,7 @@ $decl more $func () {
 
 // Where the headers end (the blank line's offset), or -1 at the end of the input.
 $decl read_head $func () {
-  $decl f   $call S.find ($call carry.view (), "\u{d}\n\u{d}\n", 0)
+  $decl f   $call S.find ($call carry.view (), "\u{d}\n\u{d}\n", cpos)
   $decl ret $match f (
     $case {$prop tag "some"} f.v,
     $case f $if ($call more ()) ($call read_head ()) -1)
@@ -248,20 +252,27 @@ $decl length_of $func ($decl hs ($call S.split ("", "\n")).cells) $match hs (
 $decl fill $func ($decl need 0)
   $if ($call lt ($call carry.size (), need)) ($if ($call more ()) ($call fill (need)) false) true
 
-// The next message's body, or `none` at the end of the input. The body and what follows it
-// are copied out of `carry` before it is emptied for the rest.
+// `carry` with the messages before `k` read: emptied when nothing follows them, moved down
+// when they pass 1 MiB, and otherwise only `cpos` moved.
+$decl consumed $func ($decl k 0)
+  $if ($call eq (k, $call carry.size ())) ($do ($call carry.clear ()) ($set cpos 0))
+  ($if ($call lt (k, 1048576)) ($set cpos k) {
+    $decl rest $call S.copy_out ($call S.slice ($call carry.view (), k, $call carry.size ()))
+    $decl c    $call carry.clear ()
+    $decl w    $call carry.write (rest)
+    $decl ret  $set cpos 0
+  }.ret)
+
+// The next message's body, or `none` at the end of the input, copied out of `carry`.
 $decl read_message $func () {
   $decl h   $call read_head ()
   $decl ret $if ($call lt (h, 0)) none {
-    $decl hd   $call S.copy_out ($call S.slice ($call carry.view (), 0, h))
+    $decl hd   $call S.copy_out ($call S.slice ($call carry.view (), cpos, h))
     $decl n    $call Co.max ($call length_of (($call S.split (hd, "\n")).cells), 0)
     $decl need $call add (h, $call add (4, n))
     $decl ret2 $if ($call fill (need)) {
-        $decl v    $call carry.view ()
-        $decl body $call S.copy_out ($call S.slice (v, $call add (h, 4), need))
-        $decl rest $call S.copy_out ($call S.slice (v, need, $call carry.size ()))
-        $decl c    $call carry.clear ()
-        $decl w    $call carry.write (rest)
+        $decl body $call S.copy_out ($call S.slice ($call carry.view (), $call add (h, 4), need))
+        $decl c    $call consumed (need)
         $decl ret3 $call Co.some (body)
       }.ret3 none
   }.ret2
@@ -1698,7 +1709,7 @@ $decl rename $func ($decl id J.null, $decl ps J.null) {
 $decl capabilities $func () {
   $decl sync $call J.object ()
   $decl s1   $call sync.put ("openClose", $call J.boolean (true))
-  $decl s2   $call sync.put ("change", $call J.num (1))
+  $decl s2   $call sync.put ("change", $call J.num (2))
   $decl sv   $call J.object ()
   $decl s3   $call sync.put ("save", $call sv.build ())
   $decl caps $call J.object ()
@@ -1759,23 +1770,74 @@ $decl initialize $func ($decl id J.null, $decl ps J.null) {
   $decl ret  $call respond (id, $call capabilities ())
 }.ret
 
-// The text a change leaves: with full synchronisation (`change: 1`) the last change is the
-// whole document.
-$decl last_text $func ($decl cs J.values.node, $decl t "") $match cs (
-  $case {$prop tag "cons"} $call last_text (cs.tail, $call J.str_or ($call J.get (cs.head, "text"), t)),
+// ------------------------------------------------------------ documents' text
+//
+// An open document's bytes are the server's own, from the root's raw memory, and `docs` holds
+// a `Str` over them: a change (incremental, `change: 2`) writes the text it leaves into new
+// memory and frees the old, and closing frees it. The compiled runtime frees no `Str`, so
+// holding the text as one, and the editor sending the whole of it each time, kept about three
+// times a document's size for every keystroke (lsp/README.md). Nothing else may hold a
+// document's `Str` past the message being answered.
+
+// `old` with bytes `a` to `b` replaced by `ins`, in memory of its own.
+$decl spliced_doc $func ($decl old "", $decl a 0, $decl b 0, $decl ins "") {
+  $decl lo  $call len (old)
+  $decl li  $call len (ins)
+  $decl n   $call add ($call add (a, li), $call sub (lo, b))
+  $decl po  $call $primitives.str_ptr (old)
+  $decl ret $if ($call eq (n, 0)) "" {
+    $decl p    $call $primitives.raw_alloc (n)
+    $decl ok   $if ($call eq (p, 0)) ($call panic ("morphl-lsp: out of memory")) 0
+    $decl m1   $call S.copy (p, po, a)
+    $decl m2   $call S.copy ($call add (p, a), $call $primitives.str_ptr (ins), li)
+    $decl m3   $call S.copy ($call add (p, $call add (a, li)), $call add (po, b),
+                   $call sub (lo, b))
+    $decl ret2 $call $primitives.view (p, n)
+  }.ret2
+}.ret
+// A document's text given back; the empty one has no memory.
+$decl release $func ($decl t "")
+  $if ($call eq ($call len (t), 0)) () ($call $primitives.raw_free ($call $primitives.str_ptr (t)))
+
+// The byte offset of an LSP position in `text`: a line past the last is the end, and a
+// character past its line's end that line's end.
+$decl offset_of $func ($decl text "", $decl pos J.null) {
+  $decl l   $call Co.max ($call J.int_or ($call J.get (pos, "line"), 0), 0)
+  $decl ls  $call line_start (text, $call add (l, 1), 0)
+  $decl ret $call byte_go (text, ls, $call line_end (text, ls),
+                $call J.int_or ($call J.get (pos, "character"), 0))
+}.ret
+// The text one change leaves, `t` freed: its range replaced by its text, or with no range
+// the whole document.
+$decl apply_change $func ($decl t "", $decl c J.null) {
+  $decl r   $call J.get (c, "range")
+  $decl ins $call J.str_or ($call J.get (c, "text"), "")
+  $decl all $call J.is_null (r)
+  $decl a   $if all 0 ($call offset_of (t, $call J.get (r, "start")))
+  $decl b   $if all ($call len (t)) ($call Co.max (a, $call offset_of (t, $call J.get (r, "end"))))
+  $decl n   $call spliced_doc (t, a, b, ins)
+  $decl f   $call release (t)
+  $decl ret n
+}.ret
+// The changes applied in order, each to the text the one before it left.
+$decl apply_all $func ($decl cs J.values.node, $decl t "") $match cs (
+  $case {$prop tag "cons"} $call apply_all (cs.tail, $call apply_change (t, cs.head)),
   $case cs t
 )
 
 $decl opened $func ($decl ps J.null) {
   $decl td  $call J.get (ps, "textDocument")
   $decl uri $call J.str_or ($call J.get (td, "uri"), "")
-  $decl w   $call docs.put (uri, $call J.str_or ($call J.get (td, "text"), ""))
+  $decl old $call docs.get_or (uri, "")
+  $decl t   $call J.str_or ($call J.get (td, "text"), "")
+  $decl w   $call docs.put (uri, $call spliced_doc ("", 0, 0, t))
+  $decl f   $call release (old)
   $decl ret $call to_check (uri)
 }.ret
 $decl changed $func ($decl ps J.null) {
   $decl uri $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
-  $decl old $call docs.get_or (uri, "")
-  $decl w   $call docs.put (uri, $call last_text ($call J.items ($call J.get (ps, "contentChanges")), old))
+  $decl cs  $call J.items ($call J.get (ps, "contentChanges"))
+  $decl w   $call docs.put (uri, $call apply_all (cs, $call docs.get_or (uri, "")))
   $decl ret $call to_check (uri)
 }.ret
 // A save changes what every other open document imports from disk, so they are checked
@@ -1791,6 +1853,7 @@ $decl saved $func ($decl ps J.null) {
 }.ret
 $decl closed $func ($decl ps J.null) {
   $decl uri $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl f   $call release ($call docs.get_or (uri, ""))
   $decl w   $call docs.remove (uri)
   $decl d   $call dirty.remove (uri)
   $decl ret $call publish (uri, $call J.arr (J.values.nil))

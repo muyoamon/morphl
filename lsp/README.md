@@ -99,6 +99,17 @@ the intermediate texts are never published. A recording on a seekable stdin is t
 and is checked as each change arrives, so `zig build test-lsp`'s replies depend on the
 messages alone; its second recording, piped in one write, pins the deferral.
 
+**A keystroke sends the edit, not the document** (`change: 2`), and the server owns each open
+document's bytes. The compiled runtime frees no `Str`, so with the whole text in every
+`didChange` the server kept about three times the document for each keystroke — the message's
+body, the text `std/json` copied out of its escapes, and buffers left by growth: 2.0 MB a
+change of `lower.mpl` (640 KB), 10 GB over an hour's typing. Each document is now raw memory
+of the server's own, a `Str` over it in `docs`; an edit is written into new memory and the old
+freed, and closing frees it. Measured on `lower.mpl`, a change keeps 4.5 KB (its message), and
+a change that is also checked about 10 KB. Reading a whole-text change cost 5.5 ms, so time was
+never the reason. What is read past a message stays in the input buffer behind an offset
+rather than being copied out and back in, which kept up to 64 KiB a message in a burst.
+
 **A save checks every open document again.** A document's `$import`s are read from disk, not
 from the editor's other buffers, so saving a module changes what the documents importing it
 see; their diagnostics would otherwise stay as they were until they were next edited. The

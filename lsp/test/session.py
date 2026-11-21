@@ -30,6 +30,17 @@ stext = ("$decl f $func ($decl n 0, $decl s \"\") $call add (n, 1)\n"
          "$decl z 1\n")
 
 
+iuri = "file:///nonexistent/ws/i.mpl"
+itext = "$decl a 1\n$decl s \"é😀\"  $decl b 2\n"
+
+
+# The position of `word` on line `line` of `text`, `k` characters after it, in UTF-16 units.
+def u16(text, line, word, k=0):
+    ln = text.split("\n")[line]
+    i = ln.index(word) + k
+    return {"line": line, "character": len(ln[:i].encode("utf-16-le")) // 2}
+
+
 def at(line, word):
     return {"line": line, "character": rtext.split("\n")[line].index(word)}
 
@@ -138,6 +149,24 @@ msgs = [
                 "position": {"line": 1, "character": len(stext.split("\n")[1])}}},
     {"id": 26, "method": "textDocument/signatureHelp",
      "params": {"textDocument": {"uri": suri}, "position": {"line": 0, "character": 0}}},
+    # Incremental changes: in one message, `2` replaced after text needing two UTF-16 units
+    # for a code point, then a line added after the last, each change applied to the text the
+    # one before it left; then that line removed by a range ending past the document.
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": iuri, "version": 1, "text": itext}}},
+    {"method": "textDocument/didChange",
+     "params": {"textDocument": {"uri": iuri, "version": 2},
+                "contentChanges": [
+                    {"range": {"start": u16(itext, 1, "2"), "end": u16(itext, 1, "2", 1)},
+                     "text": "zz"},
+                    {"range": {"start": {"line": 2, "character": 0},
+                               "end": {"line": 2, "character": 0}},
+                     "text": "$decl c $call add (1, \"x\")\n"}]}},
+    {"method": "textDocument/didChange",
+     "params": {"textDocument": {"uri": iuri, "version": 3},
+                "contentChanges": [
+                    {"range": {"start": {"line": 2, "character": 0},
+                               "end": {"line": 99, "character": 0}}, "text": ""}]}},
     # A save checks every open document again, since each may import the saved one from
     # disk: `r.mpl` first, then the rest by URI.
     {"method": "textDocument/didSave", "params": {"textDocument": {"uri": ruri}}},
