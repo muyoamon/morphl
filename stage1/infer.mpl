@@ -1336,7 +1336,7 @@ $decl proj_one $func ($decl cx proto_ctx, $decl tt T.proto_ty, $decl fld "",
   // A member without the field reports on its own behalf.
   $case {$prop tag "union"} $call proj_members (cx, tt.members, fld, n, T.t_bot),
   // Projection is the one place a recursive type has to be looked inside.
-  $case {$prop tag "rec"}   $call proj_one (cx, $call T.unroll (tt), fld, n),
+  $case {$prop tag "rec"}   $call proj_one (cx, $call T.unroll_struct (tt, 0), fld, n),
   // §5.4: a reference reads as its pointee — reached only as a union's member, since
   // `infer_proj_name` reads through a reference target itself.
   $case {$prop tag "ref"}   $call proj_one (cx, $call deref_ty (tt), fld, n),
@@ -2160,7 +2160,7 @@ $decl has_prop_t $func ($decl t T.proto_ty, $decl fld "") $match t (
   $case {$prop tag "with"}
     $if ($call not ($call eq_str (($call T.find_prop ($call T.props.val (t.props), fld)).name,
         ""))) true ($call has_prop_t ($call T.tval (t.base), fld)),
-  $case {$prop tag "rec"} $call has_prop_t ($call T.unroll (t), fld),
+  $case {$prop tag "rec"} $call has_prop_t ($call T.unroll_struct (t, 0), fld),
   $case {$prop tag "ref"} $call has_prop_t ($call deref_ty (t), fld),
   $case t false
 )
@@ -3811,7 +3811,7 @@ $decl prop_cv_t $func ($decl t T.proto_ty, $decl fld "") $match t (
     $decl p   $call T.find_prop ($call T.props.val (t.props), fld)
     $decl ret $if ($call eq_str (p.name, "")) ($call prop_cv_t ($call T.tval (t.base), fld)) p.value
   }.ret,
-  $case {$prop tag "rec"} $call prop_cv_t ($call T.unroll (t), fld),
+  $case {$prop tag "rec"} $call prop_cv_t ($call T.unroll_struct (t, 0), fld),
   $case {$prop tag "ref"} $call prop_cv_t ($call deref_ty (t), fld),
   $case t ($call T.cv_opaque (-1))
 )

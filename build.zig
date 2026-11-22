@@ -792,6 +792,16 @@ pub fn build(b: *std.Build) void {
             .count = "errors: 1\n",
             .stage0 = null,
         },
+        // A field read from its own name is `μX.X`, which unrolls to itself: projecting
+        // through it looped for ever (`T.unroll_struct`), where it must be reported.
+        .{
+            .src = "stage1/fixtures/self_field.mpl",
+            .stage1 = &.{
+                "self_field.mpl:3:31: this recursive type has no layout",
+            },
+            .count = "errors: 2\n",
+            .stage0 = "'a' is not initialized yet",
+        },
         // A module's errors survive its importer's retype for §5.3a's hints (`cx.kept`).
         .{
             .src = "stage1/fixtures/kept_errs.mpl",

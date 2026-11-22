@@ -2450,6 +2450,15 @@ $decl unroll $func ($decl t proto_ty) $match t (
   }.ret,
   $case t t
 )
+// `t` unrolled until it is not a `μ`, to be looked inside: ⊥ for a `μ` that never stops being
+// one, `μX.X` above all — `$decl a a` in a block, whose field's type is its own placeholder,
+// unrolls to itself, and a projection through it looped for ever. A `μ` whose body is a `μ`
+// is legitimate (one binder nested in another) and takes a step per binder; 64 bounds them.
+$decl unroll_struct $func ($decl t proto_ty, $decl k 0) $match t (
+  $case {$prop tag "rec"}
+    $if ($call lt (k, 64)) ($call unroll_struct ($call unroll (t), $call add (k, 1))) t_bot,
+  $case t t
+)
 
 // §5.5: recursion must pass through storage.
 //
