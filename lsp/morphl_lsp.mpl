@@ -103,7 +103,10 @@ $decl diag_obj $func ($decl d ($call Pa.diag ("", 0, 0, "")), $decl path "") {
   $decl w4  $call o.put ("msg", $call J.str (d.msg))
   $decl ret $call o.build ()
 }.ret
+// A builder's type, for a parameter taking one: `std/json`'s builders are constructors, made
+// where they are used and lent to what fills them.
 $decl abuild $call J.array_of ()
+$decl obuild $call J.object ()
 $decl diags_json $func ($decl ds Pa.diags.node, $decl path "", $decl a abuild) $match ds (
   $case {$prop tag "cons"}
     $do ($call a.push ($call diag_obj (ds.head, path))) ($call diags_json (ds.tail, path, a)),
@@ -214,6 +217,16 @@ $decl seekable $call Co.not ($call lt ($call c_lseek (0, 0, 1), 0))
 $decl inbuf  $call $primitives.raw_alloc (65536)
 $decl e_intr 4
 
+// A `Str` of the server's own given back: a document's text, a message's body, anything copied
+// out (`S.copy_out`) or read (`I.read`), all the root's raw memory. An empty one is skipped,
+// since it may be a literal's.
+$decl release $func ($decl t "")
+  $if ($call eq ($call len (t), 0)) () ($call $primitives.raw_free ($call $primitives.str_ptr (t)))
+// A copy of `s` of the server's own, for what is kept past the message `s` is part of.
+$decl own $func ($decl s "")
+  $call Co.or_else ($call $primitives.str_from_ptr ($call $primitives.str_ptr (s), $call len (s)),
+                    "")
+
 // More of the input added to `carry`; `false` at its end or a failure.
 $decl more $func () {
   $decl n   $call c_read (0, inbuf, 65536)
@@ -273,12 +286,16 @@ $decl consumed $func ($decl k 0)
     $decl ret  $set cpos 0
   }.ret)
 
-// The next message's body, or `none` at the end of the input, copied out of `carry`.
+// The next message's body, or `none` at the end of the input, copied out of `carry`; `serve`
+// gives it back once it is answered.
 $decl read_message $func () {
   $decl h   $call read_head ()
   $decl ret $if ($call lt (h, 0)) none {
-    $decl hd   $call S.copy_out ($call S.slice ($call carry.view (), cpos, h))
-    $decl n    $call Co.max ($call length_of (($call S.split (hd, "\n")).cells), 0)
+    // Read in place: `carry` does not change before the headers are read.
+    $decl hd   $call S.raw_str ($call S.slice ($call carry.view (), cpos, h))
+    $decl hs   $call S.split (hd, "\n")
+    $decl n    $call Co.max ($call length_of (hs.cells), 0)
+    $decl fh   $call hs.free ()
     $decl need $call add (h, $call add (4, n))
     $decl ret2 $if ($call fill (need)) {
         $decl body $call S.copy_out ($call S.slice ($call carry.view (), $call add (h, 4), need))
@@ -304,13 +321,11 @@ $decl send $func ($decl v J.null) {
   $decl ret  ()
 }.ret
 
-$decl envelope $func () {
-  $decl o   $call J.object ()
-  $decl w   $call o.put ("jsonrpc", $call J.str ("2.0"))
-  $decl ret o
-}.ret
+// A message's first member, put into the builder made for it.
+$decl envelope $func ($decl o obuild) $call o.put ("jsonrpc", $call J.str ("2.0"))
 $decl respond $func ($decl id J.null, $decl result J.null) {
-  $decl o   $call envelope ()
+  $decl o   $call J.object ()
+  $decl e0  $call envelope (o)
   $decl w1  $call o.put ("id", id)
   $decl w2  $call o.put ("result", result)
   $decl ret $call send ($call o.build ())
@@ -319,16 +334,22 @@ $decl respond_err $func ($decl id J.null, $decl code 0, $decl msg "") {
   $decl e   $call J.object ()
   $decl e1  $call e.put ("code", $call J.num (code))
   $decl e2  $call e.put ("message", $call J.str (msg))
-  $decl o   $call envelope ()
+  $decl o   $call J.object ()
+  $decl e0  $call envelope (o)
   $decl w1  $call o.put ("id", id)
   $decl w2  $call o.put ("error", $call e.build ())
   $decl ret $call send ($call o.build ())
 }.ret
+// A notification, and its tree given back once sent: `params` too, which is the server's own
+// and in nothing else.
 $decl notify $func ($decl method "", $decl params J.null) {
-  $decl o   $call envelope ()
+  $decl o   $call J.object ()
+  $decl e0  $call envelope (o)
   $decl w1  $call o.put ("method", $call J.str (method))
   $decl w2  $call o.put ("params", params)
-  $decl ret $call send ($call o.build ())
+  $decl v   $call o.build ()
+  $decl s   $call send (v)
+  $decl ret $call J.free (v)
 }.ret
 
 // --------------------------------------------------------------- positions
@@ -505,13 +526,23 @@ $decl put_all $func ($decl av $call array (0, ""), $decl i 0, $decl xs Pa.pstrs.
 // `--index`, which takes the line as its one argument.
 $decl child_argv $func ($decl mode "", $decl path "", $decl out "", $decl more Pa.pstrs.node) {
   $decl rs  $call Pa.pstrs.val (st.roots)
-  $decl fx  $call Pa.pstrs.cons ("/proc/self/exe", $call Pa.pstrs.cons (mode,
-                $call Pa.pstrs.cons (tmp_buf, $call Pa.pstrs.cons (path,
-                $call Pa.pstrs.cons (out, $call Pa.pstrs.reverse (
-                    $call Pa.pstrs.reverse (more, Pa.pstrs.nil), rs))))))
-  $decl av  $call array ($call Pa.pstrs.length (fx, 0), "")
-  $decl w   $call put_all (av, 0, fx)
+  $decl nm  $call Pa.pstrs.length (more, 0)
+  $decl av  $call array ($call add (5, $call add (nm, $call Pa.pstrs.length (rs, 0))), "")
+  $decl w1  $call put_at (av, 0, "/proc/self/exe")
+  $decl w2  $call put_at (av, 1, mode)
+  $decl w3  $call put_at (av, 2, tmp_buf)
+  $decl w4  $call put_at (av, 3, path)
+  $decl w5  $call put_at (av, 4, out)
+  $decl w6  $call put_all (av, 5, more)
+  $decl w7  $call put_all (av, $call add (5, nm), rs)
   $decl ret av
+}.ret
+// The child run, its exit status as `run` answers it; the arguments' array given back.
+$decl run_child $func ($decl mode "", $decl path "", $decl out "", $decl more Pa.pstrs.node) {
+  $decl av  $call child_argv (mode, path, out, more)
+  $decl rc  $call run (av)
+  $decl f   $call $primitives.raw_free ($call $primitives.array_ptr (av))
+  $decl ret rc
 }.ret
 
 $decl failed_msg $func ($decl code 0) {
@@ -522,24 +553,6 @@ $decl failed_msg $func ($decl code 0) {
   $decl ret $call S.copy_out ($call t.view ())
 }.ret
 
-// The diagnostics of `text` as the file `path`: the checker's, or one saying it failed.
-$decl check_text $func ($decl path "", $decl text "") {
-  $decl u0   $call unlink (tmp_out)
-  $decl wb   $call write_file (tmp_buf, text)
-  $decl rc   $call run ($call child_argv ("--check", path, tmp_out, Pa.pstrs.nil))
-  $decl code $match rc ($case {$prop tag "some"} rc.v, $case rc -1)
-  $decl out  $call I.read (tmp_out)
-  $decl got  $match out (
-    $case {$prop tag "some"} $call J.parse (out.v),
-    $case out $call J.err_at ("", 0))
-  $decl a    $call J.array_of ()
-  $decl w    $match got (
-    $case {$prop tag "ok"} $call lsp_diags ($call J.items (got.v), path, text, a),
-    $case got $call a.push ($call diagnostic ($call token_range (text, 0, 0),
-        $call failed_msg (code))))
-  $decl ret  $call a.build ()
-}.ret
-
 $decl publish $func ($decl uri "", $decl ds J.null) {
   $decl o   $call J.object ()
   $decl w1  $call o.put ("uri", $call J.str (uri))
@@ -547,15 +560,47 @@ $decl publish $func ($decl uri "", $decl ds J.null) {
   $decl ret $call notify ("textDocument/publishDiagnostics", $call o.build ())
 }.ret
 
+// The diagnostics of `text` as the file `path`, published for `uri`: the checker's, or one
+// saying it failed. What the checker wrote is given back after, and its tree: the reply holds
+// its messages.
+$decl check_text $func ($decl uri "", $decl path "", $decl text "") {
+  $decl u0   $call unlink (tmp_out)
+  $decl wb   $call write_file (tmp_buf, text)
+  $decl rc   $call run_child ("--check", path, tmp_out, Pa.pstrs.nil)
+  $decl code $match rc ($case {$prop tag "some"} rc.v, $case rc -1)
+  // None read parses as no value, which is a failure too.
+  $decl out  $call Co.or_else ($call I.read (tmp_out), "")
+  $decl got  $call J.parse (out)
+  $decl a    $call J.array_of ()
+  $decl w    $match got (
+    $case {$prop tag "ok"} $call lsp_diags ($call J.items (got.v), path, text, a),
+    $case got $call a.push ($call diagnostic ($call token_range (text, 0, 0),
+        $call failed_msg (code))))
+  $decl p    $call publish (uri, $call a.build ())
+  $decl f1   $match got ($case {$prop tag "ok"} $call J.free_parsed (got.v, out), $case got ())
+  $decl ret  $call release (out)
+}.ret
+
 $decl check_doc $func ($decl uri "") {
   $decl t   $call docs.get (uri)
   $decl ret $match t (
-    $case {$prop tag "some"} $call publish (uri, $call check_text ($call uri_path (uri), t.v)),
+    $case {$prop tag "some"} {
+      $decl p    $call uri_path (uri)
+      $decl c    $call check_text (uri, p, t.v)
+      // `uri_path` answers `uri` itself when it is no `file:` URI.
+      $decl ret2 $if ($call eq ($call $primitives.str_ptr (p), $call $primitives.str_ptr (uri))) ()
+                     ($call release (p))
+    }.ret2,
     $case t ())
 }.ret
-// A document to check: now, playing a recording; otherwise once the input is quiet.
-$decl to_check $func ($decl uri "")
-  $if seekable ($call check_doc (uri)) ($do ($call dirty.put (uri, "")) ())
+// A document to check: now, playing a recording; otherwise once the input is quiet, under the
+// key `docs` holds, since `uri` is the message's and goes with it. One not open has nothing
+// to check.
+$decl to_check $func ($decl uri "") {
+  $decl i   $call docs.slot (uri)
+  $decl ret $if seekable ($call check_doc (uri))
+      ($if ($call docs.holds (i, uri)) ($do ($call dirty.put ($call docs.key_at (i), "")) ()) ())
+}.ret
 $decl flush_go $func ($decl i 0)
   $if ($call lt (i, $call dirty.length ()))
       ($do ($call check_doc ($call dirty.key_at (i))) ($call flush_go ($call add (i, 1)))) ()
@@ -633,8 +678,8 @@ $decl pstrs_of $func ($decl xs J.values.node, $decl acc Pa.pstrs.node) $match xs
 $decl index_of $func ($decl uri "", $decl text "", $decl l 0) {
   $decl u0  $call unlink (tmp_idx)
   $decl wb  $call write_file (tmp_buf, text)
-  $decl rc  $call run ($call child_argv ("--index", $call uri_path (uri), tmp_idx,
-                $call Pa.pstrs.cons ($call $primitives.int_to_str (l), Pa.pstrs.nil)))
+  $decl rc  $call run_child ("--index", $call uri_path (uri), tmp_idx,
+                $call Pa.pstrs.cons ($call $primitives.int_to_str (l), Pa.pstrs.nil))
   $decl out $call I.read (tmp_idx)
   $decl got $match out (
     $case {$prop tag "some"} $call J.parse (out.v),
@@ -1125,10 +1170,10 @@ $decl completion $func ($decl id J.null, $decl ps J.null) {
   $decl xs   $if ($call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0)))) {
     $decl u0   $call unlink (tmp_idx)
     $decl wb   $call write_file (tmp_buf, text)
-    $decl rc   $call run ($call child_argv ("--complete", $call uri_path (uri), tmp_idx,
+    $decl rc   $call run_child ("--complete", $call uri_path (uri), tmp_idx,
                    $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
                        $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
-                           ch)), Pa.pstrs.nil))))
+                           ch)), Pa.pstrs.nil)))
     $decl out  $call I.read (tmp_idx)
     $decl got  $match out (
       $case {$prop tag "some"} $call J.parse (out.v),
@@ -1147,7 +1192,7 @@ $decl completion $func ($decl id J.null, $decl ps J.null) {
 $decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more Pa.pstrs.node) {
   $decl u0  $call unlink (tmp_idx)
   $decl wb  $call write_file (tmp_buf, text)
-  $decl rc  $call run ($call child_argv (mode, $call uri_path (uri), tmp_idx, more))
+  $decl rc  $call run_child (mode, $call uri_path (uri), tmp_idx, more)
   $decl out $call I.read (tmp_idx)
   $decl got $match out (
     $case {$prop tag "some"} $call J.parse (out.v),
@@ -1388,7 +1433,6 @@ $decl definition $func ($decl id J.null, $decl ps J.null) {
 // is a field of a value to the checker, and is not followed for a top-level name.
 
 $decl keys $specialize Pr.list 0
-$decl obuild $call J.object ()
 $decl key_mul 1000000
 
 $decl valid_name $func ($decl s "", $decl i 0)
@@ -1761,7 +1805,8 @@ $decl under $func ($decl base "", $decl r "") {
 }.ret
 $decl add_root $func ($decl base "", $decl r "", $decl acc Pa.pstrs.node)
   $if ($call eq_str (r, "")) acc
-      ($call Pa.pstrs.cons ($if ($call S.starts_with (r, "/")) r ($call under (base, r)), acc))
+      ($call Pa.pstrs.cons ($if ($call S.starts_with (r, "/")) ($call own (r))
+                                ($call under (base, r)), acc))
 // The workspace's root folder, then the roots named relative to it.
 $decl rel_roots $func ($decl base "", $decl xs J.values.node, $decl acc Pa.pstrs.node) $match xs (
   $case {$prop tag "cons"}
@@ -1771,8 +1816,10 @@ $decl rel_roots $func ($decl base "", $decl xs J.values.node, $decl acc Pa.pstrs
 
 $decl initialize $func ($decl id J.null, $decl ps J.null) {
   $decl ru   $call J.str_or ($call J.get (ps, "rootUri"), "")
-  $decl base $if ($call eq_str (ru, "")) ($call J.str_or ($call J.get (ps, "rootPath"), ""))
-                 ($call uri_path (ru))
+  // Kept, so copied: the message's strings go with it.
+  $decl base $call own ($if ($call eq_str (ru, ""))
+                                ($call J.str_or ($call J.get (ps, "rootPath"), ""))
+                                ($call uri_path (ru)))
   $decl opts $call J.items ($call J.get ($call J.get (ps, "initializationOptions"), "roots"))
   $decl rs   $call rel_roots (base, opts, $call add_root ("", base, Pa.pstrs.nil))
   $decl w    $set st.roots rs
@@ -1805,9 +1852,6 @@ $decl spliced_doc $func ($decl old "", $decl a 0, $decl b 0, $decl ins "") {
     $decl ret2 $call $primitives.view (p, n)
   }.ret2
 }.ret
-// A document's text given back; the empty one has no memory.
-$decl release $func ($decl t "")
-  $if ($call eq ($call len (t), 0)) () ($call $primitives.raw_free ($call $primitives.str_ptr (t)))
 
 // The byte offset of an LSP position in `text`: a line past the last is the end, and a
 // character past its line's end that line's end.
@@ -1835,9 +1879,16 @@ $decl apply_all $func ($decl cs J.values.node, $decl t "") $match cs (
   $case cs t
 )
 
+// `uri` as `docs` holds it: the key already there, or a copy of the server's own, which
+// `closed` frees — `uri` is the message's.
+$decl doc_key $func ($decl uri "") {
+  $decl i   $call docs.slot (uri)
+  $decl ret $if ($call docs.holds (i, uri)) ($call docs.key_at (i)) ($call own (uri))
+}.ret
+
 $decl opened $func ($decl ps J.null) {
   $decl td  $call J.get (ps, "textDocument")
-  $decl uri $call J.str_or ($call J.get (td, "uri"), "")
+  $decl uri $call doc_key ($call J.str_or ($call J.get (td, "uri"), ""))
   $decl old $call docs.get_or (uri, "")
   $decl t   $call J.str_or ($call J.get (td, "text"), "")
   $decl w   $call docs.put (uri, $call spliced_doc ("", 0, 0, t))
@@ -1845,7 +1896,8 @@ $decl opened $func ($decl ps J.null) {
   $decl ret $call to_check (uri)
 }.ret
 $decl changed $func ($decl ps J.null) {
-  $decl uri $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl uri $call doc_key ($call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"),
+                ""))
   $decl cs  $call J.items ($call J.get (ps, "contentChanges"))
   $decl w   $call docs.put (uri, $call apply_all (cs, $call docs.get_or (uri, "")))
   $decl ret $call to_check (uri)
@@ -1863,9 +1915,12 @@ $decl saved $func ($decl ps J.null) {
 }.ret
 $decl closed $func ($decl ps J.null) {
   $decl uri $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl i   $call docs.slot (uri)
+  $decl k   $if ($call docs.holds (i, uri)) ($call docs.key_at (i)) ""
   $decl f   $call release ($call docs.get_or (uri, ""))
-  $decl w   $call docs.remove (uri)
   $decl d   $call dirty.remove (uri)
+  $decl w   $call docs.remove (uri)
+  $decl fk  $call release (k)
   $decl ret $call publish (uri, $call J.arr (J.values.nil))
 }.ret
 
@@ -1910,10 +1965,12 @@ $decl handle $func ($decl msg J.null) {
     ($if req ($call respond_err (id, -32601, $call unknown (m))) ())))))))))))))))
 }.ret
 
+// A message answered, and its tree given back with the strings parsing copied: nothing the
+// server keeps past a message holds a part of it (`doc_key`, `initialize`).
 $decl handle_text $func ($decl body "") {
   $decl r   $call J.parse (body)
   $decl ret $match r (
-    $case {$prop tag "ok"} $call handle (r.v),
+    $case {$prop tag "ok"} $do ($call handle (r.v)) ($call J.free_parsed (r.v, body)),
     $case r $call respond_err (J.null, -32700, "the message is not JSON"))
 }.ret
 
@@ -1923,7 +1980,9 @@ $decl handle_text $func ($decl body "") {
 $decl serve $func ($decl m ($call read_message ())) $match m (
   $case {$prop tag "some"}
     $do ($call handle_text (m.v))
-        ($do ($if ($call waiting ()) () ($call flush ())) ($call serve ($call read_message ()))),
+        ($do ($call release (m.v))
+             ($do ($if ($call waiting ()) () ($call flush ()))
+                  ($call serve ($call read_message ())))),
   $case m $call flush ()
 )
 

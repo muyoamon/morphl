@@ -134,7 +134,7 @@ $decl str_contains $func ($decl s "", $decl p "") $call C.is_some ($call str_fin
 // An empty `sep` would occur everywhere and is a bug (§4.15).
 $decl split_go $func ($decl s "", $decl sep "", $decl start 0, $decl i 0, $decl acc strs.node)
   $if ($call lt ($call sub ($call len (s), $call len (sep)), i))
-      ($call cl.reverse ($call cl.cons ($call slice (s, start, $call len (s)), acc), strs.nil))
+      ($call cl.rev_free ($call cl.cons ($call slice (s, start, $call len (s)), acc), strs.nil))
       ($if ($call at_is (s, sep, i))
            ($call split_go (s, sep, $call add (i, $call len (sep)), $call add (i, $call len (sep)),
                 $call cl.cons ($call slice (s, start, i), acc)))

@@ -98,5 +98,12 @@ $decl main $func () {
   $decl c27 $call T.expect (r, "of the cells", $call eq ($call ($call ints.of (xs.cells)).length (), 10))
   $decl ss  $call ($call ($call strs.empty ()).push ("b")).push ("a")
   $decl c28 $call T.expect (r, "another element type", $call eq ($call ss.head (), "a"))
+  // Freed cells are the allocator's again, which only ASan can see: `rev_free` puts a list in
+  // order and frees the backwards one, and `free` the rest.
+  $decl bw  $call ints.cell.cons (3, $call ints.cell.cons (2, $call ints.cell.cons (1, ints.nil)))
+  $decl fw  $call ints.of ($call ints.cell.rev_free (bw, ints.nil))
+  $decl c29 $call T.expect (r, "rev_free and free",
+                $call eq ($call show (fw, ""), "123"))
+  $decl f   $call fw.free ()
   $decl ret $call T.finish (r)
 }.ret

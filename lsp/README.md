@@ -111,11 +111,18 @@ being copied out and back in, which kept up to 64 KiB a message in a burst, and 
 read with `read(2)` into the server's own buffer, since `std/io`'s reader answers each chunk as
 a `Str` and so kept every byte the editor sent.
 
-What is still kept is the messages' JSON: about 1.7 KB a change and 8.5 KB a check (massif:
-`std/list` cells, `std/json` values and short strings, the replies built as well as the
-messages read), and 1.4 MB to open `lower.mpl` — its body copied out and the text unescaped
-from it. Neither `std/list` nor `std/json` gives anything back, and an arena cannot serve them,
-since `allocator` is resolved where `$alloc` is written; freeing a parsed tree needs them to.
+Each message is given back once it is answered: its body, its header lines, and its tree with
+the strings parsing copied (`J.free_parsed`). So is a check's output, its tree and the
+published reply (`J.free`), and the child's argument array. Nothing the server keeps may
+hold part of a message. A document's URI is its own copy (`doc_key`), freed on close, and so
+are the roots `initialize` reads. Measured on `lower.mpl`, an open and close went from 1.4 MB
+kept to about nothing, a change from 4.4 KB to under 0.3 KB of heap (massif; about 2 bytes,
+with the rest bounded buffer growth), and a check of a file with 20 diagnostics from 11.5 KB
+to 0.2 KB. `std/list` frees cells and reverses consuming the list (`free`, `rev_free`), and
+`std/json`'s builders are constructors whose state is the caller's frame. Its `num` marks its
+text its own, and a `\u` escape is written as a code point, not made a `Str` first. Replies to
+requests are not freed yet: a reply may share a subtree (a symbol's `range` is its
+`selectionRange`) or hold the request's `id`.
 
 **A save checks every open document again.** A document's `$import`s are read from disk, not
 from the editor's other buffers, so saving a module changes what the documents importing it

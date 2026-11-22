@@ -22,6 +22,8 @@
 $decl C $import "std/core"
 
 $decl array_view $primitives.array_view
+$decl box_ptr    $primitives.box_ptr
+$decl raw_free   $primitives.raw_free
 
 $decl list $template T {
   $prop nil  { $prop tag "nil" }
@@ -66,6 +68,28 @@ $decl list $template T {
     )
 
     $prop append $func ($decl xs node, $decl ys node) $call reverse ($call reverse (xs, nil), ys)
+
+    // Giving cells back. Each tail is an `$alloc` written here, so the root's, and it is
+    // released through §8's raw memory — the root's `free` — since `$free` takes only storage
+    // bound to a name from its `$alloc` (§7.6). The elements are not freed, and nothing may
+    // hold the list after: a list `cons`ed onto `xs` shares every cell of it. A list is a
+    // value, so its first cell is the caller's.
+    $prop free $func ($decl xs node) $match xs (
+      $case {$prop tag "cons"} $call free_at ($call val (xs.tail), $call box_ptr (xs.tail)),
+      $case xs ()
+    )
+    // The next cell read out of the storage at `a` before it goes.
+    $prop free_at $func ($decl xs node, $decl a 0) $do ($call raw_free (a)) ($call free (xs))
+    // `xs` reversed in front of `acc`, as `reverse`, its cells freed as they are read: how a
+    // list built backwards is put in order without keeping the backwards one.
+    $prop rev_free $func ($decl xs node, $decl acc node) $match xs (
+      $case {$prop tag "cons"}
+        $call rev_free_at ($call val (xs.tail), $call box_ptr (xs.tail),
+                           $call cons (xs.head, acc)),
+      $case xs acc
+    )
+    $prop rev_free_at $func ($decl xs node, $decl a 0, $decl acc node)
+      $do ($call raw_free (a)) ($call rev_free (xs, acc))
 
     // Out of range is a bug, not an expected failure, so it panics (§4.15).
     $prop nth $func ($decl xs node, $decl i 0) $match xs (
@@ -150,6 +174,8 @@ $decl list $template T {
       $prop push     $func ($decl x T) $call of ($call cell.cons (x, w.cells))
       $prop length   $func () $call cell.length (w.cells, 0)
       $prop reverse  $func () $call of ($call cell.reverse (w.cells, nil))
+      // The cells given back, as `cell.free`: nothing may use the list after.
+      $prop free     $func () $call cell.free (w.cells)
       // A parameter defaulted to `w` is a list of the same type (§4.10: the declaring name,
       // in a member's default, is the block's type).
       $prop append   $func ($decl ys w) $call of ($call cell.append (w.cells, ys.cells))

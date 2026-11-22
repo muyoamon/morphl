@@ -107,5 +107,24 @@ $decl main $func () {
                                  $call concat (long, "\""))), "")), 1500000),
                              $call eq ($call J.length ($call val ($call concat ("[",
                                  $call concat ($call S.repeat ("0,", 300000), "0]")))), 300001)))
+  // A tree given back: what `parse` copied for an escape goes with it, the rest is `src`'s,
+  // and a built tree's strings are its maker's. `build` takes what was put.
+  $decl src $call concat ("{\"a\": [1, \"x\\ny\", {\"b\\t\": [true, null]}], ",
+                          "\"c\": \"plain\"}")
+  $decl pv  $call val (src)
+  $decl txt $call J.text (pv)
+  $decl f1  $call J.free_parsed (pv, src)
+  $decl ob  $call J.object ()
+  $decl ob1 $call ob.put ("k", $call J.str ("lit"))
+  $decl ob2 $call ob.put ("n", $call J.num (42))
+  $decl b1  $call ob.build ()
+  $decl b2  $call ob.build ()
+  $decl c19 $call T.expect (r, "a tree freed, and a builder emptied by build",
+                $call C.and ($call eq_str (txt,
+                                 "{\"a\":[1,\"x\\ny\",{\"b\\t\":[true,null]}],\"c\":\"plain\"}"),
+                $call C.and ($call eq_str ($call J.text (b1), "{\"k\":\"lit\",\"n\":42}"),
+                             $call eq ($call J.length (b2), 0))))
+  $decl f2  $call J.free (b1)
+  $decl f3  $call J.free (b2)
   $decl ret $call T.finish (r)
 }.ret

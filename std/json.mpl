@@ -6,8 +6,9 @@
 //
 // A value is a union with one member per kind of JSON value, so a `$match` takes it apart. A
 // number keeps its text, since JSON's numbers are not morphl's (`int_or` reads it as an
-// `Int`); an object keeps its members in the order written, its keys and its values in two
-// lists side by side, and a key written twice is there twice (`get` finds the first).
+// `Int`), and whether the text is its own (`num`'s) or a parsed source's; an object keeps its
+// members in the order written, its keys and its values in two lists side by side, and a key
+// written twice is there twice (`get` finds the first).
 //
 // Reading through `get`, `at` and the `…_or` accessors never fails: a member that is not
 // there, or a value of another kind, reads as `null` or as the default given — which is how a
@@ -19,7 +20,6 @@ $decl C $import "std/core"
 $decl L $import "std/list"
 $decl S $import "std/str"
 $decl int_to_str $primitives.int_to_str
-$decl from_code  $primitives.from_code
 
 $decl strs $specialize L.list ""
 $decl cl   strs.cell
@@ -28,7 +28,7 @@ $decl cl   strs.cell
 $decl value $union (
   { $prop tag "null" },
   { $prop tag "bool"  $decl v C.bool },
-  { $prop tag "num"   $decl text "" },
+  { $prop tag "num"   $decl text ""  $decl own C.bool },
   { $prop tag "str"   $decl v "" },
   { $prop tag "arr"   $decl items $alloc ($specialize L.list value).node },
   { $prop tag "obj"   $decl keys $alloc strs.node  $decl vals $alloc ($specialize L.list value).node }
@@ -44,36 +44,44 @@ $decl jv $func ($decl x value) x
 // `value` evaluates to its first member (§4.8a).
 $decl null    value
 $decl boolean $func ($decl b C.bool) $call jv ({ $prop tag "bool"  $decl v b })
-$decl num     $func ($decl n 0) $call jv ({ $prop tag "num"  $decl text $call int_to_str (n) })
+$decl num     $func ($decl n 0)
+  $call jv ({ $prop tag "num"  $decl text $call int_to_str (n)  $decl own true })
 $decl str     $func ($decl s "") $call jv ({ $prop tag "str"  $decl v s })
 $decl arr     $func ($decl xs values.node) $call jv ({ $prop tag "arr"  $decl items $alloc xs })
 $decl obj     $func ($decl ks strs.node, $decl vs values.node)
   $call jv ({ $prop tag "obj"  $decl keys $alloc ks  $decl vals $alloc vs })
 
-// An object built a member at a time, in order: `put` each, then `build ()`.
-$decl object $func () {
-  $decl o   {
-    $decl ks    $mut $alloc strs.node
-    $decl vs    $mut $alloc values.node
-    $prop put   $func ($decl k "", $decl v value)
-      $do ($set o.ks ($call cl.cons (k, $call cl.val (o.ks))))
-          ($do ($set o.vs ($call vl.cons (v, $call vl.val (o.vs)))) ())
-    $prop build $func ()
-      $call obj ($call cl.reverse ($call cl.val (o.ks), strs.nil),
-                 $call vl.reverse ($call vl.val (o.vs), values.nil))
-  }
-  $decl ret o
-}.ret
+// An object built a member at a time, in order: `put` each, then `build ()`, which takes
+// the members and leaves the builder empty. A constructor (§5.3a): its two cells are frame
+// storage of the scope the call stands in, released with it, so a builder is made where it
+// is used and never handed back.
+$decl object $func () $new {
+  $decl ks    $mut $new strs.node
+  $decl vs    $mut $new values.node
+  $prop put   $func ($decl k "", $decl v value)
+    $do ($set object.ks ($call cl.cons (k, $call cl.val (object.ks))))
+        ($do ($set object.vs ($call vl.cons (v, $call vl.val (object.vs)))) ())
+  $prop build $func () {
+    $decl ks  $call cl.rev_free ($call cl.val (object.ks), strs.nil)
+    $decl vs  $call vl.rev_free ($call vl.val (object.vs), values.nil)
+    $decl c1  $set object.ks strs.nil
+    $decl c2  $set object.vs values.nil
+    $decl ret $call obj (ks, vs)
+  }.ret
+}
 
-// An array built an element at a time, in order: `push` each, then `build ()`.
-$decl array_of $func () {
-  $decl a   {
-    $decl xs    $mut $alloc values.node
-    $prop push  $func ($decl v value) $do ($set a.xs ($call vl.cons (v, $call vl.val (a.xs)))) ()
-    $prop build $func () $call arr ($call vl.reverse ($call vl.val (a.xs), values.nil))
-  }
-  $decl ret a
-}.ret
+// An array built an element at a time, in order: `push` each, then `build ()`, which takes
+// the elements and leaves the builder empty; a constructor, as `object` is.
+$decl array_of $func () $new {
+  $decl xs    $mut $new values.node
+  $prop push  $func ($decl v value)
+    $do ($set array_of.xs ($call vl.cons (v, $call vl.val (array_of.xs)))) ()
+  $prop build $func () {
+    $decl xs  $call vl.rev_free ($call vl.val (array_of.xs), values.nil)
+    $decl c   $set array_of.xs values.nil
+    $decl ret $call arr (xs)
+  }.ret
+}
 
 // --------------------------------------------------------------- reading one
 
@@ -151,6 +159,72 @@ $decl int_or $func ($decl v value, $decl d 0) $match v (
   $case {$prop tag "num"} $call C.or_else ($call str_to_int (v.text), d),
   $case v d
 )
+
+// ----------------------------------------------------------- giving one back
+//
+// The compiled runtime frees only what is freed, so a program reading many messages gives
+// each tree back once it is done with it. Nothing may hold a part of `v` after, and no part of
+// it may be in another value freed too: an array or an object put in two places is freed
+// twice.
+
+$decl raw_free $primitives.raw_free
+$decl str_ptr  $primitives.str_ptr
+$decl box_ptr  $primitives.box_ptr
+
+// Whether `x` is a `Str` of its own and not bytes of `src`: §8's `slice` shares its
+// operand's bytes, and a string with no escape is read as one.
+$decl owned_in $func ($decl x "", $decl src "") {
+  $decl p   $call str_ptr (x)
+  $decl s   $call str_ptr (src)
+  $decl ret $if ($call eq ($call len (x), 0)) false
+                ($call C.or ($call lt (p, s),
+                            $call C.not ($call lt (p, $call add (s, $call len (src))))))
+}.ret
+$decl drop_str $func ($decl x "", $decl src "", $decl strs C.bool)
+  $if ($if strs ($call owned_in (x, src)) false) ($call raw_free ($call str_ptr (x))) ()
+$decl drop_keys $func ($decl ks strs.node, $decl src "", $decl strs C.bool) $match ks (
+  $case {$prop tag "cons"} $do ($call drop_str (ks.head, src, strs))
+                               ($call drop_keys ($call cl.val (ks.tail), src, strs)),
+  $case ks ()
+)
+$fwd drop
+$decl drop_items $func ($decl xs values.node, $decl src "", $decl strs C.bool) $match xs (
+  $case {$prop tag "cons"} $do ($call drop (xs.head, src, strs))
+                               ($call drop_items (xs.tail, src, strs)),
+  $case xs ()
+)
+// The storage of `v`, all the way down, and with `strs` each string that is not bytes of
+// `src`; the `$alloc`s here are the root's, given back through §8's raw memory as
+// `std/list`'s cells are.
+$decl drop $func ($decl v value, $decl src "", $decl strs C.bool) $match v (
+  $case {$prop tag "str"} $call drop_str (v.v, src, strs),
+  $case {$prop tag "num"} $if v.own ($call raw_free ($call str_ptr (v.text))) (),
+  $case {$prop tag "arr"} {
+    $decl xs  $call vl.val (v.items)
+    $decl d   $call drop_items (xs, src, strs)
+    $decl f   $call vl.free (xs)
+    $decl ret $call raw_free ($call box_ptr (v.items))
+  }.ret,
+  $case {$prop tag "obj"} {
+    $decl ks  $call cl.val (v.keys)
+    $decl xs  $call vl.val (v.vals)
+    $decl d1  $call drop_keys (ks, src, strs)
+    $decl d2  $call drop_items (xs, src, strs)
+    $decl f1  $call cl.free (ks)
+    $decl f2  $call vl.free (xs)
+    $decl f3  $call raw_free ($call box_ptr (v.keys))
+    $decl ret $call raw_free ($call box_ptr (v.vals))
+  }.ret,
+  $case v ()
+)
+
+// A value made here given back: its arrays and objects and the numbers `num` wrote, but not
+// its strings, which are whoever made them's. A number from `num` is the tree's own too, so
+// it may not be put in two trees that are freed.
+$decl free $func ($decl v value) $call drop (v, "", false)
+// What `parse (src)` answered given back, the strings it copied with it — those with an
+// escape; the rest are `src`'s bytes, which are the caller's.
+$decl free_parsed $func ($decl v value, $decl src "") $call drop (v, src, true)
 
 // ----------------------------------------------------------------- writing
 
@@ -268,8 +342,9 @@ $decl hex4 $func ($decl s "", $decl i 0, $decl k 0, $decl acc 0)
                    ($call hex4 (s, i, $call add (k, 1), $call add ($call mul (acc, 16), h)))
   }.ret2
 
-// The text of code point `c`, or "" for one that is not (a lone surrogate).
-$decl code_text $func ($decl c 0) $call C.or_else ($call from_code (c), "")
+// Whether `c` is a code point a `Str` may hold: not -1, and not a lone surrogate.
+$decl scalar $func ($decl c 0)
+  $if ($call lt (c, 0)) false ($call C.not ($call C.and ($call lt (55295, c), $call lt (c, 57344))))
 
 // `\u` at `i` (the backslash): its code point, joined with a following low surrogate, and
 // the byte after it all — or -1 for the code point when it is malformed.
@@ -298,17 +373,20 @@ $decl simple_escape $func ($decl c 0)
   ($if ($call eq (c, 114)) "\u{d}"
   ($if ($call eq (c, 116)) "\t" "")))))))
 
-// The escape at `i`, when the byte there is a backslash: the text it stands for ("" when it
-// is malformed) and the byte after it.
+// The escape at `i`, when the byte there is a backslash: the text a one-character escape
+// stands for, or the code point a `\u` does (-1 for none), and the byte after it. Neither
+// (`text` "" and `code` -1) when it is malformed. A code point is written as it is read, not
+// made a `Str` first, which the compiled runtime would never free.
 $decl esc_of $func ($decl s "", $decl i 0)
   $if ($call eq ($call at_b (s, i), 92)) {
     $decl e    $call at_b (s, $call add (i, 1))
     $decl t    $call simple_escape (e)
     $decl u    $if ($call eq (e, 117)) ($call unicode (s, i)) { $decl code -1  $decl next i }
-    $decl ret2 $if ($call lt (0, $call len (t))) { $decl text t  $decl next $call add (i, 2) }
-      ($if ($call lt (u.code, 0)) { $decl text ""  $decl next i }
-           { $decl text $call code_text (u.code)  $decl next u.next })
-  }.ret2 { $decl text ""  $decl next i }
+    $decl ret2 $if ($call lt (0, $call len (t)))
+                   { $decl text t  $decl code -1  $decl next $call add (i, 2) }
+      ($if ($call scalar (u.code)) { $decl text ""  $decl code u.code  $decl next u.next }
+           { $decl text ""  $decl code -1  $decl next i })
+  }.ret2 { $decl text ""  $decl code -1  $decl next i }
 
 // A string's contents from `i`, the byte after its opening quote; `start` begins the run not
 // yet written to `b`. `c` is the byte at `i` and `e` the escape there, passed in so that the
@@ -323,9 +401,10 @@ $decl chars $func ($decl s "", $decl i 0, $decl start 0, $decl b buf, $decl c 0,
             ($do ($call b.write ($call slice (s, start, i)))
                  ($call s_ok ($call S.copy_out ($call b.view ()), $call add (i, 1)))))
   ($if ($call eq (c, 92))
-       ($if ($call eq ($call len (e.text), 0)) ($call s_err ("invalid escape in string", i))
+       ($if ($call C.and ($call eq ($call len (e.text), 0), $call lt (e.code, 0)))
+            ($call s_err ("invalid escape in string", i))
             ($do ($call b.write ($call slice (s, start, i)))
-                 ($do ($call b.write (e.text))
+                 ($do ($if ($call lt (e.code, 0)) ($call b.write (e.text)) ($call b.code (e.code)))
                       ($call chars (s, e.next, e.next, b, $call at_b (s, e.next),
                                     $call esc_of (s, e.next))))))
   ($if ($call lt (c, 32)) ($call s_err ("control character in string", i))
@@ -351,7 +430,8 @@ $decl read_num $func ($decl s "", $decl i 0) {
   $decl ret2 $if ($call eq (k, j)) ($call err_at ("expected a digit", j))
     ($if ($call eq (f, $call add (k, 1))) ($call err_at ("expected a digit after '.'", f))
     ($if ($call C.and (ef, $call eq (e, p))) ($call err_at ("expected a digit in the exponent", p))
-         ($call ok_at ($call jv ({ $prop tag "num"  $decl text $call slice (s, i, e) }), e))))
+         ($call ok_at ($call jv ({ $prop tag "num"  $decl text $call slice (s, i, e)
+                                   $decl own false }), e))))
 }.ret2
 
 // `word` at `i`, read as `v`.
@@ -370,7 +450,7 @@ $fwd read_items
 $decl items_sep $func ($decl s "", $decl k 0, $decl xs values.node)
   $if ($call eq ($call at_b (s, k), 44)) ($call read_items (s, $call add (k, 1), xs))
   ($if ($call eq ($call at_b (s, k), 93))
-       ($call ok_at ($call arr ($call vl.reverse (xs, values.nil)), $call add (k, 1)))
+       ($call ok_at ($call arr ($call vl.rev_free (xs, values.nil)), $call add (k, 1)))
        ($call err_at ("expected ',' or ']'", k)))
 $decl items_after $func ($decl s "", $decl r ($call ok_at (null, 0)), $decl acc values.node)
   $match r (
@@ -390,8 +470,8 @@ $fwd read_members
 $decl members_sep $func ($decl s "", $decl m 0, $decl ks strs.node, $decl vs values.node)
   $if ($call eq ($call at_b (s, m), 44)) ($call read_members (s, $call add (m, 1), ks, vs))
   ($if ($call eq ($call at_b (s, m), 125))
-       ($call ok_at ($call obj ($call cl.reverse (ks, strs.nil), $call vl.reverse (vs, values.nil)),
-                     $call add (m, 1)))
+       ($call ok_at ($call obj ($call cl.rev_free (ks, strs.nil),
+                               $call vl.rev_free (vs, values.nil)), $call add (m, 1)))
        ($call err_at ("expected ',' or '}'", m)))
 $decl members_after $func ($decl s "", $decl r ($call ok_at (null, 0)), $decl ks strs.node,
                            $decl vs values.node) $match r (
