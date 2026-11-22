@@ -1327,32 +1327,71 @@ $decl ref_locs $func ($decl xs J.values.node, $decl uri "", $decl text "", $decl
   }.ret2,
   $case xs ()
 )
-$decl references $func ($decl id J.null, $decl ps J.null) {
-  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+// What a `--refs` child says of the name at the request's position in the document `uri`:
+// the definition's site, then each use in the document — none when it is not open.
+$decl refs_at $func ($decl uri "", $decl text "", $decl ps J.null) {
   $decl pos  $call J.get (ps, "position")
   $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
   $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
-  $decl incl $call J.bool_or ($call J.get ($call J.get (ps, "context"), "includeDeclaration"), true)
-  $decl text $call docs.get_or (uri, "")
-  $decl got  $if ($call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0))))
+  $decl ok   $call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0)))
+  $decl ret  $call J.items ($if ok
                  ($call child_json ("--refs", uri, text,
                      $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
                          $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
                              ch)), Pa.pstrs.nil))))
-                 J.null
-  $decl xs   $call J.items (got)
+                 J.null)
+}.ret
+// `<line>\t<col>` of the definition at `site`, `<file>\t<line>\t<col>`, when the file is the
+// document's; "" when it is elsewhere.
+$decl def_here $func ($decl uri "", $decl site "") {
+  $decl p   $call uri_path (uri)
+  $decl ret $if ($call eq_str ($call field_at (site, 0, 0), p))
+                ($call spliced ($call field_at (site, 1, 0), "\t", $call field_at (site, 2, 0))) ""
+  $decl f   $call release_path (p, uri)
+}.ret
+
+$decl references $func ($decl id J.null, $decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl incl $call J.bool_or ($call J.get ($call J.get (ps, "context"), "includeDeclaration"), true)
+  $decl text $call docs.get_or (uri, "")
+  $decl xs   $call refs_at (uri, text, ps)
   $decl a    $call J.array_of ()
   $decl w    $match xs (
     $case {$prop tag "cons"} {
       // The definition, as `<file>\t<line>\t<col>`: left out, when asked, where it is in
       // this document.
-      $decl site $call J.str_or (xs.head, "")
-      $decl skip $if ($call Co.and ($call Co.not (incl),
-                          $call eq_str ($call field_at (site, 0, 0), $call uri_path (uri))))
-                     ($call spliced ($call field_at (site, 1, 0), "\t", $call field_at (site, 2, 0)))
-                     ""
+      $decl skip $if incl "" ($call def_here (uri, $call J.str_or (xs.head, "")))
       $decl ret2 $call ref_locs (xs.tail, uri, text, skip, a)
     }.ret2,
+    $case xs ())
+  $decl ret  $call respond (id, $call a.build ())
+}.ret
+
+// LSP's document highlight: the name under the position wherever the document uses it, as
+// `references` finds it, the definition marked as written (3) and every other use as text (1)
+// — a use the checker reports does not say whether it reads or writes.
+$decl highlights $func ($decl xs J.values.node, $decl text "", $decl def "", $decl a abuild)
+  $match xs (
+  $case {$prop tag "cons"} {
+    $decl r    $call J.str_or (xs.head, "")
+    $decl here $call spliced ($call field_at (r, 0, 0), "\t", $call field_at (r, 1, 0))
+    $decl o    $call J.object ()
+    $decl o1   $call o.put ("range", $call span_range (text, $call int_at (r, 0), $call int_at (r, 1),
+                   $call int_at (r, 2)))
+    $decl o2   $call o.put ("kind", $call J.num ($if ($call eq_str (here, def)) 3 1))
+    $decl w    $call a.push ($call o.build ())
+    $decl ret2 $call highlights (xs.tail, text, def, a)
+  }.ret2,
+  $case xs ()
+)
+$decl highlight $func ($decl id J.null, $decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl text $call docs.get_or (uri, "")
+  $decl xs   $call refs_at (uri, text, ps)
+  $decl a    $call J.array_of ()
+  $decl w    $match xs (
+    $case {$prop tag "cons"}
+      $call highlights (xs.tail, text, $call def_here (uri, $call J.str_or (xs.head, "")), a),
     $case xs ())
   $decl ret  $call respond (id, $call a.build ())
 }.ret
@@ -1821,6 +1860,7 @@ $decl capabilities $func () {
   $decl cp1  $call cp.put ("triggerCharacters", $call tc.build ())
   $decl c4   $call caps.put ("completionProvider", $call cp.build ())
   $decl c5   $call caps.put ("referencesProvider", $call J.boolean (true))
+  $decl c5h  $call caps.put ("documentHighlightProvider", $call J.boolean (true))
   $decl c6   $call caps.put ("documentSymbolProvider", $call J.boolean (true))
   $decl rp   $call J.object ()
   $decl rp1  $call rp.put ("prepareProvider", $call J.boolean (true))
@@ -2002,12 +2042,13 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/definition")) ($call definition (id, ps))
     ($if ($call eq_str (m, "textDocument/completion")) ($call completion (id, ps))
     ($if ($call eq_str (m, "textDocument/references")) ($call references (id, ps))
+    ($if ($call eq_str (m, "textDocument/documentHighlight")) ($call highlight (id, ps))
     ($if ($call eq_str (m, "textDocument/documentSymbol")) ($call symbols (id, ps))
     ($if ($call eq_str (m, "textDocument/prepareRename")) ($call prepare_rename (id, ps))
     ($if ($call eq_str (m, "textDocument/rename")) ($call rename (id, ps))
     ($if ($call eq_str (m, "textDocument/signatureHelp")) ($call signature_help (id, ps))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call unknown (id, m)) ())))))))))))))))
+    ($if req ($call unknown (id, m)) ()))))))))))))))))
 }.ret
 
 // A message answered, and its tree given back with the strings parsing copied, and what the

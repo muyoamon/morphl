@@ -149,6 +149,12 @@ msgs = [
                 "position": {"line": 1, "character": len(stext.split("\n")[1])}}},
     {"id": 26, "method": "textDocument/signatureHelp",
      "params": {"textDocument": {"uri": suri}, "position": {"line": 0, "character": 0}}},
+    # Document highlight: `f` in `r.mpl` where it is used, its definition marked as written,
+    # one use inside the template's body; and `add`, which the root block binds, is nowhere.
+    {"id": 27, "method": "textDocument/documentHighlight",
+     "params": {"textDocument": {"uri": ruri}, "position": at(1, "f (2)")}},
+    {"id": 28, "method": "textDocument/documentHighlight",
+     "params": {"textDocument": {"uri": ruri}, "position": at(0, "add")}},
     # Incremental changes: in one message, `2` replaced after text needing two UTF-16 units
     # for a code point, then a line added after the last, each change applied to the text the
     # one before it left; then that line removed by a range ending past the document.
