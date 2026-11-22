@@ -5928,7 +5928,16 @@ $decl infer_decl_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl it Pa.
             $decl set $call recv_set (cx, $call recv_of (nm, init))
             $decl raw $call infer (cx, e1, init)
             $decl put $call recv_set (cx, old)
-            $decl ret $call close_rec (cx, raw, id, it)
+            // An initializer whose type is its own placeholder can only have read the slot
+            // it is filling — `$decl a a`, typically meaning an enclosing `a` (§4.1). Said
+            // so, rather than as `μX.X`'s missing layout.
+            $decl ret $if ($call T.same (raw, $call T.t_var (id))) {
+                $decl noted $call err (cx, $call concat ("'", $call concat (nm,
+                    "' is initialised from itself: its initializer reads the slot it is filling (§4.1). Rename the outer binding it means")),
+                    it)
+                $decl ret2  T.t_bot
+              }.ret2
+                ($call close_rec (cx, raw, id, it))
           }.ret))
   $decl cp $if ($call is_form (init, "func")) ($call recv_set (cx, cr)) 0
   $decl done $set cx.inprog ($if ($call lt (-1, fe.id))

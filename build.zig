@@ -797,7 +797,7 @@ pub fn build(b: *std.Build) void {
         .{
             .src = "stage1/fixtures/self_field.mpl",
             .stage1 = &.{
-                "self_field.mpl:3:31: this recursive type has no layout",
+                "self_field.mpl:3:31: 'a' is initialised from itself",
             },
             .count = "errors: 2\n",
             .stage0 = "'a' is not initialized yet",
