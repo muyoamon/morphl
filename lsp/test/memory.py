@@ -61,6 +61,7 @@ def round_(k):
     req("textDocument/signatureHelp", doc(at(2, "3")))
     req("textDocument/prepareRename", doc(at(1, "f (2")))
     req("textDocument/rename", dict(doc(at(1, "f (2")), newName="k"))
+    req("workspace/symbol", {"query": "f"})
     req("textDocument/codeAction", {})
     if k % 5 == 0:
         send({"method": "textDocument/didSave", "params": {"textDocument": {"uri": uri}}})

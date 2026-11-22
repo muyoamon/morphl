@@ -7,7 +7,7 @@ errors are published against it. It answers **hover** — a name's type — and
 the module binds `f`. It **completes** a name: what is in scope at the cursor, or after a
 `.` what the target has, starting with the word typed so far. It finds a name's
 **references** in the document, and **highlights** them there, and lists the document's **symbols** — its top-level names,
-a block's members under it. It **renames** a name everywhere it is used, across files, or
+a block's members under it — and searches the **workspace's symbols**. It **renames** a name everywhere it is used, across files, or
 says why it will not. Inside a call's arguments it gives **signature help**: the callee's
 parameters, with their names where its definition is a `$func`, and the one being typed.
 
@@ -137,7 +137,7 @@ recording, `lsp/test/memory.in` (`memory.py`), runs rounds of two changes, every
 request, and every fifth round a save and a second document opened, changed whole and closed,
 all checked as they arrive. It asks `morphl/memory` — a request of this server's own, its
 resident size from `/proc/self/status` — after ten rounds and again after forty more, and
-fails when the server grew by 1 MiB or more between: 132 KiB now, 8,040 KiB from the server
+fails when the server grew by 1 MiB or more between: 168 KiB now, 8,040 KiB from the server
 before it freed its messages. Two things it found are fixed: `carry` was moved down only past
 1 MiB, and input read from a file is rarely drained at a message's end, so it grew to that (64
 KiB now); and `read_file` allocates a buffer for an empty file too, which `release` skips as
@@ -218,7 +218,14 @@ leaves out when `includeDeclaration` is false. A `$fwd`'d name's uses before its
 after are one definition's, the `$decl`'s. 3.7s for `intern` in `stage1/lower.mpl`, 274 of
 them. **Document highlight** is the same child's answer without the URIs: the definition,
 where it is in the document, marked as written (kind 3), and every other use as text (1), since
-a use does not say whether it reads or writes. **Symbols** (`--symbols`) only parse: a `$decl` or `$prop` at the top level, with its
+a use does not say whether it reads or writes. **Workspace symbols** are one child for the
+whole workspace, `--wsym <buffer> <path> <out> <query> <n> [<label> <file>]… [roots…]`: every
+`.mpl` file under the root (the `find` rename uses) and every open document, which is written
+to a file of its own for it, since the editor's text is not the disk's. It parses each and
+answers the names `--symbols` would list whose name holds the query's characters in order,
+case aside, each with its block as its container, at most 500, its columns already in UTF-16
+units, so the server reads no file. A query over this repository's 347 files takes 0.3s.
+**Symbols** (`--symbols`) only parse: a `$decl` or `$prop` at the top level, with its
 kind from what it is bound to — a function, a module, a template, a block, a prop, a value —
 and a block's members as its children. Both ranges are the name's, since the AST keeps where
 a form starts and not where it ends.

@@ -869,6 +869,84 @@ $decl symbols_mode $func () {
   $decl ret ()
 }.ret
 
+// `--wsym <buffer> <path> <out> <query> <n> [<label> <file>]… <roots…>`: workspace symbols. Each
+// of the `n` files is parsed, and the names `--symbols` lists — a block's members under their
+// block's — whose name holds the query's characters in order, case aside, are written as
+// `<line>\t<start>\t<end>\t<kind>\t<name>\t<container>\t<label>`, the line from 0 and the
+// columns in UTF-16 units, at most `ws_max` of them. A file that does not parse has none, as
+// with `--symbols`. The buffer and path are unused.
+$decl ws_max 500
+$decl lower_b $func ($decl c 0)
+  $if ($call Co.and ($call lt (64, c), $call lt (c, 91))) ($call add (c, 32)) c
+// Whether `q`'s characters from `i` occur in order in `s` from `j`.
+$decl subseq $func ($decl q "", $decl s "", $decl i 0, $decl j 0)
+  $if ($call eq (i, $call len (q))) true
+      ($if ($call eq (j, $call len (s))) false
+           ($call subseq (q, s,
+               $if ($call eq ($call lower_b ($call byte (q, i)), $call lower_b ($call byte (s, j))))
+                   ($call add (i, 1)) i,
+               $call add (j, 1))))
+$decl ws_hit $func ($decl src "", $decl label "", $decl it Pa.proto_node, $decl cont "",
+                    $decl a abuild) {
+  $decl nn   $call Pa.operand (it, 0)
+  $decl nm   $call Pa.name_text (nn)
+  $decl ls   $call line_start (src, nn.line, 0)
+  $decl b    $call add (ls, $call sub (nn.col, 1))
+  $decl e    $call units (src, ls, b, 0)
+  $decl t    $call S.text ()
+  $decl w1   $call F.int (t, $call sub (nn.line, 1))
+  $decl w2   $call t.write ("\t")
+  $decl w3   $call F.int (t, e)
+  $decl w4   $call t.write ("\t")
+  $decl w5   $call F.int (t, $call add (e, $call units (src, b, $call add (b, $call len (nm)), 0)))
+  $decl w6   $call t.write ("\t")
+  $decl w7   $call F.int (t, $call sym_kind ($call Pa.operand (it, 1), $call Pa.is_kw (it, "prop")))
+  $decl w8   $call t.write ("\t")
+  $decl w9   $call t.write (nm)
+  $decl w10  $call t.write ("\t")
+  $decl w11  $call t.write (cont)
+  $decl w12  $call t.write ("\t")
+  $decl w13  $call t.write (label)
+  $decl ret  $call a.push ($call J.str ($call S.copy_out ($call t.view ())))
+}.ret
+// The names of `xs` and their blocks' members matching `q`, after `n` found already; how many
+// are found then.
+$decl ws_walk $func ($decl q "", $decl src "", $decl label "", $decl xs Pa.nodes.node,
+                     $decl cont "", $decl a abuild, $decl n 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call Co.not ($call lt (n, ws_max))) n {
+      $decl it   xs.head
+      $decl sym  $call Co.or ($call Pa.is_kw (it, "decl"), $call Pa.is_kw (it, "prop"))
+      $decl nm   $if sym ($call Pa.name_text ($call Pa.operand (it, 0))) ""
+      $decl hit  $if sym ($call subseq (q, nm, 0, 0)) false
+      $decl h    $if hit ($call ws_hit (src, label, it, cont, a)) ()
+      $decl n1   $if hit ($call add (n, 1)) n
+      // A `$fwd` has one operand, so a block's members are asked only of a binding.
+      $decl kids $if sym ($call block_items ($call Pa.operand (it, 1))) Pa.nodes.nil
+      $decl n2   $call ws_walk (q, src, label, kids, nm, a, n1)
+      $decl ret2 $call ws_walk (q, src, label, $call Pa.nodes.val (xs.tail), cont, a, n2)
+    }.ret2,
+  $case xs n
+)
+// The `k` files from argument `i`, as `<label> <file>` pairs.
+$decl ws_files_go $func ($decl q "", $decl i 0, $decl k 0, $decl a abuild, $decl n 0)
+  $if ($call Co.or ($call lt (k, 1), $call Co.not ($call lt (n, ws_max)))) () {
+    $decl src  $call read_text ($call arg_at ($call add (i, 1)))
+    $decl p    $call Pa.parse (src)
+    $decl n1   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.errs)))
+                   ($call ws_walk (q, src, $call arg_at (i), $call Pa.nodes.val (p.exprs), "", a,
+                       n))
+                   n
+    $decl ret2 $call ws_files_go (q, $call add (i, 2), $call sub (k, 1), a, n1)
+  }.ret2
+$decl wsym_mode $func () {
+  $decl k   $call Co.or_else ($call str_to_int ($call arg_at (5)), 0)
+  $decl a   $call J.array_of ()
+  $decl w   $call ws_files_go ($call arg_at (4), 6, k, a, 0)
+  $decl wr  $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
+  $decl ret ()
+}.ret
+
 // `--uses <buffer> <path> <out> <name> <file> <line> <col> <roots…>`: rename's question of one
 // file. Every place the buffer writes the name `<name>` — a name token, or one after a `.` —
 // is classed by what `C.infer_uses` says is there: a use of the definition at `<file>`,
@@ -1856,6 +1934,73 @@ $decl rename $func ($decl id J.null, $decl ps J.null) {
     }.ret2)
 }.ret
 
+// ------------------------------------------------------- workspace symbols
+//
+// LSP's workspace symbols: the names `--symbols` lists in every `.mpl` file under the workspace's
+// root (`ws_files`) and every open document, those holding the query's characters in order, case
+// aside, as `SymbolInformation`s. One `--wsym` child reads them all; an open document is written
+// to a file of its own for it, since the editor's text is not the disk's.
+
+// The open documents from `i`, as `<uri> <file>` pairs in front of `acc`, each written to `fs`'s
+// next file; and those files, to be removed.
+$decl ws_docs $func ($decl i 0, $decl acc Pa.pstrs.node, $decl fs Pa.pstrs.node)
+  $if ($call lt (i, $call docs.length ())) {
+    $decl f    $call tmp_name ($call spliced (".ws", $call $primitives.int_to_str (i), ".mpl"))
+    $decl w    $call write_file (f, $call docs.get_or ($call docs.key_at (i), ""))
+    $decl ret2 $call ws_docs ($call add (i, 1),
+                   $call Pa.pstrs.cons (f, $call Pa.pstrs.cons ($call docs.key_at (i), acc)),
+                   $call Pa.pstrs.cons (f, fs))
+  }.ret2 { $decl pairs acc  $decl files fs }
+// The files on disk, as `<path> <path>` pairs in front of `acc`, but those open, which are
+// their documents'.
+$decl ws_disk $func ($decl xs Pa.pstrs.node, $decl acc Pa.pstrs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call ws_disk (xs.tail, $if ($call eq_str ($call doc_for (xs.head, 0), ""))
+                                ($call Pa.pstrs.cons (xs.head, $call Pa.pstrs.cons (xs.head, acc)))
+                                acc),
+  $case xs acc
+)
+// Each file removed and its name given back.
+$decl drop_files $func ($decl xs Pa.pstrs.node) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call unlink (xs.head)) ($do ($call release (xs.head)) ($call drop_files (xs.tail))),
+  $case xs ()
+)
+$decl ws_sym $func ($decl r "") {
+  $decl l    $call int_at (r, 0)
+  $decl lb   $call field_at (r, 6, 0)
+  $decl cont $call field_at (r, 5, 0)
+  $decl loc  $call J.object ()
+  $decl l1   $call loc.put ("uri", $if ($call S.starts_with (lb, "/"))
+                 ($call J.str_own ($call uri_of (lb))) ($call J.str (lb)))
+  $decl l2   $call loc.put ("range", $call range ($call position (l, $call int_at (r, 1)),
+                 $call position (l, $call int_at (r, 2))))
+  $decl o    $call J.object ()
+  $decl o1   $call o.put ("name", $call J.str ($call field_at (r, 4, 0)))
+  $decl o2   $call o.put ("kind", $call J.num ($call int_at (r, 3)))
+  $decl o3   $call o.put ("location", $call loc.build ())
+  $decl o4   $if ($call eq_str (cont, "")) () ($call o.put ("containerName", $call J.str (cont)))
+  $decl ret  $call o.build ()
+}.ret
+$decl ws_syms $func ($decl xs J.values.node, $decl a abuild) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call a.push ($call ws_sym ($call J.str_or (xs.head, "")))) ($call ws_syms (xs.tail, a)),
+  $case xs ()
+)
+$decl workspace_symbols $func ($decl id J.null, $decl ps J.null) {
+  $decl q    $call J.str_or ($call J.get (ps, "query"), "")
+  $decl od   $call ws_docs (0, Pa.pstrs.nil, Pa.pstrs.nil)
+  $decl prs  $call ws_disk ($call ws_files (), od.pairs)
+  $decl np   $call div ($call Pa.pstrs.length (prs, 0), 2)
+  $decl got  $call child_json ("--wsym", "", "",
+                 $call Pa.pstrs.cons (q, $call Pa.pstrs.cons ($call $primitives.int_to_str (np),
+                     $call Pa.pstrs.reverse (prs, Pa.pstrs.nil))))
+  $decl rm   $call drop_files (od.files)
+  $decl a    $call J.array_of ()
+  $decl w    $call ws_syms ($call J.items (got), a)
+  $decl ret  $call respond (id, $call a.build ())
+}.ret
+
 // --------------------------------------------------------------- the methods
 
 $decl capabilities $func () {
@@ -1875,6 +2020,7 @@ $decl capabilities $func () {
   $decl c4   $call caps.put ("completionProvider", $call cp.build ())
   $decl c5   $call caps.put ("referencesProvider", $call J.boolean (true))
   $decl c5h  $call caps.put ("documentHighlightProvider", $call J.boolean (true))
+  $decl c5w  $call caps.put ("workspaceSymbolProvider", $call J.boolean (true))
   $decl c6   $call caps.put ("documentSymbolProvider", $call J.boolean (true))
   $decl rp   $call J.object ()
   $decl rp1  $call rp.put ("prepareProvider", $call J.boolean (true))
@@ -2091,9 +2237,10 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/prepareRename")) ($call prepare_rename (id, ps))
     ($if ($call eq_str (m, "textDocument/rename")) ($call rename (id, ps))
     ($if ($call eq_str (m, "textDocument/signatureHelp")) ($call signature_help (id, ps))
+    ($if ($call eq_str (m, "workspace/symbol")) ($call workspace_symbols (id, ps))
     ($if ($call eq_str (m, "morphl/memory")) ($call memory (id))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call unknown (id, m)) ())))))))))))))))))
+    ($if req ($call unknown (id, m)) ()))))))))))))))))))
 }.ret
 
 // A message answered, and its tree given back with the strings parsing copied, and what the
@@ -2129,5 +2276,6 @@ $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--symbols")) ($call symbols_mode ())
   ($if ($call eq_str ($call arg_at (0), "--uses")) ($call uses_mode ())
   ($if ($call eq_str ($call arg_at (0), "--sig")) ($call sig_mode ())
-       ($do ($call cache_export ()) ($call serve ($call read_message ()))))))))))
+  ($if ($call eq_str ($call arg_at (0), "--wsym")) ($call wsym_mode ())
+       ($do ($call cache_export ()) ($call serve ($call read_message ())))))))))))
   ""

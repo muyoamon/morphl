@@ -155,6 +155,12 @@ msgs = [
      "params": {"textDocument": {"uri": ruri}, "position": at(1, "f (2)")}},
     {"id": 28, "method": "textDocument/documentHighlight",
      "params": {"textDocument": {"uri": ruri}, "position": at(0, "add")}},
+    # Workspace symbols: the workspace's root has no files on disk, so the open documents'
+    # names, by URI — those with `f` in them; `G` finds `g`, case aside; and a query nothing
+    # holds finds nothing. `s.mpl` binds both and does not parse, so it has none.
+    {"id": 29, "method": "workspace/symbol", "params": {"query": "f"}},
+    {"id": 30, "method": "workspace/symbol", "params": {"query": "G"}},
+    {"id": 31, "method": "workspace/symbol", "params": {"query": "qqq"}},
     # Incremental changes: in one message, `2` replaced after text needing two UTF-16 units
     # for a code point, then a line added after the last, each change applied to the text the
     # one before it left; then that line removed by a range ending past the document.

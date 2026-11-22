@@ -77,7 +77,13 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "id": 27, "method": "textDocument/documentHighlight", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 1, "character": 23}}}Content-Length: 183
 
-{"jsonrpc": "2.0", "id": 28, "method": "textDocument/documentHighlight", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 0, "character": 32}}}Content-Length: 189
+{"jsonrpc": "2.0", "id": 28, "method": "textDocument/documentHighlight", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}, "position": {"line": 0, "character": 32}}}Content-Length: 84
+
+{"jsonrpc": "2.0", "id": 29, "method": "workspace/symbol", "params": {"query": "f"}}Content-Length: 84
+
+{"jsonrpc": "2.0", "id": 30, "method": "workspace/symbol", "params": {"query": "G"}}Content-Length: 86
+
+{"jsonrpc": "2.0", "id": 31, "method": "workspace/symbol", "params": {"query": "qqq"}}Content-Length: 189
 
 {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/i.mpl", "version": 1, "text": "$decl a 1\n$decl s \"é😀\"  $decl b 2\n"}}}Content-Length: 389
 
