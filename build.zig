@@ -1469,6 +1469,32 @@ pub fn build(b: *std.Build) void {
             lsp_test_step.dependOn(&same.step);
             test_step.dependOn(&same.step);
         }
+
+        // What a message leaves behind is kept for good (the compiled runtime frees only what is
+        // freed), so a leak per keystroke is a server that grows all day. `lsp/test/memory.py`'s
+        // recording asks `morphl/memory`, the server's resident size, after ten warm-up rounds of
+        // changes, every kind of request, a save and a document opened and closed, and again after
+        // forty more; the step fails when it grew by 1 MiB or more between. 132 KiB when it was
+        // written, and 8,040 KiB from the server before it gave its messages back (6449951).
+        const mem_step = b.step("test-lsp-memory", "A recorded LSP session must not grow the server");
+        const mem = b.addSystemCommand(&.{ "sh", "-c",
+            \\out=$("$0" < "$1") || exit 1
+            \\a=$(printf '%s' "$out" | grep -o '"id":1000,"result":{"rss":[0-9]*' | grep -o '[0-9]*$')
+            \\b=$(printf '%s' "$out" | grep -o '"id":1001,"result":{"rss":[0-9]*' | grep -o '[0-9]*$')
+            \\[ -n "$a" ] && [ -n "$b" ] || { echo "morphl/memory was not answered" >&2; exit 1; }
+            \\g=$((b - a))
+            \\[ "$g" -lt "$2" ] || { echo "the server grew $g KiB over the rounds, $2 or more" >&2; exit 1; }
+        });
+        mem.setName("an LSP session's memory");
+        mem.addFileArg(lsp_bin);
+        mem.addFileArg(b.path("lsp/test/memory.in"));
+        mem.addArg("1024");
+        mem.step.dependOn(&lsp_build.step);
+        mem.has_side_effects = true;
+        mem.expectExitCode(0);
+        mem_step.dependOn(&mem.step);
+        lsp_test_step.dependOn(&mem.step);
+        test_step.dependOn(&mem.step);
     }
 
     const link_step = b.step("test-link", "mplc -o builds a working executable");

@@ -185,8 +185,10 @@ $decl unlink $func ($decl p "") $call c_unlink ($call I.c_path (p))
 // A message is headers, a blank line and `Content-Length` bytes of JSON. The input is read
 // into `carry`, and what is read past a message is kept there for the next one: the messages
 // before `cpos` are read, and `carry` is emptied when it holds no more, or moved down once
-// `cpos` passes 1 MiB. Copying what follows each message out and back in made a burst of small
-// messages keep up to 64 KiB each, since the compiled runtime frees no `Str`.
+// `cpos` passes 64 KiB, so it holds about a read and the message in it: input read whole from a
+// file is rarely drained at a message's end, and moving it down at 1 MiB grew `carry` to that.
+// Copying what follows each message out and back in made a burst of small messages keep up to
+// 64 KiB each, since the compiled runtime frees no `Str`.
 
 $decl carry $call S.text ()
 $decl cpos  $mut $alloc 0
@@ -226,6 +228,16 @@ $decl release $func ($decl t "")
 $decl release_path $func ($decl p "", $decl uri "")
   $if ($call eq ($call $primitives.str_ptr (p), $call $primitives.str_ptr (uri))) ()
       ($call release (p))
+// A file's text, the server's own, to give back with `release`; "" when it cannot be read. An
+// empty file's buffer is given back here, since `release` skips an empty `Str`.
+$decl read_text $func ($decl p "") {
+  $decl r   $call I.read (p)
+  $decl ret $match r (
+    $case {$prop tag "some"}
+      $if ($call eq ($call len (r.v), 0))
+          ($do ($call $primitives.raw_free ($call $primitives.str_ptr (r.v))) "") r.v,
+    $case r "")
+}.ret
 // A copy of `s` of the server's own, for what is kept past the message `s` is part of.
 $decl own $func ($decl s "")
   $call Co.or_else ($call $primitives.str_from_ptr ($call $primitives.str_ptr (s), $call len (s)),
@@ -277,10 +289,10 @@ $decl fill $func ($decl need 0)
   $if ($call lt ($call carry.size (), need)) ($if ($call more ()) ($call fill (need)) false) true
 
 // `carry` with the messages before `k` read: emptied when nothing follows them, moved down
-// when they pass 1 MiB, and otherwise only `cpos` moved.
+// when they pass 64 KiB, and otherwise only `cpos` moved.
 $decl consumed $func ($decl k 0)
   $if ($call eq (k, $call carry.size ())) ($do ($call carry.clear ()) ($set cpos 0))
-  ($if ($call lt (k, 1048576)) ($set cpos k) {
+  ($if ($call lt (k, 65536)) ($set cpos k) {
     // Through a frame text, which copies bytes and frees its buffer: the rest may end inside
     // a code point, which a `Str` may not.
     $decl rest $call S.text ()
@@ -582,7 +594,7 @@ $decl check_text $func ($decl uri "", $decl path "", $decl text "") {
   $decl rc   $call run_child ("--check", path, tmp_out, Pa.pstrs.nil)
   $decl code $match rc ($case {$prop tag "some"} rc.v, $case rc -1)
   // None read parses as no value, which is a failure too.
-  $decl out  $call Co.or_else ($call I.read (tmp_out), "")
+  $decl out  $call read_text (tmp_out)
   $decl got  $call J.parse (out)
   $decl a    $call J.array_of ()
   $decl w    $match got (
@@ -648,7 +660,7 @@ $decl parses $func ($decl p ($call C.parse ("", "", Pa.pstrs.nil)))
   $call Pa.diags.is_nil ($call Pa.diags.val (p.diagnostics))
 $decl complete_mode $func () {
   $decl path $call arg_at (2)
-  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl src  $call read_text ($call arg_at (1))
   $decl l    $call Co.or_else ($call str_to_int ($call arg_at (4)), 1)
   $decl c    $call Co.or_else ($call str_to_int ($call arg_at (5)), 1)
   $decl rs   $call roots_from (6, Pa.pstrs.nil)
@@ -712,7 +724,7 @@ $decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more P
   $decl p   $call uri_path (uri)
   $decl rc  $call run_child (mode, p, tmp_idx, more)
   $decl fp  $call release_path (p, uri)
-  $decl out $call Co.or_else ($call I.read (tmp_idx), "")
+  $decl out $call read_text (tmp_idx)
   $decl got $call J.parse (out)
   $decl ret $match got (
     $case {$prop tag "ok"} $do ($call take (out, got.v)) got.v,
@@ -801,7 +813,7 @@ $decl refs_go $func ($decl us Pa.pstrs.node, $decl site "", $decl seen Pa.pstrs.
 )
 $decl refs_mode $func () {
   $decl path $call arg_at (2)
-  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl src  $call read_text ($call arg_at (1))
   $decl l    $call Co.or_else ($call str_to_int ($call arg_at (4)), 1)
   $decl c    $call Co.or_else ($call str_to_int ($call arg_at (5)), 1)
   $decl us   $call to_pstrs (($call C.infer_uses ($call C.cached ($call C.parse (src, path,
@@ -848,7 +860,7 @@ $decl syms_json $func ($decl xs Pa.nodes.node, $decl a abuild) $match xs (
   $case xs ()
 )
 $decl symbols_mode $func () {
-  $decl src $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl src $call read_text ($call arg_at (1))
   $decl p   $call Pa.parse (src)
   $decl a   $call J.array_of ()
   $decl w   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.errs)))
@@ -913,7 +925,7 @@ $decl top_at $func ($decl xs Pa.nodes.node, $decl l 0, $decl c 0) $match xs (
 )
 $decl uses_mode $func () {
   $decl path $call arg_at (2)
-  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl src  $call read_text ($call arg_at (1))
   $decl nm   $call arg_at (4)
   $decl site $call spliced ($call arg_at (5), "\t", $call spliced ($call arg_at (6), "\t",
                  $call arg_at (7)))
@@ -1087,7 +1099,7 @@ $decl sigs_json $func ($decl xs Pa.pstrs.node, $decl a abuild) $match xs (
 )
 $decl sig_mode $func () {
   $decl path $call arg_at (2)
-  $decl src  $call Co.or_else ($call I.read ($call arg_at (1)), "")
+  $decl src  $call read_text ($call arg_at (1))
   $decl l    $call Co.or_else ($call str_to_int ($call arg_at (4)), 1)
   $decl c    $call Co.or_else ($call str_to_int ($call arg_at (5)), 1)
   $decl rs   $call roots_from (6, Pa.pstrs.nil)
@@ -1463,7 +1475,7 @@ $decl definition $func ($decl id J.null, $decl ps J.null) {
   $decl ret $if ($call eq_str (f, "")) ($call respond (id, J.null)) {
     $decl mine $call eq_str (f, $call uri_path (r.doc))
     // Another file is read from disk, and given back once its range is measured.
-    $decl body $if mine r.body ($call Co.or_else ($call I.read (f), ""))
+    $decl body $if mine r.body ($call read_text (f))
     $decl o    $call J.object ()
     $decl o1   $call o.put ("uri", $if mine ($call J.str (r.doc)) ($call J.str_own ($call uri_of (f))))
     $decl o2   $call o.put ("range", $call span_range (body, $call int_at (e, 5),
@@ -1541,9 +1553,11 @@ $decl rename_target $func ($decl ps J.null) {
                  J.null
   $decl its  $call J.items (got)
   $decl st0  $match its ($case {$prop tag "cons"} $call J.str_or (its.head, ""), $case its "")
+  // The name's place, which `prepare_rename` makes a range of: a tree nothing sends is never
+  // given back.
   $decl ret  { $decl uri u  $decl text tx  $decl name nm  $decl site st0
-               $decl range $call span_range (tx, $call add (l, 1),
-                   $call add ($call sub (w.s, w.ls0), 1), $call sub (w.e, w.s)) }
+               $decl line $call add (l, 1)  $decl col $call add ($call sub (w.s, w.ls0), 1)
+               $decl n $call sub (w.e, w.s) }
 }.ret
 
 // Whether the document `uri` is the file `path`, the path made for it given back.
@@ -1584,7 +1598,7 @@ $decl ws_files $func ()
     $decl rc   $call run (av)
     $decl fa   $call $primitives.raw_free ($call $primitives.array_ptr (av))
     // The paths are slices of what `find` wrote, kept until the message is answered.
-    $decl ls   $call Co.or_else ($call I.read (tmp_lst), "")
+    $decl ls   $call read_text (tmp_lst)
     $decl tk   $call take (ls, J.null)
     $decl ret2 $call lines_go (ls, 0, 0, Pa.pstrs.nil)
   }.ret2
@@ -1753,7 +1767,7 @@ $decl rename_files $func ($decl ps Pa.pstrs.node, $decl old "", $decl nw "", $de
     $if ($call Pa.mem_pstr (done, ps.head))
         ($call rename_files (ps.tail, old, nw, site, top, ch, done)) {
       $decl uri  $call doc_for (ps.head, 0)
-      $decl text $if ($call eq_str (uri, "")) ($call Co.or_else ($call I.read (ps.head), ""))
+      $decl text $if ($call eq_str (uri, "")) ($call read_text (ps.head))
                      ($call docs.get_or (uri, ""))
       $decl v    $call file_ans (ps.head, text, old, site)
       $decl no   $call refusal (ps.head, v, old, top)
@@ -1781,7 +1795,7 @@ $decl may_name $func ($decl fs Pa.pstrs.node, $decl old "", $decl key "", $decl 
   $match fs (
   $case {$prop tag "cons"} {
     $decl uri  $call doc_for (fs.head, 0)
-    $decl text $if ($call eq_str (uri, "")) ($call Co.or_else ($call I.read (fs.head), ""))
+    $decl text $if ($call eq_str (uri, "")) ($call read_text (fs.head))
                    ($call docs.get_or (uri, ""))
     $decl hit  $call Co.and ($call S.contains (text, old), $call S.contains (text, key))
     // A file read from disk is given back once it is searched.
@@ -1799,7 +1813,7 @@ $decl prepare_rename $func ($decl id J.null, $decl ps J.null) {
               "field of a value"))))
       {
         $decl o    $call J.object ()
-        $decl o1   $call o.put ("range", r.range)
+        $decl o1   $call o.put ("range", $call span_range (r.text, r.line, r.col, r.n))
         $decl o2   $call o.put ("placeholder", $call J.str (r.name))
         $decl ret2 $call respond (id, $call o.build ())
       }.ret2
@@ -1817,7 +1831,7 @@ $decl rename $func ($decl id J.null, $decl ps J.null) {
     {
       $decl path $call field_at (r.site, 0, 0)
       $decl furi $call doc_for (path, 0)
-      $decl ftxt $if ($call eq_str (furi, "")) ($call Co.or_else ($call I.read (path), ""))
+      $decl ftxt $if ($call eq_str (furi, "")) ($call read_text (path))
                      ($call docs.get_or (furi, ""))
       $decl v    $call file_ans (path, ftxt, r.name, r.site)
       $decl top  $call J.bool_or ($call J.get (v, "top"), false)
@@ -2019,6 +2033,36 @@ $decl leave $func () {
   $decl ret $call exit ($if ($call Co.bval (st.down)) 0 1)
 }.ret
 
+// `morphl/memory`, a request of this server's own: its resident size, in KiB, as Linux's
+// `/proc/self/status` says (0 where there is none). `zig build test-lsp-memory` asks it before
+// and after a few hundred messages, since what a message leaves behind is kept for good.
+$decl digits_to $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call Co.and ($call lt (47, $call byte (s, i)), $call lt ($call byte (s, i), 58)))
+           ($call digits_to (s, $call add (i, 1))) i)
+      i
+$decl spaces_to $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call S.is_space ($call byte (s, i))) ($call spaces_to (s, $call add (i, 1))) i) i
+$decl rss_kb $func () {
+  $decl t   $call read_text ("/proc/self/status")
+  $decl f   $call S.find (t, "VmRSS:", 0)
+  $decl k   $match f (
+      $case {$prop tag "some"} {
+        $decl a    $call spaces_to (t, $call add (f.v, 6))
+        $decl n    $call slice (t, a, $call digits_to (t, a))
+        $decl ret2 $call Co.or_else ($call str_to_int (n), 0)
+      }.ret2,
+      $case f 0)
+  $decl r   $call release (t)
+  $decl ret k
+}.ret
+$decl memory $func ($decl id J.null) {
+  $decl o   $call J.object ()
+  $decl o1  $call o.put ("rss", $call J.num ($call rss_kb ()))
+  $decl ret $call respond (id, $call o.build ())
+}.ret
+
 $decl unknown $func ($decl id J.null, $decl m "") {
   $decl t   $call S.text ()
   $decl w1  $call t.write ("unknown method ")
@@ -2047,8 +2091,9 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/prepareRename")) ($call prepare_rename (id, ps))
     ($if ($call eq_str (m, "textDocument/rename")) ($call rename (id, ps))
     ($if ($call eq_str (m, "textDocument/signatureHelp")) ($call signature_help (id, ps))
+    ($if ($call eq_str (m, "morphl/memory")) ($call memory (id))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call unknown (id, m)) ()))))))))))))))))
+    ($if req ($call unknown (id, m)) ())))))))))))))))))
 }.ret
 
 // A message answered, and its tree given back with the strings parsing copied, and what the

@@ -132,6 +132,17 @@ two-file workspace: hover 8.1 → 0.1 KB a request, go-to-definition 12.0 → 0.
 rename still keeps is prelude lists (its sorted places, the workspace's file list), which the
 prelude cannot free.
 
+**`zig build test-lsp-memory` keeps it that way** (part of `test-lsp` and `test`). Its
+recording, `lsp/test/memory.in` (`memory.py`), runs rounds of two changes, every kind of
+request, and every fifth round a save and a second document opened, changed whole and closed,
+all checked as they arrive. It asks `morphl/memory` — a request of this server's own, its
+resident size from `/proc/self/status` — after ten rounds and again after forty more, and
+fails when the server grew by 1 MiB or more between: 132 KiB now, 8,040 KiB from the server
+before it freed its messages. Two things it found are fixed: `carry` was moved down only past
+1 MiB, and input read from a file is rarely drained at a message's end, so it grew to that (64
+KiB now); and `read_file` allocates a buffer for an empty file too, which `release` skips as
+an empty `Str` (`read_text` frees it).
+
 **A save checks every open document again.** A document's `$import`s are read from disk, not
 from the editor's other buffers, so saving a module changes what the documents importing it
 see; their diagnostics would otherwise stay as they were until they were next edited. The
