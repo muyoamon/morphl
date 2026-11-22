@@ -46,6 +46,19 @@ not shown.
 
 ## Editors
 
+**Highlighting** for Vim and Neovim is `editors/vim/`: a syntax file following the lexer
+(comments, strings and their escapes — an unknown one is marked, as the lexer reports it —
+numbers, `$keyword`s by kind, an unknown `$name` marked, the name a `$decl`/`$prop`/`$fwd`
+binds, projections), folding on `{}` and `()`, and STYLE.md's two-space indent, 100 columns
+and `//` comments. Put it on the runtime path:
+
+```lua
+vim.opt.runtimepath:append("/path/to/morphl/editors/vim")
+```
+
+(Vim: `set runtimepath+=/path/to/morphl/editors/vim` before `filetype plugin on`.) Both
+take `*.mpl` for Maple; its `ftdetect` overrides that. `:setlocal foldmethod=syntax` folds.
+
 **Neovim** (0.10+):
 
 ```lua
