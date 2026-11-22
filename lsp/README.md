@@ -59,6 +59,13 @@ vim.opt.runtimepath:append("/path/to/morphl/editors/vim")
 (Vim: `set runtimepath+=/path/to/morphl/editors/vim` before `filetype plugin on`.) Both
 take `*.mpl` for Maple; its `ftdetect` overrides that. `:setlocal foldmethod=syntax` folds.
 
+**Both lines must run at startup**, before the first file is read — in `init.lua` or a
+module it requires directly, not in a plugin's lazily loaded config. NvChad, for one, loads
+`configs/lspconfig.lua` on its `FilePost` event, after the buffer has been taken for Maple
+and before `editors/vim` is on the path, so neither the highlighting nor the server comes
+up; there, put the `runtimepath` and `vim.filetype.add` lines in `lua/options.lua`. The
+`vim.lsp.config`/`vim.lsp.enable` part may stay where the other servers are.
+
 **Neovim** (0.10+):
 
 ```lua
