@@ -40,6 +40,8 @@ $decl c_getenv $extern "char *getenv(const char *)" $func ($decl name 0) 0
 $decl c_poll   $extern "int poll(void *, unsigned long, int)"
                  $func ($decl fds 0, $decl n 0, $decl timeout 0) 0
 $decl c_lseek  $extern "long lseek(int, long, int)" $func ($decl fd 0, $decl off 0, $decl wh 0) 0
+$decl c_read   $extern "long read(int, void *, unsigned long)"
+                 $func ($decl fd 0, $decl p 0, $decl n 0) 0
 $decl c_setenv $extern "int setenv(const char *, const char *, int)"
                  $func ($decl name 0, $decl v 0, $decl over 0) 0
 
@@ -204,15 +206,20 @@ $decl waiting $func ()
 // and an editor's pipe is not seekable.
 $decl seekable $call Co.not ($call lt ($call c_lseek (0, 0, 1), 0))
 
-$decl input $alloc $call I.fd_reader (0, 65536)
+// Up to 64 KiB of the input at a time, read into memory of the server's own and copied into
+// `carry` from there: `std/io`'s reader answers each chunk as a `Str` of its own, which the
+// compiled runtime never frees, so every byte the editor sent was kept once. What is read may
+// end inside a code point, which `carry` holds as bytes; a message's body is checked as UTF-8
+// when it is copied out.
+$decl inbuf  $call $primitives.raw_alloc (65536)
+$decl e_intr 4
 
 // More of the input added to `carry`; `false` at its end or a failure.
 $decl more $func () {
-  $decl ch  $call input.read (65536)
-  $decl ret $match ch (
-    $case {$prop tag "ok"}
-      $if ($call eq_str (ch.v, "")) false ($do ($call carry.write (ch.v)) true),
-    $case ch false)
+  $decl n   $call c_read (0, inbuf, 65536)
+  $decl ret $if ($call lt (0, n)) ($do ($call carry.write ($call $primitives.view (inbuf, n))) true)
+      ($if ($call Co.and ($call lt (n, 0), $call eq ($call errno (), e_intr))) ($call more ())
+           false)
 }.ret
 
 // Where the headers end (the blank line's offset), or -1 at the end of the input.
@@ -257,9 +264,12 @@ $decl fill $func ($decl need 0)
 $decl consumed $func ($decl k 0)
   $if ($call eq (k, $call carry.size ())) ($do ($call carry.clear ()) ($set cpos 0))
   ($if ($call lt (k, 1048576)) ($set cpos k) {
-    $decl rest $call S.copy_out ($call S.slice ($call carry.view (), k, $call carry.size ()))
+    // Through a frame text, which copies bytes and frees its buffer: the rest may end inside
+    // a code point, which a `Str` may not.
+    $decl rest $call S.text ()
+    $decl w1   $call rest.write ($call S.slice ($call carry.view (), k, $call carry.size ()))
     $decl c    $call carry.clear ()
-    $decl w    $call carry.write (rest)
+    $decl w2   $call carry.write ($call rest.view ())
     $decl ret  $set cpos 0
   }.ret)
 

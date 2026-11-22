@@ -105,10 +105,17 @@ document's bytes. The compiled runtime frees no `Str`, so with the whole text in
 body, the text `std/json` copied out of its escapes, and buffers left by growth: 2.0 MB a
 change of `lower.mpl` (640 KB), 10 GB over an hour's typing. Each document is now raw memory
 of the server's own, a `Str` over it in `docs`; an edit is written into new memory and the old
-freed, and closing frees it. Measured on `lower.mpl`, a change keeps 4.5 KB (its message), and
-a change that is also checked about 10 KB. Reading a whole-text change cost 5.5 ms, so time was
-never the reason. What is read past a message stays in the input buffer behind an offset
-rather than being copied out and back in, which kept up to 64 KiB a message in a burst.
+freed, and closing frees it. Reading a whole-text change cost 5.5 ms, so time was never the
+reason. What is read past a message stays in the input buffer behind an offset rather than
+being copied out and back in, which kept up to 64 KiB a message in a burst, and the input is
+read with `read(2)` into the server's own buffer, since `std/io`'s reader answers each chunk as
+a `Str` and so kept every byte the editor sent.
+
+What is still kept is the messages' JSON: about 1.7 KB a change and 8.5 KB a check (massif:
+`std/list` cells, `std/json` values and short strings, the replies built as well as the
+messages read), and 1.4 MB to open `lower.mpl` — its body copied out and the text unescaped
+from it. Neither `std/list` nor `std/json` gives anything back, and an arena cannot serve them,
+since `allocator` is resolved where `$alloc` is written; freeing a parsed tree needs them to.
 
 **A save checks every open document again.** A document's `$import`s are read from disk, not
 from the editor's other buffers, so saving a module changes what the documents importing it
