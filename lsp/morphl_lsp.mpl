@@ -222,6 +222,10 @@ $decl e_intr 4
 // since it may be a literal's.
 $decl release $func ($decl t "")
   $if ($call eq ($call len (t), 0)) () ($call $primitives.raw_free ($call $primitives.str_ptr (t)))
+// `uri_path (uri)`'s answer given back: it is `uri` itself for no `file:` URI.
+$decl release_path $func ($decl p "", $decl uri "")
+  $if ($call eq ($call $primitives.str_ptr (p), $call $primitives.str_ptr (uri))) ()
+      ($call release (p))
 // A copy of `s` of the server's own, for what is kept past the message `s` is part of.
 $decl own $func ($decl s "")
   $call Co.or_else ($call $primitives.str_from_ptr ($call $primitives.str_ptr (s), $call len (s)),
@@ -323,22 +327,31 @@ $decl send $func ($decl v J.null) {
 
 // A message's first member, put into the builder made for it.
 $decl envelope $func ($decl o obuild) $call o.put ("jsonrpc", $call J.str ("2.0"))
+// A reply, and its tree given back once sent — all but `id`, which is the request's and goes
+// with it. So a result may hold no part of the request, nor one subtree twice.
 $decl respond $func ($decl id J.null, $decl result J.null) {
   $decl o   $call J.object ()
   $decl e0  $call envelope (o)
   $decl w1  $call o.put ("id", id)
   $decl w2  $call o.put ("result", result)
-  $decl ret $call send ($call o.build ())
+  $decl v   $call o.build ()
+  $decl s   $call send (v)
+  $decl f1  $call J.free (result)
+  $decl ret $call J.free_top (v)
 }.ret
 $decl respond_err $func ($decl id J.null, $decl code 0, $decl msg "") {
   $decl e   $call J.object ()
   $decl e1  $call e.put ("code", $call J.num (code))
   $decl e2  $call e.put ("message", $call J.str (msg))
+  $decl ev  $call e.build ()
   $decl o   $call J.object ()
   $decl e0  $call envelope (o)
   $decl w1  $call o.put ("id", id)
-  $decl w2  $call o.put ("error", $call e.build ())
-  $decl ret $call send ($call o.build ())
+  $decl w2  $call o.put ("error", ev)
+  $decl v   $call o.build ()
+  $decl s   $call send (v)
+  $decl f1  $call J.free (ev)
+  $decl ret $call J.free_top (v)
 }.ret
 // A notification, and its tree given back once sent: `params` too, which is the server's own
 // and in nothing else.
@@ -587,9 +600,7 @@ $decl check_doc $func ($decl uri "") {
     $case {$prop tag "some"} {
       $decl p    $call uri_path (uri)
       $decl c    $call check_text (uri, p, t.v)
-      // `uri_path` answers `uri` itself when it is no `file:` URI.
-      $decl ret2 $if ($call eq ($call $primitives.str_ptr (p), $call $primitives.str_ptr (uri))) ()
-                     ($call release (p))
+      $decl ret2 $call release_path (p, uri)
     }.ret2,
     $case t ())
 }.ret
@@ -668,26 +679,51 @@ $decl complete_mode $func () {
 
 // ------------------------------------------------------------------ the index
 
-// What an `--index` child says of line `l` (from 1) of the document: nothing when it fails,
-// which answers the request with null.
-$decl pstrs_of $func ($decl xs J.values.node, $decl acc Pa.pstrs.node) $match xs (
+// What the children answered while a message is handled — each one's text and its tree — kept
+// until the message is answered, since the reply holds slices of the text, and then given
+// back (`give_back`, from `handle_text`).
+$decl taken_t $mut $alloc J.strs.node
+$decl taken_v $mut $alloc J.values.node
+$decl take $func ($decl t "", $decl v J.null)
+  $do ($set taken_t ($call J.cl.cons (t, $call J.cl.val (taken_t))))
+      ($do ($set taken_v ($call J.vl.cons (v, $call J.vl.val (taken_v)))) ())
+$decl give_go $func ($decl ts J.strs.node, $decl vs J.values.node) $match ts (
   $case {$prop tag "cons"}
-    $call pstrs_of (xs.tail, $call Pa.pstrs.cons ($call J.str_or (xs.head, ""), acc)),
-  $case xs ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
+    $do ($call J.free_parsed ($call J.vl.head (vs), ts.head))
+        ($do ($call release (ts.head))
+             ($call give_go ($call J.cl.val (ts.tail), $call J.vl.rest (vs)))),
+  $case ts ()
 )
-$decl index_of $func ($decl uri "", $decl text "", $decl l 0) {
+$decl give_back $func () {
+  $decl ts  $call J.cl.val (taken_t)
+  $decl vs  $call J.vl.val (taken_v)
+  $decl g   $call give_go (ts, vs)
+  $decl f1  $call J.cl.free (ts)
+  $decl f2  $call J.vl.free (vs)
+  $decl c1  $set taken_t J.strs.nil
+  $decl ret $set taken_v J.values.nil
+}.ret
+
+// A child's answer for the document `uri`, whose text is `text`: the JSON it wrote, or
+// null when it fails. Valid until the message is answered (`take`).
+$decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more Pa.pstrs.node) {
   $decl u0  $call unlink (tmp_idx)
   $decl wb  $call write_file (tmp_buf, text)
-  $decl rc  $call run_child ("--index", $call uri_path (uri), tmp_idx,
-                $call Pa.pstrs.cons ($call $primitives.int_to_str (l), Pa.pstrs.nil))
-  $decl out $call I.read (tmp_idx)
-  $decl got $match out (
-    $case {$prop tag "some"} $call J.parse (out.v),
-    $case out $call J.err_at ("", 0))
+  $decl p   $call uri_path (uri)
+  $decl rc  $call run_child (mode, p, tmp_idx, more)
+  $decl fp  $call release_path (p, uri)
+  $decl out $call Co.or_else ($call I.read (tmp_idx), "")
+  $decl got $call J.parse (out)
   $decl ret $match got (
-    $case {$prop tag "ok"} $call pstrs_of ($call J.items (got.v), Pa.pstrs.nil),
-    $case got Pa.pstrs.nil)
+    $case {$prop tag "ok"} $do ($call take (out, got.v)) got.v,
+    $case got $do ($call release (out)) J.null)
 }.ret
+
+// What an `--index` child says of line `l` (from 1) of the document: nothing when it fails,
+// which answers the request with null.
+$decl index_of $func ($decl uri "", $decl text "", $decl l 0)
+  $call J.items ($call child_json ("--index", uri, text,
+      $call Pa.pstrs.cons ($call $primitives.int_to_str (l), Pa.pstrs.nil)))
 
 // Field `k` of an entry, its fields separated by tabs.
 $decl c_tab 9
@@ -716,14 +752,22 @@ $decl byte_col $func ($decl text "", $decl l 0, $decl ch 0) {
 }.ret
 
 // The first entry whose name covers line `l`, byte column `c` (both from 1), or "".
+$decl entry_hit $func ($decl e "", $decl l 0, $decl c 0) {
+  $decl ec  $call int_at (e, 1)
+  $decl ret $call Co.and ($call eq ($call int_at (e, 0), l),
+                $call Co.and ($call Co.not ($call lt (c, ec)),
+                              $call lt (c, $call add (ec, $call int_at (e, 2)))))
+}.ret
 $decl entry_at $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us (
+  $case {$prop tag "cons"}
+    $if ($call entry_hit (us.head, l, c)) us.head ($call entry_at (us.tail, l, c)),
+  $case us ""
+)
+// The same over a child's answer, as the server reads it.
+$decl entry_in $func ($decl us J.values.node, $decl l 0, $decl c 0) $match us (
   $case {$prop tag "cons"} {
-    $decl e    us.head
-    $decl ec   $call int_at (e, 1)
-    $decl hit  $call Co.and ($call eq ($call int_at (e, 0), l),
-                   $call Co.and ($call Co.not ($call lt (c, ec)),
-                                 $call lt (c, $call add (ec, $call int_at (e, 2)))))
-    $decl ret2 $if hit e ($call entry_at (us.tail, l, c))
+    $decl e    $call J.str_or (us.head, "")
+    $decl ret2 $if ($call entry_hit (e, l, c)) e ($call entry_in (us.tail, l, c))
   }.ret2,
   $case us ""
 )
@@ -1114,7 +1158,7 @@ $decl request_at $func ($decl ps J.null) {
   $decl open $call docs.has (uri)
   $decl text $call docs.get_or (uri, "")
   $decl e    $if ($call Co.and (open, $call Co.not ($call lt (l, 0))))
-                 ($call entry_at ($call index_of (uri, text, $call add (l, 1)),
+                 ($call entry_in ($call index_of (uri, text, $call add (l, 1)),
                      $call add (l, 1), $call byte_col (text, l, ch)))
                  ""
   $decl ret  { $decl entry e  $decl doc uri  $decl body text }
@@ -1139,7 +1183,7 @@ $decl hover $func ($decl id J.null, $decl ps J.null) {
     $decl w5   $call t.write ("\n```")
     $decl mc   $call J.object ()
     $decl m1   $call mc.put ("kind", $call J.str ("markdown"))
-    $decl m2   $call mc.put ("value", $call J.str ($call S.copy_out ($call t.view ())))
+    $decl m2   $call mc.put ("value", $call J.str_own ($call S.copy_out ($call t.view ())))
     $decl o    $call J.object ()
     $decl o1   $call o.put ("contents", $call mc.build ())
     $decl o2   $call o.put ("range", $call span_range (r.body, l, c, n))
@@ -1156,9 +1200,10 @@ $decl comp_item $func ($decl e "") {
   $decl w3  $call o.put ("detail", $call J.str ($call field_at (e, 2, 0)))
   $decl ret $call o.build ()
 }.ret
-$decl comp_items $func ($decl xs Pa.pstrs.node, $decl a abuild) $match xs (
+$decl comp_items $func ($decl xs J.values.node, $decl a abuild) $match xs (
   $case {$prop tag "cons"}
-    $do ($call a.push ($call comp_item (xs.head))) ($call comp_items (xs.tail, a)),
+    $do ($call a.push ($call comp_item ($call J.str_or (xs.head, ""))))
+        ($call comp_items (xs.tail, a)),
   $case xs ()
 )
 $decl completion $func ($decl id J.null, $decl ps J.null) {
@@ -1167,37 +1212,15 @@ $decl completion $func ($decl id J.null, $decl ps J.null) {
   $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
   $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
   $decl text $call docs.get_or (uri, "")
-  $decl xs   $if ($call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0)))) {
-    $decl u0   $call unlink (tmp_idx)
-    $decl wb   $call write_file (tmp_buf, text)
-    $decl rc   $call run_child ("--complete", $call uri_path (uri), tmp_idx,
-                   $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
-                       $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
-                           ch)), Pa.pstrs.nil)))
-    $decl out  $call I.read (tmp_idx)
-    $decl got  $match out (
-      $case {$prop tag "some"} $call J.parse (out.v),
-      $case out $call J.err_at ("", 0))
-    $decl ret2 $match got (
-      $case {$prop tag "ok"} $call pstrs_of ($call J.items (got.v), Pa.pstrs.nil),
-      $case got Pa.pstrs.nil)
-  }.ret2 Pa.pstrs.nil
+  $decl xs   $if ($call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0))))
+                 ($call J.items ($call child_json ("--complete", uri, text,
+                     $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
+                         $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
+                             ch)), Pa.pstrs.nil)))))
+                 J.values.nil
   $decl a    $call J.array_of ()
   $decl w    $call comp_items (xs, a)
   $decl ret  $call respond (id, $call a.build ())
-}.ret
-
-// A child's answer for the document `uri`, whose text is `text`: the JSON it wrote, or
-// null when it failed.
-$decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more Pa.pstrs.node) {
-  $decl u0  $call unlink (tmp_idx)
-  $decl wb  $call write_file (tmp_buf, text)
-  $decl rc  $call run_child (mode, $call uri_path (uri), tmp_idx, more)
-  $decl out $call I.read (tmp_idx)
-  $decl got $match out (
-    $case {$prop tag "some"} $call J.parse (out.v),
-    $case out $call J.err_at ("", 0))
-  $decl ret $match got ($case {$prop tag "ok"} got.v, $case got J.null)
 }.ret
 
 // LSP's signature help: a `--sig` child's signatures for the call around the position, each
@@ -1240,7 +1263,7 @@ $decl sig_info $func ($decl name "", $decl sg J.null, $decl ns J.values.node) {
   $decl w4   $call t.write (") -> ")
   $decl w5   $call t.write (res)
   $decl o    $call J.object ()
-  $decl o1   $call o.put ("label", $call J.str ($call S.copy_out ($call t.view ())))
+  $decl o1   $call o.put ("label", $call J.str_own ($call S.copy_out ($call t.view ())))
   $decl o2   $call o.put ("parameters", $call pa.build ())
   $decl ret  $call o.build ()
 }.ret
@@ -1340,15 +1363,16 @@ $decl references $func ($decl id J.null, $decl ps J.null) {
 $fwd doc_syms
 $decl doc_sym $func ($decl v J.null, $decl text "") {
   $decl nm   $call J.str_or ($call J.get (v, "name"), "")
-  $decl r    $call span_range (text, $call J.int_or ($call J.get (v, "line"), 1),
-                 $call J.int_or ($call J.get (v, "col"), 1), $call len (nm))
+  $decl l    $call J.int_or ($call J.get (v, "line"), 1)
+  $decl c    $call J.int_or ($call J.get (v, "col"), 1)
   $decl kids $call J.array_of ()
   $decl wk   $call doc_syms ($call J.items ($call J.get (v, "children")), text, kids)
   $decl o    $call J.object ()
   $decl o1   $call o.put ("name", $call J.str (nm))
   $decl o2   $call o.put ("kind", $call J.num ($call J.int_or ($call J.get (v, "kind"), 13)))
-  $decl o3   $call o.put ("range", r)
-  $decl o4   $call o.put ("selectionRange", r)
+  // Two ranges, not one twice: a reply's tree is freed, and a shared part would be twice.
+  $decl o3   $call o.put ("range", $call span_range (text, l, c, $call len (nm)))
+  $decl o4   $call o.put ("selectionRange", $call span_range (text, l, c, $call len (nm)))
   $decl o5   $call o.put ("children", $call kids.build ())
   $decl ret  $call o.build ()
 }.ret
@@ -1397,15 +1421,17 @@ $decl definition $func ($decl id J.null, $decl ps J.null) {
   $decl r   $call request_at (ps)
   $decl e   r.entry
   $decl f   $if ($call eq_str (e, "")) "" ($call field_at (e, 4, 0))
-  $decl ret $call respond (id, $if ($call eq_str (f, "")) J.null {
+  $decl ret $if ($call eq_str (f, "")) ($call respond (id, J.null)) {
     $decl mine $call eq_str (f, $call uri_path (r.doc))
+    // Another file is read from disk, and given back once its range is measured.
     $decl body $if mine r.body ($call Co.or_else ($call I.read (f), ""))
     $decl o    $call J.object ()
-    $decl o1   $call o.put ("uri", $call J.str ($if mine r.doc ($call uri_of (f))))
+    $decl o1   $call o.put ("uri", $if mine ($call J.str (r.doc)) ($call J.str_own ($call uri_of (f))))
     $decl o2   $call o.put ("range", $call span_range (body, $call int_at (e, 5),
                    $call int_at (e, 6), $call int_at (e, 2)))
-    $decl ret2 $call o.build ()
-  }.ret2)
+    $decl rp   $call respond (id, $call o.build ())
+    $decl ret2 $if mine () ($call release (body))
+  }.ret2
 }.ret
 
 // ------------------------------------------------------------------ rename
@@ -1481,10 +1507,16 @@ $decl rename_target $func ($decl ps J.null) {
                    $call add ($call sub (w.s, w.ls0), 1), $call sub (w.e, w.s)) }
 }.ret
 
+// Whether the document `uri` is the file `path`, the path made for it given back.
+$decl same_path $func ($decl uri "", $decl path "") {
+  $decl p   $call uri_path (uri)
+  $decl ret $call eq_str (p, path)
+  $decl f   $call release_path (p, uri)
+}.ret
 // The open document whose file is `path`, or "".
 $decl doc_for $func ($decl path "", $decl i 0)
   $if ($call lt (i, $call docs.length ()))
-      ($if ($call eq_str ($call uri_path ($call docs.key_at (i)), path)) ($call docs.key_at (i))
+      ($if ($call same_path ($call docs.key_at (i), path)) ($call docs.key_at (i))
            ($call doc_for (path, $call add (i, 1))))
       ""
 
@@ -1511,7 +1543,11 @@ $decl ws_files $func ()
                    $call Pa.pstrs.cons ("sh", $call Pa.pstrs.cons ($call Co.sval (st.base),
                    $call Pa.pstrs.cons (tmp_lst, Pa.pstrs.nil)))))))
     $decl rc   $call run (av)
-    $decl ret2 $call lines_go ($call Co.or_else ($call I.read (tmp_lst), ""), 0, 0, Pa.pstrs.nil)
+    $decl fa   $call $primitives.raw_free ($call $primitives.array_ptr (av))
+    // The paths are slices of what `find` wrote, kept until the message is answered.
+    $decl ls   $call Co.or_else ($call I.read (tmp_lst), "")
+    $decl tk   $call take (ls, J.null)
+    $decl ret2 $call lines_go (ls, 0, 0, Pa.pstrs.nil)
   }.ret2
 
 // What `import` names the file `path` by, as it ends a string: its base name less `.mpl`
@@ -1649,6 +1685,7 @@ $decl clash $func ($decl path "", $decl text "", $decl v J.null, $decl site "", 
   $decl ns   $call why (path, "\t", $call $primitives.int_to_str ($call div (r.def, key_mul)),
                  $call why ("\t", $call $primitives.int_to_str ($call mod (r.def, key_mul)), "", ""))
   $decl v2   $call file_ans (path, r.txt, nw, ns)
+  $decl fr   $call release (r.txt)
   $decl xs   $call J.items ($call J.get (v2, "unknown"))
   $decl ok   $call Co.and ($call Co.not ($call J.is_null (v2)),
                  $call same_keys ($call keys_of ($call J.items ($call J.get (v2, "uses")), keys.nil),
@@ -1681,18 +1718,21 @@ $decl rename_files $func ($decl ps Pa.pstrs.node, $decl old "", $decl nw "", $de
                      ($call docs.get_or (uri, ""))
       $decl v    $call file_ans (ps.head, text, old, site)
       $decl no   $call refusal (ps.head, v, old, top)
-      $decl ret2 $if ($call eq_str (no, "")) {
+      $decl ed   $if ($call eq_str (no, "")) {
           $decl a    $call J.array_of ()
           $decl us   $call J.items ($call J.get (v, "uses"))
           $decl w    $call edits_go (us, text, old, nw, a)
-          $decl wc   $match us (
+          $decl ret3 $match us (
             $case {$prop tag "cons"}
               $call ch.put ($if ($call eq_str (uri, "")) ($call uri_of (ps.head)) uri,
                             $call a.build ()),
             $case us ())
-          $decl ret3 $call rename_files (ps.tail, old, nw, site, top, ch,
-                         $call Pa.pstrs.cons (ps.head, done))
-        }.ret3 no
+        }.ret3 ()
+      // A file read from disk is given back: the edits hold only positions in it.
+      $decl f    $if ($call eq_str (uri, "")) ($call release (text)) ()
+      $decl ret2 $if ($call eq_str (no, ""))
+                     ($call rename_files (ps.tail, old, nw, site, top, ch,
+                         $call Pa.pstrs.cons (ps.head, done))) no
     }.ret2,
   $case ps ""
 )
@@ -1705,6 +1745,8 @@ $decl may_name $func ($decl fs Pa.pstrs.node, $decl old "", $decl key "", $decl 
     $decl text $if ($call eq_str (uri, "")) ($call Co.or_else ($call I.read (fs.head), ""))
                    ($call docs.get_or (uri, ""))
     $decl hit  $call Co.and ($call S.contains (text, old), $call S.contains (text, key))
+    // A file read from disk is given back once it is searched.
+    $decl f    $if ($call eq_str (uri, "")) ($call release (text)) ()
     $decl ret2 $call may_name (fs.tail, old, key, $if hit ($call Pa.pstrs.cons (fs.head, acc)) acc)
   }.ret2,
   $case fs ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
@@ -1753,8 +1795,11 @@ $decl rename $func ($decl id J.null, $decl ps J.null) {
                          r.name, nw, r.site, top, ch, Pa.pstrs.nil))
       $decl o    $call J.object ()
       $decl o1   $call o.put ("changes", $call ch.build ())
-      $decl ret2 $if ($call eq_str (no, "")) ($call respond (id, $call o.build ()))
-                     ($call respond_err (id, -32803, no))
+      $decl ov   $call o.build ()
+      $decl ff   $if ($call eq_str (furi, "")) ($call release (ftxt)) ()
+      // The edits made before a refusal are not sent, and are given back here.
+      $decl ret2 $if ($call eq_str (no, "")) ($call respond (id, ov))
+                     ($do ($call J.free (ov)) ($call respond_err (id, -32803, no)))
     }.ret2)
 }.ret
 
@@ -1934,11 +1979,11 @@ $decl leave $func () {
   $decl ret $call exit ($if ($call Co.bval (st.down)) 0 1)
 }.ret
 
-$decl unknown $func ($decl m "") {
+$decl unknown $func ($decl id J.null, $decl m "") {
   $decl t   $call S.text ()
   $decl w1  $call t.write ("unknown method ")
   $decl w2  $call t.write (m)
-  $decl ret $call S.copy_out ($call t.view ())
+  $decl ret $call respond_err (id, -32601, $call S.raw_str ($call t.view ()))
 }.ret
 
 $decl handle $func ($decl msg J.null) {
@@ -1962,15 +2007,17 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/rename")) ($call rename (id, ps))
     ($if ($call eq_str (m, "textDocument/signatureHelp")) ($call signature_help (id, ps))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call respond_err (id, -32601, $call unknown (m))) ())))))))))))))))
+    ($if req ($call unknown (id, m)) ())))))))))))))))
 }.ret
 
-// A message answered, and its tree given back with the strings parsing copied: nothing the
-// server keeps past a message holds a part of it (`doc_key`, `initialize`).
+// A message answered, and its tree given back with the strings parsing copied, and what the
+// children answered for it: nothing the server keeps past a message holds a part of it
+// (`doc_key`, `initialize`).
 $decl handle_text $func ($decl body "") {
   $decl r   $call J.parse (body)
   $decl ret $match r (
-    $case {$prop tag "ok"} $do ($call handle (r.v)) ($call J.free_parsed (r.v, body)),
+    $case {$prop tag "ok"}
+      $do ($call handle (r.v)) ($do ($call give_back ()) ($call J.free_parsed (r.v, body))),
     $case r $call respond_err (J.null, -32700, "the message is not JSON"))
 }.ret
 

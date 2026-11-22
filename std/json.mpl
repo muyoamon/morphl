@@ -29,7 +29,7 @@ $decl value $union (
   { $prop tag "null" },
   { $prop tag "bool"  $decl v C.bool },
   { $prop tag "num"   $decl text ""  $decl own C.bool },
-  { $prop tag "str"   $decl v "" },
+  { $prop tag "str"   $decl v ""  $decl own C.bool },
   { $prop tag "arr"   $decl items $alloc ($specialize L.list value).node },
   { $prop tag "obj"   $decl keys $alloc strs.node  $decl vals $alloc ($specialize L.list value).node }
 )
@@ -46,7 +46,9 @@ $decl null    value
 $decl boolean $func ($decl b C.bool) $call jv ({ $prop tag "bool"  $decl v b })
 $decl num     $func ($decl n 0)
   $call jv ({ $prop tag "num"  $decl text $call int_to_str (n)  $decl own true })
-$decl str     $func ($decl s "") $call jv ({ $prop tag "str"  $decl v s })
+$decl str     $func ($decl s "") $call jv ({ $prop tag "str"  $decl v s  $decl own false })
+// A string the value owns, which `free` gives back with it: one made for the tree alone.
+$decl str_own $func ($decl s "") $call jv ({ $prop tag "str"  $decl v s  $decl own true })
 $decl arr     $func ($decl xs values.node) $call jv ({ $prop tag "arr"  $decl items $alloc xs })
 $decl obj     $func ($decl ks strs.node, $decl vs values.node)
   $call jv ({ $prop tag "obj"  $decl keys $alloc ks  $decl vals $alloc vs })
@@ -182,6 +184,8 @@ $decl owned_in $func ($decl x "", $decl src "") {
 }.ret
 $decl drop_str $func ($decl x "", $decl src "", $decl strs C.bool)
   $if ($if strs ($call owned_in (x, src)) false) ($call raw_free ($call str_ptr (x))) ()
+$decl drop_own $func ($decl x "", $decl own C.bool)
+  $if ($if own ($call lt (0, $call len (x))) false) ($call raw_free ($call str_ptr (x))) ()
 $decl drop_keys $func ($decl ks strs.node, $decl src "", $decl strs C.bool) $match ks (
   $case {$prop tag "cons"} $do ($call drop_str (ks.head, src, strs))
                                ($call drop_keys ($call cl.val (ks.tail), src, strs)),
@@ -197,7 +201,7 @@ $decl drop_items $func ($decl xs values.node, $decl src "", $decl strs C.bool) $
 // `src`; the `$alloc`s here are the root's, given back through §8's raw memory as
 // `std/list`'s cells are.
 $decl drop $func ($decl v value, $decl src "", $decl strs C.bool) $match v (
-  $case {$prop tag "str"} $call drop_str (v.v, src, strs),
+  $case {$prop tag "str"} $do ($call drop_own (v.v, v.own)) ($call drop_str (v.v, src, strs)),
   $case {$prop tag "num"} $if v.own ($call raw_free ($call str_ptr (v.text))) (),
   $case {$prop tag "arr"} {
     $decl xs  $call vl.val (v.items)
@@ -218,10 +222,22 @@ $decl drop $func ($decl v value, $decl src "", $decl strs C.bool) $match v (
   $case v ()
 )
 
-// A value made here given back: its arrays and objects and the numbers `num` wrote, but not
-// its strings, which are whoever made them's. A number from `num` is the tree's own too, so
-// it may not be put in two trees that are freed.
+// A value made here given back: its arrays and objects, the numbers `num` wrote and the
+// strings `str_own` was given, but not other strings, which are whoever made them's. Those
+// numbers and strings are the tree's own too, so they may not be put in two trees freed.
 $decl free $func ($decl v value) $call drop (v, "", false)
+// An array's or an object's own storage given back, and none of its elements or members: how
+// a tree holding a part of another, which that one frees, is freed.
+$decl free_top $func ($decl v value) $match v (
+  $case {$prop tag "arr"}
+    $do ($call vl.free ($call vl.val (v.items))) ($call raw_free ($call box_ptr (v.items))),
+  $case {$prop tag "obj"}
+    $do ($call cl.free ($call cl.val (v.keys)))
+        ($do ($call vl.free ($call vl.val (v.vals)))
+             ($do ($call raw_free ($call box_ptr (v.keys)))
+                  ($call raw_free ($call box_ptr (v.vals))))),
+  $case v ()
+)
 // What `parse (src)` answered given back, the strings it copied with it — those with an
 // escape; the rest are `src`'s bytes, which are the caller's.
 $decl free_parsed $func ($decl v value, $decl src "") $call drop (v, src, true)

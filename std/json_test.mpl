@@ -117,14 +117,26 @@ $decl main $func () {
   $decl ob  $call J.object ()
   $decl ob1 $call ob.put ("k", $call J.str ("lit"))
   $decl ob2 $call ob.put ("n", $call J.num (42))
+  $decl ob3 $call ob.put ("s", $call J.str_own ($call concat ("o", "wn")))
   $decl b1  $call ob.build ()
   $decl b2  $call ob.build ()
   $decl c19 $call T.expect (r, "a tree freed, and a builder emptied by build",
                 $call C.and ($call eq_str (txt,
                                  "{\"a\":[1,\"x\\ny\",{\"b\\t\":[true,null]}],\"c\":\"plain\"}"),
-                $call C.and ($call eq_str ($call J.text (b1), "{\"k\":\"lit\",\"n\":42}"),
+                $call C.and ($call eq_str ($call J.text (b1), "{\"k\":\"lit\",\"n\":42,\"s\":\"own\"}"),
                              $call eq ($call J.length (b2), 0))))
+  // A tree holding another's part: only its own storage goes with `free_top`.
+  $decl ia  $call J.array_of ()
+  $decl ia1 $call ia.push ($call J.num (7))
+  $decl in  $call ia.build ()
+  $decl wo  $call J.object ()
+  $decl wo1 $call wo.put ("in", in)
+  $decl wt  $call wo.build ()
+  $decl c20 $call T.expect (r, "free_top keeps the members",
+                $call eq_str ($call J.text (wt), "{\"in\":[7]}"))
   $decl f2  $call J.free (b1)
   $decl f3  $call J.free (b2)
+  $decl f4  $call J.free_top (wt)
+  $decl f5  $call J.free (in)
   $decl ret $call T.finish (r)
 }.ret

@@ -120,9 +120,17 @@ kept to about nothing, a change from 4.4 KB to under 0.3 KB of heap (massif; abo
 with the rest bounded buffer growth), and a check of a file with 20 diagnostics from 11.5 KB
 to 0.2 KB. `std/list` frees cells and reverses consuming the list (`free`, `rev_free`), and
 `std/json`'s builders are constructors whose state is the caller's frame. Its `num` marks its
-text its own, and a `\u` escape is written as a code point, not made a `Str` first. Replies to
-requests are not freed yet: a reply may share a subtree (a symbol's `range` is its
-`selectionRange`) or hold the request's `id`.
+text its own, and a `\u` escape is written as a code point, not made a `Str` first. A reply to a
+request is freed once sent, all but its `id`, which is the request's (`J.free_top` frees the
+envelope alone), so a result holds no part of the request and no subtree twice; a string
+made for one is `J.str_own`. What the children answer while a message is handled, each text
+and its tree, is kept until the message is answered and then given back (`take`,
+`give_back`), since a reply holds slices of the text. Files read from disk (go-to-definition
+into another file, rename) are given back once used. Measured over 200 requests on a
+two-file workspace: hover 8.1 → 0.1 KB a request, go-to-definition 12.0 → 0.2, completion
+6.3 → 0.2, document symbols 10.2 → 0.0, an unknown method 0.8 → 0.0, rename 48.9 → 3.8. What
+rename still keeps is prelude lists (its sorted places, the workspace's file list), which the
+prelude cannot free.
 
 **A save checks every open document again.** A document's `$import`s are read from disk, not
 from the editor's other buffers, so saving a module changes what the documents importing it

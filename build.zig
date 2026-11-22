@@ -1385,7 +1385,7 @@ pub fn build(b: *std.Build) void {
             if (asan) r.setEnvironmentVariable("ASAN_OPTIONS", "detect_leaks=0:detect_stack_use_after_return=1");
             r.has_side_effects = true;
             // build, core, fmt, io, json, list, map, mem, result, seq, str, vec.
-            r.addCheck(.{ .expect_stdout_exact = "7\n17\n35\n31\n19\n29\n17\n13\n10\n40\n49\n32\n" });
+            r.addCheck(.{ .expect_stdout_exact = "7\n17\n35\n31\n20\n29\n17\n13\n10\n40\n49\n32\n" });
             r.addCheck(.{ .expect_stderr_match = "mplc test: 12 passed, 0 failed\n" });
             r.addCheck(.{ .expect_term = .{ .exited = 0 } });
             r.step.dependOn(prev);
