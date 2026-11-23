@@ -796,30 +796,39 @@ $decl err $func ($decl cx proto_ctx, $decl m "", $decl x P.proto_span) {
 
 // ------------------------------------------------------------------ the index
 //
-// A site is `<file>\t<line>\t<col>`. The mark is `$s:<name>@<site>`, a name no source can
-// write (§2.1), bound right after the name it is for. A read takes the first mark for its
-// name a walk meets: narrowing rebinds a name without a mark (§4.7), and the definition is
-// still the one the mark names. A use is `<line>\t<col>\t<len>\t<type>\t<site>`, newest
-// first; the type is cut at `use_cap` bytes, since a hover need not show a whole program.
-$decl site_pre $func ($decl nm "") $call concat ("$s:", $call concat (nm, "@"))
+// A site is `<file>\t<line>\t<col>`. The mark is `$s:<name>`, a name no source can write
+// (§2.1), bound right after the name it is for, its type a props-only block whose `s` is the
+// site (`site_ty`). A read takes the first mark for its name a walk meets: narrowing rebinds
+// a name without a mark (§4.7), and the definition is still the one the mark names. That is
+// `lookup`, which an index entry answers for everything below it (`ix_after`): the mark used
+// to carry the site in its name, `$s:<name>@<site>`, found by its prefix, and the walk that
+// took went past every index to the root for a name the root binds — 60% of indexing
+// `lower.mpl`. A use is `<line>\t<col>\t<len>\t<type>\t<site>`, newest first; the type is
+// cut at `use_cap` bytes, since a hover need not show a whole program.
+$decl site_pre $func ($decl nm "") $call concat ("$s:", nm)
 $decl site_at  $func ($decl cx proto_ctx, $decl n Pa.proto_node) {
   $decl sp  $call P.span_of (n)
   $decl ret $call concat ($call sval (cx.file), $call concat ("\t", $call concat (
                 $call int_to_str (sp.line), $call concat ("\t", $call int_to_str (sp.col)))))
 }.ret
+$decl site_ty $func ($decl s "")
+  $call T.t_block (T.fields.nil,
+      $call T.props.cons ($call T.prop_entry ("s", $call T.cv_str (s)), T.props.nil))
 $decl site_bind $func ($decl cx proto_ctx, $decl e env.node, $decl nm "", $decl n Pa.proto_node)
   $if ($call bval (cx.index))
-      ($call bind (e, $call concat ($call site_pre (nm), $call site_at (cx, n)), T.t_unit)) e
+      ($call bind (e, $call site_pre (nm), $call site_ty ($call site_at (cx, n)))) e
 $decl starts_at $func ($decl s "", $decl p "")
   $if ($call lt ($call len (s), $call len (p))) false
       ($call eq_str ($call slice (s, 0, $call len (p)), p))
-$decl site_find $func ($decl e env.node, $decl pre "") $match e (
-  $case {$prop tag "cons"}
-    $if ($call starts_at (e.head.name, pre))
-        ($call slice (e.head.name, $call len (pre), $call len (e.head.name)))
-        ($call site_find (e.tail, pre)),
-  $case e ""
+// The site a mark's type holds, and the first mark named `key`'s, or "".
+$decl site_in $func ($decl t T.proto_ty) $match t (
+  $case {$prop tag "block"} $call T.cstr_of (($call T.find_prop (t.props, "s")).value),
+  $case t ""
 )
+$decl site_find $func ($decl e env.node, $decl key "") {
+  $decl f   $call lookup (e, key)
+  $decl ret $if f.ok ($call site_in ($call T.tval (f.ty))) ""
+}.ret
 $decl use_cap 400
 // The longest prefix of `s` of at most `k` bytes that ends on a code point.
 $decl slice_cp $func ($decl s "", $decl k 0)
@@ -913,9 +922,9 @@ $decl note_def $func ($decl cx proto_ctx, $decl n Pa.proto_node, $decl nm "", $d
 
 // A name bound to an `$import` is marked `$m:<name>@<path>`, the module's resolved path, and
 // a file's top-level names are kept by file (`msites`), so `M.f` finds where `f` is bound.
-$decl mod_pre $func ($decl nm "") $call concat ("$m:", $call concat (nm, "@"))
+$decl mod_pre $func ($decl nm "") $call concat ("$m:", nm)
 $decl mod_bind $func ($decl cx proto_ctx, $decl e env.node, $decl nm "", $decl path "")
-  $if ($call bval (cx.index)) ($call bind (e, $call concat ($call mod_pre (nm), path), T.t_unit)) e
+  $if ($call bval (cx.index)) ($call bind (e, $call mod_pre (nm), $call site_ty (path))) e
 $decl msite_key $func ($decl path "", $decl nm "")
   $call concat (path, $call concat ("\t", $call concat (nm, "\t")))
 $decl note_member $func ($decl cx proto_ctx, $decl nm "", $decl n Pa.proto_node)
@@ -4768,8 +4777,7 @@ $fwd gen_marks_list
 $decl gen_mark $func ($decl cx proto_ctx, $decl e env.node, $decl gf "", $decl h Pa.proto_node)
     $match h (
   $case {$prop tag "name"}
-    $call bind (e, $call concat ($call site_pre (h.text), $call gen_site (gf, h.line, h.col)),
-        T.t_unit),
+    $call bind (e, $call site_pre (h.text), $call site_ty ($call gen_site (gf, h.line, h.col))),
   $case {$prop tag "form"} $call gen_mark (cx, e, gf, $call op (h, 0)),
   $case h e
 )
