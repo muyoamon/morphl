@@ -504,7 +504,8 @@ $decl effects      $specialize P.list proto_effect
 // A source line for emit's `#line` (`mplc -g`): node `id` came from line `line` of `file`.
 // Lowering notes one per item it lowers and one per function body, and only when asked to
 // (`L.lines_on`); a node a pass makes has no note, and the line before it stands.
-$decl lnote       $func ($decl i 0, $decl l 0, $decl f "") { $decl id i  $decl line l  $decl file f }
+$decl lnote       $func ($decl i 0, $decl l 0, $decl f "")
+  { $decl id i  $decl line l  $decl file f }
 $decl proto_lnote $call lnote (0, 0, "")
 $decl lnotes      $specialize P.list proto_lnote
 

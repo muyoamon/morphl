@@ -6,8 +6,8 @@
 // directory, and map entries, which a logical `$import "<name>"` takes before either.
 // Among them, `-W <code>=<level>` sets a warning's level, `off`, `warn` or `error`
 // (BUILD.md's B6, `C.levelled`); the last for a code wins. `-g` among them, or among the `cc`
-// arguments, writes `#line` directives into the C, so a debugger names `.mpl` lines (`C.set_lines`);
-// with `-o`, it is passed on to `cc` too.
+// arguments, writes `#line` directives into the C, so a debugger names `.mpl` lines
+// (`C.set_lines`, BUILD.md's B9); with `-o`, it is passed on to `cc` too.
 //
 // `mplc build …` and `mplc test …` are `drive.mpl`'s (BUILD.md's B5): a project described
 // by its `build.mpl`.

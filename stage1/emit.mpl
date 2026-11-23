@@ -290,7 +290,8 @@ $decl line_path $func ($decl s "")
 $decl say_lined $func ($decl st proto_est, $decl s "") {
   $decl n   $call len (s)
   $decl ln  $call P.ival (em_lnow)
-  $decl d   $if ($call P.and ($call P.and ($call lt (0, ln), $call P.bval (em_bol)), $call lt (0, n)))
+  $decl d   $if ($call P.and ($call P.and ($call lt (0, ln), $call P.bval (em_bol)),
+                                 $call lt (0, n)))
                 ($call concat ("#line ", $call concat ($call int_to_str (ln), $call concat (" ",
                     $call concat ($call line_path ($call P.sval (em_lfnow)), "\n"))))) ""
   // After a newline `s` starts with, which would take the directive's line itself.
@@ -1136,7 +1137,8 @@ $fwd emit_expr
 $decl lines_lo $func ($decl xs IR.lnotes.node, $decl lo 0, $decl hi 0) $match xs (
   $case {$prop tag "cons"}
     $call lines_lo ($call IR.lnotes.val (xs.tail),
-        $if ($call lt (xs.head.id, lo)) xs.head.id lo, $if ($call lt (hi, xs.head.id)) xs.head.id hi),
+        $if ($call lt (xs.head.id, lo)) xs.head.id lo,
+        $if ($call lt (hi, xs.head.id)) xs.head.id hi),
   $case xs { $decl low lo  $decl high hi }
 )
 $decl lines_fill $func ($decl xs IR.lnotes.node, $decl b 0, $decl ln ($call array (0, 0)),

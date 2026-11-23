@@ -1310,7 +1310,8 @@ $fwd lnote_paths
 // program has a note per item it lowered, hundreds of thousands for the compiler (§7.7).
 $decl lnote_next $func ($decl st proto_lst, $decl x IR.proto_lnote, $decl xs IR.lnotes.node,
                         $decl p "", $decl acc IR.lnotes.node)
-  $call lnote_paths (st, xs, x.file, p, $call IR.lnotes.cons ($call IR.lnote (x.id, x.line, p), acc))
+  $call lnote_paths (st, xs, x.file, p,
+      $call IR.lnotes.cons ($call IR.lnote (x.id, x.line, p), acc))
 $decl lnote_paths $func ($decl st proto_lst, $decl xs IR.lnotes.node, $decl sh "", $decl pt "",
                          $decl acc IR.lnotes.node) $match xs (
   $case {$prop tag "cons"}
