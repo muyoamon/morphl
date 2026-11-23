@@ -2,7 +2,8 @@
 
 A sketch of `std/os` and two siblings: what a program needs from the operating system beyond
 files and `args` — its environment, the clock, randomness, and processes it can talk to.
-Status: **`std/os` is in** (`std/os_test.mpl`, 22); `std/proc` and `std/rand` are proposed.
+Status: **`std/os` and `std/rand` are in** (`std/os_test.mpl`, 22; `std/rand_test.mpl`, 15);
+`std/proc` is proposed.
 Decisions requested are at the end.
 
 ## Why
@@ -142,6 +143,7 @@ $call g.next ()                         // any 64-bit Int
 $call g.below (6)                       // uniform in 0 .. 5
 $call g.range (10, 20)                  // uniform in 10 .. 19
 $call g.float ()                        // uniform in [0, 1)
+$call g.coin ()                         // true or false
 $call R.secure ()                       // an Int from the kernel, for a token
 ```
 
@@ -150,11 +152,12 @@ $call R.secure ()                       // an Int from the kernel, for a token
   arithmetic; the constants are the signed forms of SplitMix's (`-7046029254386353131`, …). A
   logical right shift is `shr` with the sign bits masked (`band` with `2^(64-n) - 1`). It is
   not for cryptography.
-- **`below (n)`** draws again while the draw falls in the last partial span of `n`, so every
-  value is equally likely.
+- **`below (n)`** takes 63 bits and draws again while they fall in the last partial span of
+  `n`, so every value is equally likely. `n` must be positive; anything else panics.
 - **`float`** is the top 53 bits times `2^-53`.
 - **`seed` and `secure`** are `getrandom` into an 8-byte cell, which needs no byte order: any
-  64 bits will do.
+  64 bits will do. A signal before it begins is retried; any other failure panics, since there
+  is nothing random to answer instead.
 
 SplitMix64 from seed 0 answers `-2152535657050944081`, `7960286522194355700`,
 `487617019471545679` (computed in Python), which pins the arithmetic.
@@ -192,7 +195,9 @@ is the state the rest of the project is in already: §4.16's mapping assumes LP6
   - 1 MiB through `cat` in each direction, which deadlocks without step 6 and is killed by
     `SIGPIPE` without step 5's writer, if it closes early.
 - **Generator**: the three SplitMix64 values above; `below` never reaches `n`; and over 60,000
-  draws each face of `below (6)` lands within 10% of 10,000.
+  draws each face of `below (6)` lands within 10% of 10,000. With `n` = 3 · 2^61, a third of
+  the draws are under 2^61, where taking 63 bits mod `n` would put half of them; this is the
+  check that fails without the rejection.
 
 ## Plan
 
