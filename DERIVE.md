@@ -2,8 +2,8 @@
 
 How a block gets `eq`, `lt` and `show` without writing them: SPEC §11's open item, "Structural
 `eq` and `show` derived for a block … generating them — at build time (§9), since there is no
-in-language reflection — is open". Status: **accepted**, the decisions taken as recommended; **step 1 is in** (`std/fmt`'s
-`value`).
+in-language reflection — is open". Status: **accepted**, the decisions taken as
+recommended; **steps 1 and 2 are in** (`std/fmt`'s `value`; the keyword in both tables).
 
 ## Why
 
@@ -174,7 +174,8 @@ then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 
 
 1. `std/fmt`'s writers' overload, `value`, with its tests. **Done** (`fmt_test`'s `c36`,
    `c37`).
-2. The keyword in stage 0's and stage 1's tables, no expansion yet; regenerate.
+2. The keyword in stage 0's and stage 1's tables, no expansion yet; regenerate. **Done**
+   (`parser_test`'s `t53`, `t54`; stage 0 refuses it).
 3. The expansion and the refusals in `parser.mpl`, with `parser_test`; regenerate.
 4. The fixture and the `test-reject` cases; SPEC, STDLIB.md and CLAUDE.md.
 

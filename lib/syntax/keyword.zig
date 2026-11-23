@@ -6,7 +6,7 @@
 //!
 //! This table covers the whole language, not just the bootstrap subset. Forms
 //! that BOOTSTRAP.md §1.2 excludes (`$overload`, `$impl`, `$traitsof`,
-//! `$extern`, `$const`, `$override`) still parse: the subset restricts what stage-1 *source*
+//! `$extern`, `$const`, `$override`, `$derive`) still parse: the subset restricts what stage-1 *source*
 //! may use, and the evaluator is what declines to implement them. Parsing them
 //! costs nothing and keeps this table checkable against the spec line by line.
 
@@ -41,6 +41,7 @@ pub const Keyword = enum {
     override,
     primitives,
     array,
+    derive,
 
     /// The source spelling, including the `$`.
     pub fn text(self: Keyword) []const u8 {
@@ -106,6 +107,7 @@ const signatures = [_]Signature{
     &.{ .expr, .expr }, // $override x override  (§4.12a: replace props, the mirror of `$impl`)
     &.{}, // $primitives        (§8: only the target of a projection, `$primitives.concat`)
     &.{.expr}, // $array items     (§8: an array written in place, typed at its first item)
+    &.{.names}, // $derive (eq, …)  (DERIVE.md: members generated for the block it stands in)
 };
 
 /// Maps a keyword's name *without* the `$` to its tag.
@@ -138,6 +140,7 @@ const table = std.StaticStringMap(Keyword).initComptime(.{
     .{ "override", .override },
     .{ "primitives", .primitives },
     .{ "array", .array },
+    .{ "derive", .derive },
 });
 
 pub fn lookup(name_without_dollar: []const u8) ?Keyword {
@@ -163,6 +166,7 @@ test "arities match SPEC.md 2.2" {
     try std.testing.expectEqual(@as(usize, 1), Keyword.traitsof.arity());
     try std.testing.expectEqual(@as(usize, 0), Keyword.primitives.arity());
     try std.testing.expectEqual(@as(usize, 1), Keyword.array.arity());
+    try std.testing.expectEqual(@as(usize, 1), Keyword.derive.arity());
 }
 
 test "true and false are not keywords" {

@@ -184,6 +184,7 @@ $call add_kw ("free",       1, "expr",  "",     "")
 $call add_kw ("override",   2, "expr",  "expr", "")
 $call add_kw ("primitives", 0, "",      "",     "")
 $call add_kw ("array",      1, "expr",  "",     "")
+$call add_kw ("derive",     1, "names", "",     "")
 
 $decl find_kw $func ($decl xs kws.node, $decl n "") $match xs (
   $case {$prop tag "cons"}

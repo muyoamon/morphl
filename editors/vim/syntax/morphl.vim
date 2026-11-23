@@ -37,7 +37,7 @@ syn keyword morphlBoolean     true false
 
 " Keywords, grouped by what they do. An unknown `$name` is the lexer's error.
 syn match   morphlBadKeyword  "\$\w*"
-syn match   morphlDefine      "\$\%(decl\|prop\|fwd\|template\|override\|impl\)\>"
+syn match   morphlDefine      "\$\%(decl\|prop\|fwd\|template\|override\|impl\|derive\)\>"
 syn match   morphlStorage     "\$\%(new\|alloc\|mut\|const\|set\|free\|defer\)\>"
 syn match   morphlConditional "\$\%(if\|match\|case\)\>"
 syn match   morphlStatement   "\$\%(do\|call\|try\|specialize\)\>"

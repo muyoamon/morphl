@@ -196,6 +196,13 @@ $decl t51 $call check ("it parses the lexer with no errors",
 $decl t52 $call check ("it parses its own source with no errors",
   $call eq_int ($call parse_clean ("stage1/parser.mpl"), 0))
 
+// DERIVE.md: `$derive` takes a name or a group of them, as a template's generics are written.
+// The parser expands it in a block (step 3); here it is the keyword alone.
+$decl t53 $call check_str ("$derive takes one name",
+  $call dump1 ("$derive eq"), "($derive eq)")
+$decl t54 $call check_str ("...or a group of them",
+  $call dump1 ("$derive (eq, show)"), "($derive (group eq show))")
+
 $decl self_p $call Pa.parse ($call load ("stage1/parser.mpl"))
 $decl n_top  $call Pa.nodes.length (self_p.exprs, 0)
 $decl r1     $call nl ($call concat ("      top-level expressions in parser.mpl: ", $call int_to_str (n_top)))
