@@ -2,9 +2,9 @@
 
 A sketch of `std/os` and two siblings: what a program needs from the operating system beyond
 files and `args` — its environment, the clock, randomness, and processes it can talk to.
-Status: **`std/os` and `std/rand` are in** (`std/os_test.mpl`, 22; `std/rand_test.mpl`, 15);
-`std/proc` is proposed.
-Decisions requested are at the end.
+Status: **all three are in** (`std/os_test.mpl`, 22; `std/proc_test.mpl`, 21;
+`std/rand_test.mpl`, 15).
+The decisions at the end were taken as recommended.
 
 ## Why
 
@@ -44,7 +44,9 @@ not pull in either.
 - Every `$extern` uses the prototype form. **A prototype must match what the runtime's
   headers already declare**: `getenv`, `setenv`, `unsetenv`, `waitpid`, `kill`, `signal` and
   `sigaction` are declared there, so their `$extern` must spell the same signature
-  (`pid_t` as `int` is compatible, `void *` for `struct sigaction *` is not).
+  (`pid_t` as `int` is compatible, `void *` for `struct sigaction *` is not). gcc holds
+  `execvp` to its own prototype as a builtin too, so it is spelt
+  `int execvp(const char *, char *const *)`.
   `clock_gettime`, `nanosleep`, `getrandom`, `fork`, `execvp`, `dup2`, `pipe2`, `poll`,
   `_exit`, `getcwd`, `chdir` and `getpid` are not declared, so their `$extern` is the only one.
 
@@ -84,8 +86,8 @@ $call O.chdir ("/tmp")          // ok, or {tag err, e}
 ```
 $decl P $import "std/proc"
 
-// argv: a `const [Str]`, as `args ()` is, or a `std/vec`'s `as_array`
-$decl r $call P.capture (argv, "")
+// argv: a `[Str]` or a `const [Str]` — `$array (…)`, `args ()`, a `std/vec`'s `as_array`
+$decl r $call P.capture ($array ("git", "status", "--short"))
 // {tag ok, status, out, err}, or {tag err, e} when it could not be started
 $decl st r.status
 $match st
@@ -95,8 +97,11 @@ $match st
 
 `capture (argv, input)` runs the program the first element names, searched on `PATH`, with no
 shell between, so nothing needs quoting. It writes `input` to the program's stdin and answers
-its exit status, stdout and stderr. Its options (`dir`, a working directory for the child; and
-`stderr`, captured or inherited) are parameters with defaults.
+its exit status, stdout and stderr. Its options are parameters with defaults:
+`capture (argv, input, dir, stderr)` — `input` `""` (stdin is `/dev/null`), `dir` `""` (the
+caller's), and `stderr` one of `P.captured` (the default), `P.inherited` (the caller's stderr)
+or `P.merged` (written into `out` as it comes, a shell's `2>&1`). `P.succeeded (r)` is whether
+it ran and exited with 0.
 
 How it works, all over `$extern`:
 
@@ -188,12 +193,21 @@ is the state the rest of the project is in already: §4.16's mapping assumes LP6
 - **Environment**: set, get, unset and get again.
 - **Clocks**: `mono` never goes back, and `sleep_ms (20)` takes at least 20 ms by it.
 - **`capture`** with `sh -c`:
-  - stdout and stderr kept apart, and the exit code;
+  - stdout and stderr kept apart, and the exit code, 255 included;
   - a `kill -9 $$` reading `signaled` 9;
-  - a missing program answering `ENOENT`;
-  - `dir`;
-  - 1 MiB through `cat` in each direction, which deadlocks without step 6 and is killed by
-    `SIGPIPE` without step 5's writer, if it closes early.
+  - a missing program answering `ENOENT`, one that may not be run `EACCES`, and an empty
+    `argv` `ENOENT`;
+  - arguments passed as they are, with no shell (`printf "%s-%s" "a b" "$c"`);
+  - `dir`, and one that is not there;
+  - `merged` and `inherited`;
+  - output that is not UTF-8 answering `EILSEQ`, and a NUL kept;
+  - 1 MiB in, 1 MiB out and 1 MiB of stderr at once, which never ends when the outputs are
+    read one at a time (checked: it hangs), and 1 MiB to a program that never reads it, which
+    would kill a parent writing it;
+  - 400 captures, after which `/proc/self/fd` holds what it held before and
+    `waitpid (-1, WNOHANG)` says there is no child: the status pipe left open fails the first,
+    and the writer left unwaited the second (both checked). The descriptor limit here is
+    524,288, so running out could not have been the check.
 - **Generator**: the three SplitMix64 values above; `below` never reaches `n`; and over 60,000
   draws each face of `below (6)` lands within 10% of 10,000. With `n` = 3 · 2^61, a third of
   the draws are under 2^61, where taking 63 bits mod `n` would put half of them; this is the
@@ -203,12 +217,12 @@ is the state the rest of the project is in already: §4.16's mapping assumes LP6
 
 1. `std/os` and its test.
 2. `std/rand` and its test.
-3. `std/proc`: `capture` without input, then with input, then `dir`.
+3. `std/proc`: `capture`, its input, `dir` and `stderr`.
 4. STDLIB.md's table. The language server takes `O.get_or`, `O.pid` and `O.little_endian`.
 
-## Decisions requested
+## Decisions
 
-| | options | recommended |
+| | options | taken |
 |---|---|---|
 | modules | one `std/os`; or `os`, `proc`, `rand` | three |
 | process output | text, refusing bytes that are not UTF-8; or bytes | text, until a byte type |

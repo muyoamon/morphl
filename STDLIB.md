@@ -232,7 +232,8 @@ Proposed modules, in the order they can be written:
 | `std/map` | an ordered map (sorted vecs; keys ordered by a `less` given at `new`) | done |
 | `std/mem` | an arena allocator over `raw_alloc`, as `arena.mpl` does | — |
 | `std/test` | a runner for §9's test interface | — |
-| `std/os` | the environment (`get`, `get_or`, `set`, `unset`), the wall clock (`now`) and a monotonic one in nanoseconds (`mono`), `sleep_ms`/`sleep_ns` resumed after a signal, `pid`, the working directory (`cwd`, `chdir`), `little_endian`; OS.md, which also sketches `std/proc` | — |
+| `std/os` | the environment (`get`, `get_or`, `set`, `unset`), the wall clock (`now`) and a monotonic one in nanoseconds (`mono`), `sleep_ms`/`sleep_ns` resumed after a signal, `pid`, the working directory (`cwd`, `chdir`), `little_endian`; OS.md | — |
+| `std/proc` | `capture (argv, input, dir, stderr)`: a program run with no shell, its stdin written by a child of its own, its stdout and stderr read together under `poll` (`stderr` `captured`, `inherited` or `merged`), answering `{tag ok, status, out, err}` with `status` `exited` or `signaled`, or `{tag err, e}` when it could not start; `succeeded` | — |
 | `std/rand` | a SplitMix64 generator, `new (seed)`, with `next`, `below` (unbiased), `range`, `float` and `coin`; `secure` and `seed`, 64 bits from the kernel's `getrandom` | — |
 | `std/result` | `result (T, E)`: `ok`/`err` with `is_ok`, `value_or`, `unwrap` and the rest as methods; `map`, `map_err` | P15 |
 | `std/json` | JSON text read into a value (`parse`, answering `{tag err, msg, pos}` on malformed text) and written back (`text`, or `write` into a `std/str` text); `get`/`at`/`str_or`/`int_or`/`bool_or` read a member as `null` or a default when it is absent or of another kind; `object`/`array_of` builders. A number keeps its text | — |
