@@ -148,17 +148,24 @@ and its tree, is kept until the message is answered and then given back (`take`,
 `give_back`), since a reply holds slices of the text. Files read from disk (go-to-definition
 into another file, rename) are given back once used. Measured over 200 requests on a
 two-file workspace: hover 8.1 → 0.1 KB a request, go-to-definition 12.0 → 0.2, completion
-6.3 → 0.2, document symbols 10.2 → 0.0, an unknown method 0.8 → 0.0, rename 48.9 → 3.8. What
-rename still keeps is prelude lists (its sorted places, the workspace's file list), which the
-prelude cannot free.
+6.3 → 0.2, document symbols 10.2 → 0.0, an unknown method 0.8 → 0.0, rename 48.9 → 3.8 → 0.0.
+The prelude's lists have no `free`, but their cells are laid out as `std/list`'s, so the server
+frees its own the same way (`strs_free`, `strs_rev_free`, `keys_free`, `ins_key` consuming
+what it inserts into): a child's arguments once it has run, with the `int_to_str`s among them
+(`child_json`'s `own`), and rename's file lists and sorted places. A string a reply holds as an
+object's key, which `J.free` leaves, and a refusal's reason (`why`) are `take`n. `std/io`'s
+`c_path`, the NUL-ended copy of a path every open and `unlink` makes, is freed after the call.
+Found with an `LD_PRELOAD` tracer counting live allocations by calling function in the server
+alone — the children are `/proc/self/exe`, which valgrind cannot run, so under massif every
+child failed and rename took its refusal path.
 
 **`zig build test-lsp-memory` keeps it that way** (part of `test-lsp` and `test`). Its
 recording, `lsp/test/memory.in` (`memory.py`), runs rounds of two changes, every kind of
 request, and every fifth round a save and a second document opened, changed whole and closed,
 all checked as they arrive. It asks `morphl/memory` — a request of this server's own, its
 resident size from `/proc/self/status` — after ten rounds and again after forty more, and
-fails when the server grew by 1 MiB or more between: 168 KiB now, 8,040 KiB from the server
-before it freed its messages. Two things it found are fixed: `carry` was moved down only past
+fails when the server grew by 128 KiB or more between: 16 KiB now, 168 KiB before rename's
+lists were freed, 8,040 KiB from the server before it freed its messages. Two things it found are fixed: `carry` was moved down only past
 1 MiB, and input read from a file is rarely drained at a message's end, so it grew to that (64
 KiB now); and `read_file` allocates a buffer for an empty file too, which `release` skips as
 an empty `Str` (`read_text` frees it).

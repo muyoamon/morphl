@@ -178,7 +178,12 @@ $decl tmp_buf $call tmp_name (".mpl")
 $decl tmp_out $call tmp_name (".json")
 $decl tmp_idx $call tmp_name (".idx.json")
 
-$decl unlink $func ($decl p "") $call c_unlink ($call I.c_path (p))
+// The path's NUL-ended copy is given back after the call, as `std/io` does its own.
+$decl unlink $func ($decl p "") {
+  $decl cp  $call I.c_path (p)
+  $decl rc  $call c_unlink (cp)
+  $decl ret $call $primitives.raw_free (cp)
+}.ret
 
 // ----------------------------------------------------------- reading messages
 //
@@ -238,6 +243,30 @@ $decl read_text $func ($decl p "") {
           ($do ($call $primitives.raw_free ($call $primitives.str_ptr (r.v))) "") r.v,
     $case r "")
 }.ret
+
+// A `Pa.pstrs` list's cells given back, as `std/list`'s `free` gives its own (the cells are
+// laid out alike: each tail an `$alloc` of the root's) — and the first `own` strings with them,
+// which are the server's (`int_to_str`'s, say). Nothing may use the list after, nor a list
+// `cons`ed onto it. `rev_free` is `reverse` freeing the cells it reads.
+$fwd strs_free
+$decl strs_free_at $func ($decl xs Pa.pstrs.node, $decl a 0, $decl own 0)
+  $do ($call $primitives.raw_free (a)) ($call strs_free (xs, own))
+$decl strs_free $func ($decl xs Pa.pstrs.node, $decl own 0) $match xs (
+  $case {$prop tag "cons"}
+    $do ($if ($call lt (0, own)) ($call release (xs.head)) ())
+        ($call strs_free_at ($call Pa.pstrs.val (xs.tail), $call $primitives.box_ptr (xs.tail),
+            $call sub (own, 1))),
+  $case xs ()
+)
+$fwd strs_rev_free
+$decl strs_rev_free_at $func ($decl xs Pa.pstrs.node, $decl a 0, $decl acc Pa.pstrs.node)
+  $do ($call $primitives.raw_free (a)) ($call strs_rev_free (xs, acc))
+$decl strs_rev_free $func ($decl xs Pa.pstrs.node, $decl acc Pa.pstrs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call strs_rev_free_at ($call Pa.pstrs.val (xs.tail), $call $primitives.box_ptr (xs.tail),
+        $call Pa.pstrs.cons (xs.head, acc)),
+  $case xs acc
+)
 // A copy of `s` of the server's own, for what is kept past the message `s` is part of.
 $decl own $func ($decl s "")
   $call Co.or_else ($call $primitives.str_from_ptr ($call $primitives.str_ptr (s), $call len (s)),
@@ -699,6 +728,8 @@ $decl taken_v $mut $alloc J.values.node
 $decl take $func ($decl t "", $decl v J.null)
   $do ($set taken_t ($call J.cl.cons (t, $call J.cl.val (taken_t))))
       ($do ($set taken_v ($call J.vl.cons (v, $call J.vl.val (taken_v)))) ())
+// `t` taken, and answered: a string of the server's that something of the reply holds.
+$decl took $func ($decl t "") $do ($call take (t, J.null)) t
 $decl give_go $func ($decl ts J.strs.node, $decl vs J.values.node) $match ts (
   $case {$prop tag "cons"}
     $do ($call J.free_parsed ($call J.vl.head (vs), ts.head))
@@ -717,12 +748,15 @@ $decl give_back $func () {
 }.ret
 
 // A child's answer for the document `uri`, whose text is `text`: the JSON it wrote, or
-// null when it fails. Valid until the message is answered (`take`).
-$decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more Pa.pstrs.node) {
+// null when it fails. Valid until the message is answered (`take`). `more`'s cells are given
+// back once it has run, and its first `own` strings (`strs_free`).
+$decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more Pa.pstrs.node,
+                        $decl own 0) {
   $decl u0  $call unlink (tmp_idx)
   $decl wb  $call write_file (tmp_buf, text)
   $decl p   $call uri_path (uri)
   $decl rc  $call run_child (mode, p, tmp_idx, more)
+  $decl fm  $call strs_free (more, own)
   $decl fp  $call release_path (p, uri)
   $decl out $call read_text (tmp_idx)
   $decl got $call J.parse (out)
@@ -735,7 +769,7 @@ $decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more P
 // which answers the request with null.
 $decl index_of $func ($decl uri "", $decl text "", $decl l 0)
   $call J.items ($call child_json ("--index", uri, text,
-      $call Pa.pstrs.cons ($call $primitives.int_to_str (l), Pa.pstrs.nil)))
+      $call Pa.pstrs.cons ($call $primitives.int_to_str (l), Pa.pstrs.nil), 1))
 
 // Field `k` of an entry, its fields separated by tabs.
 $decl c_tab 9
@@ -1306,7 +1340,7 @@ $decl completion $func ($decl id J.null, $decl ps J.null) {
                  ($call J.items ($call child_json ("--complete", uri, text,
                      $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
                          $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
-                             ch)), Pa.pstrs.nil)))))
+                             ch)), Pa.pstrs.nil)), 2)))
                  J.values.nil
   $decl a    $call J.array_of ()
   $decl w    $call comp_items (xs, a)
@@ -1385,7 +1419,7 @@ $decl signature_help $func ($decl id J.null, $decl ps J.null) {
                  ($call child_json ("--sig", uri, text,
                      $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
                          $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
-                             ch)), Pa.pstrs.nil))))
+                             ch)), Pa.pstrs.nil)), 2))
                  J.null
   $decl sgs  $call J.items ($call J.get (got, "sigs"))
   $decl k    $call J.int_or ($call J.get (got, "active"), 0)
@@ -1428,7 +1462,7 @@ $decl refs_at $func ($decl uri "", $decl text "", $decl ps J.null) {
                  ($call child_json ("--refs", uri, text,
                      $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
                          $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
-                             ch)), Pa.pstrs.nil))))
+                             ch)), Pa.pstrs.nil)), 2))
                  J.null)
 }.ret
 // `<line>\t<col>` of the definition at `site`, `<file>\t<line>\t<col>`, when the file is the
@@ -1590,6 +1624,25 @@ $decl definition $func ($decl id J.null, $decl ps J.null) {
 $decl keys $specialize Pr.list 0
 $decl key_mul 1000000
 
+// A `keys` list's cells given back, as `strs_free` gives a `Pa.pstrs` list's.
+$fwd keys_free
+$decl keys_free_at $func ($decl xs keys.node, $decl a 0)
+  $do ($call $primitives.raw_free (a)) ($call keys_free (xs))
+$decl keys_free $func ($decl xs keys.node) $match xs (
+  $case {$prop tag "cons"}
+    $call keys_free_at ($call keys.val (xs.tail), $call $primitives.box_ptr (xs.tail)),
+  $case xs ()
+)
+$fwd keys_rev_free
+$decl keys_rev_free_at $func ($decl xs keys.node, $decl a 0, $decl acc keys.node)
+  $do ($call $primitives.raw_free (a)) ($call keys_rev_free (xs, acc))
+$decl keys_rev_free $func ($decl xs keys.node, $decl acc keys.node) $match xs (
+  $case {$prop tag "cons"}
+    $call keys_rev_free_at ($call keys.val (xs.tail), $call $primitives.box_ptr (xs.tail),
+        $call keys.cons (xs.head, acc)),
+  $case xs acc
+)
+
 $decl valid_name $func ($decl s "", $decl i 0)
   $if ($call lt (i, $call len (s)))
       ($if ($if ($call eq (i, 0)) ($call Lx.is_ident_start ($call byte (s, i)))
@@ -1627,7 +1680,7 @@ $decl rename_target $func ($decl ps J.null) {
                  ($call child_json ("--refs", u, tx,
                      $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
                          $call Pa.pstrs.cons ($call $primitives.int_to_str (
-                             $call add ($call sub (w.s, w.ls0), 1)), Pa.pstrs.nil))))
+                             $call add ($call sub (w.s, w.ls0), 1)), Pa.pstrs.nil)), 2))
                  J.null
   $decl its  $call J.items (got)
   $decl st0  $match its ($case {$prop tag "cons"} $call J.str_or (its.head, ""), $case its "")
@@ -1659,7 +1712,7 @@ $decl lines_go $func ($decl s "", $decl i 0, $decl start 0, $decl acc Pa.pstrs.n
                $if ($call eq (i, start)) acc
                    ($call Pa.pstrs.cons ($call slice (s, start, i), acc))))
            ($call lines_go (s, $call add (i, 1), start, acc)))
-      ($call Pa.pstrs.reverse ($if ($call eq (i, start)) acc
+      ($call strs_rev_free ($if ($call eq (i, start)) acc
           ($call Pa.pstrs.cons ($call slice (s, start, i), acc)), Pa.pstrs.nil))
 
 // The `.mpl` files under the workspace's root, hidden directories left out: `find`, run
@@ -1669,10 +1722,12 @@ $decl ws_files $func ()
   $if ($call eq_str ($call Co.sval (st.base), "")) Pa.pstrs.nil {
     $decl u0   $call unlink (tmp_lst)
     $decl av   $call array (6, "")
-    $decl w    $call put_all (av, 0, $call Pa.pstrs.cons ("sh", $call Pa.pstrs.cons ("-c",
+    $decl xs   $call Pa.pstrs.cons ("sh", $call Pa.pstrs.cons ("-c",
                    $call Pa.pstrs.cons ("find \"$1\" -name '*.mpl' -not -path '*/.*' > \"$2\" 2>/dev/null",
                    $call Pa.pstrs.cons ("sh", $call Pa.pstrs.cons ($call Co.sval (st.base),
-                   $call Pa.pstrs.cons (tmp_lst, Pa.pstrs.nil)))))))
+                   $call Pa.pstrs.cons (tmp_lst, Pa.pstrs.nil))))))
+    $decl w    $call put_all (av, 0, xs)
+    $decl fx   $call strs_free (xs, 0)
     $decl rc   $call run (av)
     $decl fa   $call $primitives.raw_free ($call $primitives.array_ptr (av))
     // The paths are slices of what `find` wrote, kept until the message is answered.
@@ -1697,12 +1752,18 @@ $decl import_key $func ($decl path "") {
 $decl key_of $func ($decl v J.null)
   $call add ($call mul ($call int_at ($call J.str_or (v, ""), 0), key_mul),
              $call int_at ($call J.str_or (v, ""), 1))
+// `xs` is the caller's to consume: the cells before `k`'s place are read into `acc` and freed,
+// and `acc`'s as it is put back in order.
+$fwd ins_key
+$decl ins_key_at $func ($decl k 0, $decl xs keys.node, $decl a 0, $decl acc keys.node)
+  $do ($call $primitives.raw_free (a)) ($call ins_key (k, xs, acc))
 $decl ins_key $func ($decl k 0, $decl xs keys.node, $decl acc keys.node) $match xs (
   $case {$prop tag "cons"}
     $if ($call lt (xs.head, k))
-        ($call ins_key (k, $call keys.val (xs.tail), $call keys.cons (xs.head, acc)))
-        ($call keys.reverse (acc, $if ($call eq (xs.head, k)) xs ($call keys.cons (k, xs)))),
-  $case xs ($call keys.reverse (acc, $call keys.cons (k, keys.nil)))
+        ($call ins_key_at (k, $call keys.val (xs.tail), $call $primitives.box_ptr (xs.tail),
+            $call keys.cons (xs.head, acc)))
+        ($call keys_rev_free (acc, $if ($call eq (xs.head, k)) xs ($call keys.cons (k, xs)))),
+  $case xs ($call keys_rev_free (acc, $call keys.cons (k, keys.nil)))
 )
 // A file's places, sorted by position and each once.
 $decl keys_of $func ($decl vs J.values.node, $decl acc keys.node) $match vs (
@@ -1730,11 +1791,14 @@ $decl file_ans $func ($decl path "", $decl text "", $decl nm "", $decl site "")
 $decl first_at $func ($decl path "", $decl vs J.values.node) $match vs (
   $case {$prop tag "cons"} {
     $decl r    $call J.str_or (vs.head, "")
-    $decl ret2 $call spliced (path, ":", $call spliced ($call field_at (r, 0, 0), ":",
-                   $call field_at (r, 1, 0)))
+    $decl lc   $call spliced ($call field_at (r, 0, 0), ":", $call field_at (r, 1, 0))
+    $decl ret2 $call spliced (path, ":", lc)
+    $decl f    $call release (lc)
+    $decl t    $call take (ret2, J.null)
   }.ret2,
   $case vs path
 )
+// Kept until the message is answered (`take`), as a refusal's reason must be to be sent.
 $decl why $func ($decl a "", $decl b "", $decl c "", $decl d "") {
   $decl t   $call S.text ()
   $decl w1  $call t.write (a)
@@ -1742,6 +1806,7 @@ $decl why $func ($decl a "", $decl b "", $decl c "", $decl d "") {
   $decl w3  $call t.write (c)
   $decl w4  $call t.write (d)
   $decl ret $call S.copy_out ($call t.view ())
+  $decl tk  $call take (ret, J.null)
 }.ret
 
 // Why a file's answer refuses the rename of `nm`, or "": `top` is whether the definition is
@@ -1801,7 +1866,7 @@ $decl renamed_go $func ($decl text "", $decl ks keys.node, $decl old "", $decl n
   $case ks {
     $decl w      $call t.write ($call slice (text, prev, $call len (text)))
     $decl txt    $call S.copy_out ($call t.view ())
-    $decl places $call keys.reverse (acc, keys.nil)
+    $decl places $call keys_rev_free (acc, keys.nil)
     $decl def    dacc
   }
 )
@@ -1811,16 +1876,19 @@ $decl renamed_go $func ($decl text "", $decl ks keys.node, $decl old "", $decl n
 $decl clash $func ($decl path "", $decl text "", $decl v J.null, $decl site "", $decl old "",
                    $decl nw "") {
   $decl dk   $call add ($call mul ($call int_at (site, 1), key_mul), $call int_at (site, 2))
-  $decl r    $call renamed_go (text, $call keys_of ($call J.items ($call J.get (v, "uses")), keys.nil),
-                 old, nw, 1, 0, 0, 0, dk, $call S.text (), keys.nil, dk)
-  $decl ns   $call why (path, "\t", $call $primitives.int_to_str ($call div (r.def, key_mul)),
-                 $call why ("\t", $call $primitives.int_to_str ($call mod (r.def, key_mul)), "", ""))
+  $decl ks   $call keys_of ($call J.items ($call J.get (v, "uses")), keys.nil)
+  $decl r    $call renamed_go (text, ks, old, nw, 1, 0, 0, 0, dk, $call S.text (), keys.nil, dk)
+  $decl fk   $call keys_free (ks)
+  $decl dl   $call $primitives.int_to_str ($call div (r.def, key_mul))
+  $decl dc   $call $primitives.int_to_str ($call mod (r.def, key_mul))
+  $decl ns   $call why (path, "\t", dl, $call why ("\t", dc, "", ""))
+  $decl fd   $do ($call release (dl)) ($call release (dc))
   $decl v2   $call file_ans (path, r.txt, nw, ns)
   $decl fr   $call release (r.txt)
   $decl xs   $call J.items ($call J.get (v2, "unknown"))
-  $decl ok   $call Co.and ($call Co.not ($call J.is_null (v2)),
-                 $call same_keys ($call keys_of ($call J.items ($call J.get (v2, "uses")), keys.nil),
-                                  r.places))
+  $decl ks2  $call keys_of ($call J.items ($call J.get (v2, "uses")), keys.nil)
+  $decl ok   $call Co.and ($call Co.not ($call J.is_null (v2)), $call same_keys (ks2, r.places))
+  $decl fk2  $do ($call keys_free (ks2)) ($call keys_free (r.places))
   $decl ret  $if ($call Co.not (ok))
                  ($call why ("cannot rename '", old, "' to '", $call why (nw, "': in ", path,
                      ", that changes which definition some name means")))
@@ -1855,7 +1923,9 @@ $decl rename_files $func ($decl ps Pa.pstrs.node, $decl old "", $decl nw "", $de
           $decl w    $call edits_go (us, text, old, nw, a)
           $decl ret3 $match us (
             $case {$prop tag "cons"}
-              $call ch.put ($if ($call eq_str (uri, "")) ($call uri_of (ps.head)) uri,
+              // A key `J.free` leaves: kept for the message (`take`).
+              $call ch.put ($if ($call eq_str (uri, ""))
+                                ($call took ($call uri_of (ps.head))) uri,
                             $call a.build ()),
             $case us ())
         }.ret3 ()
@@ -1863,9 +1933,10 @@ $decl rename_files $func ($decl ps Pa.pstrs.node, $decl old "", $decl nw "", $de
       $decl f    $if ($call eq_str (uri, "")) ($call release (text)) ()
       $decl ret2 $if ($call eq_str (no, ""))
                      ($call rename_files (ps.tail, old, nw, site, top, ch,
-                         $call Pa.pstrs.cons (ps.head, done))) no
+                         $call Pa.pstrs.cons (ps.head, done)))
+                     ($do ($call strs_free (done, 0)) no)
     }.ret2,
-  $case ps ""
+  $case ps $do ($call strs_free (done, 0)) ""
 )
 
 // The workspace's files that may name a top-level `old` of `path`.
@@ -1880,7 +1951,7 @@ $decl may_name $func ($decl fs Pa.pstrs.node, $decl old "", $decl key "", $decl 
     $decl f    $if ($call eq_str (uri, "")) ($call release (text)) ()
     $decl ret2 $call may_name (fs.tail, old, key, $if hit ($call Pa.pstrs.cons (fs.head, acc)) acc)
   }.ret2,
-  $case fs ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
+  $case fs ($call strs_rev_free (acc, Pa.pstrs.nil))
 )
 
 $decl prepare_rename $func ($decl id J.null, $decl ps J.null) {
@@ -1918,12 +1989,15 @@ $decl rename $func ($decl id J.null, $decl ps J.null) {
       $decl no1  $if ($call Co.or ($call Co.not ($call eq_str (no0, "")), same)) no0
                      ($call clash (path, ftxt, v, r.site, r.name, nw))
       $decl ch   $call J.object ()
-      $decl more $if top ($call may_name ($call ws_files (), r.name, $call import_key (path),
-                     Pa.pstrs.nil)) Pa.pstrs.nil
+      $decl fs   $if top ($call ws_files ()) Pa.pstrs.nil
+      $decl ik   $call import_key (path)
+      $decl more $if top ($call may_name (fs, r.name, ik, Pa.pstrs.nil)) Pa.pstrs.nil
+      $decl fl   $do ($call strs_free (fs, 0)) ($call release (ik))
+      $decl up   $call uri_path (r.uri)
+      $decl all  $call Pa.pstrs.cons (path, $call Pa.pstrs.cons (up, more))
       $decl no   $if ($call Co.or ($call Co.not ($call eq_str (no1, "")), same)) no1
-                     ($call rename_files ($call Pa.pstrs.cons (path,
-                         $call Pa.pstrs.cons ($call uri_path (r.uri), more)),
-                         r.name, nw, r.site, top, ch, Pa.pstrs.nil))
+                     ($call rename_files (all, r.name, nw, r.site, top, ch, Pa.pstrs.nil))
+      $decl fa   $do ($call strs_free (all, 0)) ($call release_path (up, r.uri))
       $decl o    $call J.object ()
       $decl o1   $call o.put ("changes", $call ch.build ())
       $decl ov   $call o.build ()
@@ -1945,7 +2019,10 @@ $decl rename $func ($decl id J.null, $decl ps J.null) {
 // next file; and those files, to be removed.
 $decl ws_docs $func ($decl i 0, $decl acc Pa.pstrs.node, $decl fs Pa.pstrs.node)
   $if ($call lt (i, $call docs.length ())) {
-    $decl f    $call tmp_name ($call spliced (".ws", $call $primitives.int_to_str (i), ".mpl"))
+    $decl n    $call $primitives.int_to_str (i)
+    $decl ext  $call spliced (".ws", n, ".mpl")
+    $decl f    $call tmp_name (ext)
+    $decl fe   $do ($call release (n)) ($call release (ext))
     $decl w    $call write_file (f, $call docs.get_or ($call docs.key_at (i), ""))
     $decl ret2 $call ws_docs ($call add (i, 1),
                    $call Pa.pstrs.cons (f, $call Pa.pstrs.cons ($call docs.key_at (i), acc)),
@@ -1990,12 +2067,17 @@ $decl ws_syms $func ($decl xs J.values.node, $decl a abuild) $match xs (
 $decl workspace_symbols $func ($decl id J.null, $decl ps J.null) {
   $decl q    $call J.str_or ($call J.get (ps, "query"), "")
   $decl od   $call ws_docs (0, Pa.pstrs.nil, Pa.pstrs.nil)
-  $decl prs  $call ws_disk ($call ws_files (), od.pairs)
-  $decl np   $call div ($call Pa.pstrs.length (prs, 0), 2)
+  $decl fs   $call ws_files ()
+  $decl prs  $call ws_disk (fs, od.pairs)
+  $decl np   $call $primitives.int_to_str ($call div ($call Pa.pstrs.length (prs, 0), 2))
+  // `child_json` gives back the cells, `prs`'s copy among them, and the strings here after.
   $decl got  $call child_json ("--wsym", "", "",
-                 $call Pa.pstrs.cons (q, $call Pa.pstrs.cons ($call $primitives.int_to_str (np),
+                 $call Pa.pstrs.cons (q, $call Pa.pstrs.cons (np,
                      $call Pa.pstrs.reverse (prs, Pa.pstrs.nil))))
   $decl rm   $call drop_files (od.files)
+  $decl fr   $do ($call release (np))
+                 ($do ($call strs_free (fs, 0))
+                      ($do ($call strs_free (prs, 0)) ($call strs_free (od.files, 0))))
   $decl a    $call J.array_of ()
   $decl w    $call ws_syms ($call J.items (got), a)
   $decl ret  $call respond (id, $call a.build ())

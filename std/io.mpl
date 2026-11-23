@@ -235,22 +235,31 @@ $decl fd_writer $func ($decl fd 0) {
 //   $decl txt $call I.read_all (o.v)
 //
 // A path is a `Str`, and C wants it ended by a NUL, which a `Str` may hold anywhere (§3.1);
-// one with a NUL inside names the file up to it.
+// one with a NUL inside names the file up to it. The copy is the root's raw memory, given
+// back with `raw_free` once the call that wanted it has returned.
 $decl c_path $func ($decl p "") $call $primitives.str_ptr ($call concat (p, "\u{0}"))
 
 $decl open_read $func ($decl path "", $decl cap 4096) {
-  $decl fd  $call c_open ($call c_path (path), o_rdonly)
+  $decl cp  $call c_path (path)
+  $decl fd  $call c_open (cp, o_rdonly)
+  // `errno` is read before `free`, which may set it.
+  $decl e   $if ($call lt (fd, 0)) ($call errno ()) 0
+  $decl fc  $call $primitives.raw_free (cp)
   $decl ret $if ($call lt (fd, 0))
-      ($union ($call fail ($call errno ()), { $prop tag "ok"  $decl v $alloc $call fd_reader (0) }))
+      ($union ($call fail (e), { $prop tag "ok"  $decl v $alloc $call fd_reader (0) }))
       ($union ({ $prop tag "ok"  $decl v $alloc $call fd_reader (fd, cap) }, $call fail (0)))
 }.ret
 
 // Created if it is not there and truncated if it is, readable and writable by its owner
 // and readable by others (0644, less the umask).
 $decl open_write $func ($decl path "") {
-  $decl fd  $call c_creat ($call c_path (path), mode_rw)
+  $decl cp  $call c_path (path)
+  $decl fd  $call c_creat (cp, mode_rw)
+  // `errno` is read before `free`, which may set it.
+  $decl e   $if ($call lt (fd, 0)) ($call errno ()) 0
+  $decl fc  $call $primitives.raw_free (cp)
   $decl ret $if ($call lt (fd, 0))
-      ($union ($call fail ($call errno ()), { $prop tag "ok"  $decl v $alloc $call fd_writer (0) }))
+      ($union ($call fail (e), { $prop tag "ok"  $decl v $alloc $call fd_writer (0) }))
       ($union ({ $prop tag "ok"  $decl v $alloc $call fd_writer (fd) }, $call fail (0)))
 }.ret
 
@@ -302,6 +311,7 @@ $decl open_append $func ($decl path "") {
   $decl fd   $if make ($call c_creat (p, mode_rw)) fd0
   // Read straight after the call that set it: the open's, or the create's.
   $decl e    $if ($call lt (fd, 0)) ($if make ($call errno ()) e0) 0
+  $decl fp   $call $primitives.raw_free (p)
   $decl ret  $if ($call lt (fd, 0))
       ($union ($call fail (e), { $prop tag "ok"  $decl v $alloc $call fd_writer (0) }))
       ($union ({ $prop tag "ok"  $decl v $alloc $call fd_writer (fd) }, $call fail (0)))

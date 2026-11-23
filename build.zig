@@ -1484,8 +1484,9 @@ pub fn build(b: *std.Build) void {
         // freed), so a leak per keystroke is a server that grows all day. `lsp/test/memory.py`'s
         // recording asks `morphl/memory`, the server's resident size, after ten warm-up rounds of
         // changes, every kind of request, a save and a document opened and closed, and again after
-        // forty more; the step fails when it grew by 1 MiB or more between. 168 KiB when it was
-        // written, and 8,040 KiB from the server before it gave its messages back (6449951).
+        // forty more; the step fails when it grew by 128 KiB or more between. 16 KiB since rename
+        // and `std/io` gave their lists and paths back, 168 KiB before, and 8,040 KiB from the
+        // server before it gave its messages back (6449951).
         const mem_step = b.step("test-lsp-memory", "A recorded LSP session must not grow the server");
         const mem = b.addSystemCommand(&.{ "sh", "-c",
             \\out=$("$0" < "$1") || exit 1
@@ -1498,7 +1499,7 @@ pub fn build(b: *std.Build) void {
         mem.setName("an LSP session's memory");
         mem.addFileArg(lsp_bin);
         mem.addFileArg(b.path("lsp/test/memory.in"));
-        mem.addArg("1024");
+        mem.addArg("128");
         mem.step.dependOn(&lsp_build.step);
         mem.has_side_effects = true;
         mem.expectExitCode(0);
