@@ -230,6 +230,7 @@ Proposed modules, in the order they can be written:
 | `std/io` | `print_line`, reading and writing whole files and lines, over the platform group; streams — `stdin`/`stdout`/`stderr`, files (`open_read`, `open_write`, `open_append`, `close`), in-memory readers and writers, `line_reader`'s `read_line` over any reader (optionally dropping a `\r` before the newline), `write_line`, `read_all` and `copy` as bounded templates, `writer`/`reader` trait objects for a choice made at run time | — |
 | `std/vec` | a growable vector over `array` | P3 |
 | `std/map` | an ordered map (sorted vecs; keys ordered by a `less` given at `new`) | done |
+| `std/hashmap` | a map by hashing: `$specialize HM.map (<key>, <value>)`, then `new (khash, keq)`; `put`, `get`, `get_or`, `has` and `remove` O(1) expected, the entries dense and in no order (`key_at`, `value_at`, `keys`, `values`), the index linear probing with backward-shift removal; `str_hash` (FNV-1a) and `int_hash`, every hash mixed by SplitMix64's finaliser | done |
 | `std/mem` | an arena allocator over `raw_alloc`, as `arena.mpl` does | — |
 | `std/test` | a runner for §9's test interface | — |
 | `std/os` | the environment (`get`, `get_or`, `set`, `unset`), the wall clock (`now`) and a monotonic one in nanoseconds (`mono`), `sleep_ms`/`sleep_ns` resumed after a signal, `pid`, the working directory (`cwd`, `chdir`), `little_endian`; OS.md | — |

@@ -92,6 +92,7 @@ declare -A refused=(
   [override_diag_util]="override_diag's module, whose \$specialize specialises itself"
   [name_clash]="test-reject: two files lowering would give one module name (BUILD.md's B1)"
   [main_params]="test-stage2: mplc refuses a main with parameters"
+  [extern_twice]="test-stage2: mplc refuses one C symbol two \$externs declare differently"
 )
 # Programs the checker must refuse although stage 0 runs them, and the text its first
 # diagnostic carries: a rule only the checker has. A lifted copy looks up `<name>@lift`

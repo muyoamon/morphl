@@ -1411,9 +1411,10 @@ pub fn build(b: *std.Build) void {
             // The runtime never frees (BOOTSTRAP §3), so leak reports are noise.
             if (asan) r.setEnvironmentVariable("ASAN_OPTIONS", "detect_leaks=0:detect_stack_use_after_return=1");
             r.has_side_effects = true;
-            // build, core, fmt, io, json, list, map, mem, os, proc, rand, result, seq, str, vec.
-            r.addCheck(.{ .expect_stdout_exact = "7\n17\n35\n31\n20\n29\n17\n13\n22\n21\n15\n10\n40\n49\n32\n" });
-            r.addCheck(.{ .expect_stderr_match = "mplc test: 15 passed, 0 failed\n" });
+            // build, core, fmt, hashmap, io, json, list, map, mem, os, proc, rand, result, seq,
+            // str, vec.
+            r.addCheck(.{ .expect_stdout_exact = "7\n17\n35\n17\n31\n20\n29\n17\n13\n22\n21\n15\n10\n40\n49\n32\n" });
+            r.addCheck(.{ .expect_stderr_match = "mplc test: 16 passed, 0 failed\n" });
             r.addCheck(.{ .expect_term = .{ .exited = 0 } });
             r.step.dependOn(prev);
             prev = &r.step;
@@ -1767,7 +1768,8 @@ pub fn build(b: *std.Build) void {
         "stage1/tyio.mpl",    "stage1/ir.mpl",    "stage1/infer.mpl",  "stage1/verify.mpl",
         "stage1/lower.mpl",   "stage1/emit.mpl",  "stage1/compiler.mpl", "stage1/drive.mpl",
         "std/build.mpl",
-        "std/core.mpl",       "std/fmt.mpl",      "std/io.mpl",        "std/json.mpl",
+        "std/core.mpl",       "std/fmt.mpl",      "std/hashmap.mpl",   "std/io.mpl",
+        "std/json.mpl",
         "std/list.mpl",       "std/map.mpl",      "std/mem.mpl",       "std/os.mpl",
         "std/proc.mpl",       "std/rand.mpl",     "std/result.mpl",    "std/seq.mpl",
         "std/str.mpl",        "std/test.mpl",     "std/vec.mpl",
