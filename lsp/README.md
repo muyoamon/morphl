@@ -102,11 +102,16 @@ language-servers = ["morphl-lsp"]
 
 The compiled runtime frees nothing a program does not `$free` (SPEC §7.6), and a check is
 nearly all garbage, so a server that checked in its own process would grow with every
-keystroke. So each check is a **process of its own**: the server writes the document to
-a temporary file in `$XDG_RUNTIME_DIR` (or `/tmp`) and runs itself as
+keystroke. So each check is a **process of its own**: the server runs itself as
 `morphl-lsp --check <buffer> <path> <out> [roots…]`, which checks the buffer as the
 file `<path>` and writes every diagnostic to `<out>` as JSON (`std/json`). The process's
-exit gives all of it back.
+exit gives all of it back. The server passes `/dev/stdin` and `/dev/stdout` as `<buffer>` and
+`<out>` and runs the child through `std/proc`'s `capture`, which writes the document to its
+stdin and reads the answer off its stdout, so no file is written per request; every child
+below is run the same way. It used to be a pair of temporary files in `$XDG_RUNTIME_DIR`,
+written, read back and unlinked each time; that directory is memory, and the two take the
+same time (hover and a check of `types.mpl` both about 0.19s either way), so what went is
+the files and their names, not time. A child run by hand takes files as ever.
 
 **A change is checked once the input is quiet.** A check of a large file takes most of a
 second, and the server used to run one for each `didChange` before reading the next message,
@@ -248,7 +253,8 @@ where it is in the document, marked as written (kind 3), and every other use as 
 a use does not say whether it reads or writes. **Workspace symbols** are one child for the
 whole workspace, `--wsym <buffer> <path> <out> <query> <n> [<label> <file>]… [roots…]`: every
 `.mpl` file under the root (the `find` rename uses) and every open document, which is written
-to a file of its own for it, since the editor's text is not the disk's. It parses each and
+to a file of its own in `$XDG_RUNTIME_DIR` (or `/tmp`) for it, since the editor's text is not
+the disk's — the one child that reads documents from files. It parses each and
 answers the names `--symbols` would list whose name holds the query's characters in order,
 case aside, each with its block as its container, at most 500, its columns already in UTF-16
 units, so the server reads no file. A query over this repository's 347 files takes 0.3s.
@@ -261,8 +267,8 @@ a form starts and not where it ends.
 each file: every place the file writes the name, classed by what `C.infer_uses` says is
 there — a use of the definition at `<file>:<line>:<col>`, a field of a value, another
 definition's, or nothing at all. The files asked are the definition's, the document, and, for
-a file's top-level name, each `.mpl` under the workspace's root (`find`, hidden directories
-left out) that holds the name and an import ending in the definition's base name — the open
+a file's top-level name, each `.mpl` under the workspace's root (`find`, run by
+`P.capture`, hidden directories left out) that holds the name and an import ending in the definition's base name — the open
 document's text where there is one, the disk's elsewhere. It answers a `WorkspaceEdit`, or an
 error saying why not:
 

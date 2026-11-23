@@ -10,7 +10,8 @@
 // The answer is `{tag ok, status, out, err}`, or `{tag err, e <errno>}` when the program could
 // not be started — `ENOENT` (2) for one that is not there, `EACCES` (13) for one that may not
 // be run — or the output is not UTF-8 (`EILSEQ`, 84). `status` is `{tag exited, code}` or
-// `{tag signaled, sig}`. The strings are the caller's, the root's raw memory.
+// `{tag signaled, sig}`. The strings are the caller's, the root's raw memory — but an empty one
+// is the literal `""`, so give back only one that is not empty.
 //
 // Over `$extern` (§4.16): pipes, `fork`, `execvp` and `waitpid`, with both outputs read under
 // `poll`, since reading one and then the other stops for good once the child fills the other
@@ -239,11 +240,17 @@ $decl pump $func ($decl pf 0, $decl ofd 0, $decl efd 0, $decl ot S.proto_text,
   $if ($call C.and ($call lt (ofd, 0), $call lt (efd, 0))) ()
       ($call pump_next (pf, ot, et, buf, $call pump_once (pf, ofd, efd, ot, et, buf)))
 
-// A text's bytes as a `Str` of its own, or `none` when they are not UTF-8.
+// A text's bytes as a `Str` of its own, or `none` when they are not UTF-8. Nothing is
+// allocated for no bytes, so an empty one is the literal `""`.
 $decl text_str $func ($decl t S.proto_text) {
   $decl v   $call t.view ()
-  $decl ret $call str_from_ptr ($call S.view_addr (v), $call S.view_len (v))
+  $decl n   $call S.view_len (v)
+  $decl ret $if ($call eq (n, 0)) ($call C.some (""))
+                ($call str_from_ptr ($call S.view_addr (v), n))
 }.ret
+// One of `text_str`'s strings given back: an empty one is a literal.
+$decl give_back $func ($decl s "")
+  $if ($call eq ($call len (s), 0)) () ($do ($call raw_free ($call str_ptr (s))) ())
 
 // ----------------------------------------------------------------- capture
 
@@ -278,9 +285,8 @@ $decl collected $func ($decl pid 0, $decl wpid 0, $decl outr 0, $decl errr 0, $d
   $decl ret $if ($call lt (0, werr)) ($call not_run (werr)) ($match o (
       $case {$prop tag "some"} $match e (
           $case {$prop tag "some"} $call ran ($call status_of (st), o.v, e.v),
-          $case e $do ($call raw_free ($call str_ptr (o.v))) ($call not_run (e_ilseq))),
-      $case o $do ($match e ($case {$prop tag "some"} $call raw_free ($call str_ptr (e.v)),
-                             $case e 0))
+          $case e $do ($call give_back (o.v)) ($call not_run (e_ilseq))),
+      $case o $do ($match e ($case {$prop tag "some"} $call give_back (e.v), $case e ()))
                   ($call not_run (e_ilseq))))
 }.ret
 

@@ -31,6 +31,7 @@ $decl Lx $import "lexer"
 $decl Pr $import "prelude"
 $decl M  $import "std/map"
 $decl O  $import "std/os"
+$decl P  $import "std/proc"
 $decl S  $import "std/str"
 
 $decl array $primitives.array
@@ -150,9 +151,10 @@ $decl st {
   $decl base  $mut $alloc ""
 }
 
-// Where a check's text and answer go, one pair per server: in `$XDG_RUNTIME_DIR`, which
-// only its user can reach, since a name another user could guess and link elsewhere would
-// have `write_file` write through the link; `/tmp` when it is not set.
+// Where workspace symbols' `--wsym` child finds the open documents, one file each (`ws_docs`;
+// every other child reads its document on stdin): in `$XDG_RUNTIME_DIR`, which only its user
+// can reach, since a name another user could guess and link elsewhere would have `write_file`
+// write through the link; `/tmp` when it is not set.
 $decl tmp_dir $call O.get_or ("XDG_RUNTIME_DIR", "/tmp")
 // `<dir>/morphl-lsp-<pid><ext>`.
 $decl tmp_name $func ($decl ext "") {
@@ -163,9 +165,6 @@ $decl tmp_name $func ($decl ext "") {
   $decl w4  $call t.write (ext)
   $decl ret $call S.copy_out ($call t.view ())
 }.ret
-$decl tmp_buf $call tmp_name (".mpl")
-$decl tmp_out $call tmp_name (".json")
-$decl tmp_idx $call tmp_name (".idx.json")
 
 // The path's NUL-ended copy is given back after the call, as `std/io` does its own.
 $decl unlink $func ($decl p "") {
@@ -563,26 +562,38 @@ $decl put_all $func ($decl av $call array (0, ""), $decl i 0, $decl xs Pa.pstrs.
   $case xs ()
 )
 // `/proc/self/exe <mode> <buffer> <path> <out> <args…> <roots…>`, the mode `--check` or
-// `--index`, which takes the line as its one argument.
-$decl child_argv $func ($decl mode "", $decl path "", $decl out "", $decl more Pa.pstrs.node) {
+// `--index`, which takes the line as its one argument. The buffer is the child's stdin and
+// its answer its stdout, which `P.capture` writes and reads: no file is written per request.
+$decl child_argv $func ($decl mode "", $decl path "", $decl more Pa.pstrs.node) {
   $decl rs  $call Pa.pstrs.val (st.roots)
   $decl nm  $call Pa.pstrs.length (more, 0)
   $decl av  $call array ($call add (5, $call add (nm, $call Pa.pstrs.length (rs, 0))), "")
   $decl w1  $call put_at (av, 0, "/proc/self/exe")
   $decl w2  $call put_at (av, 1, mode)
-  $decl w3  $call put_at (av, 2, tmp_buf)
+  $decl w3  $call put_at (av, 2, "/dev/stdin")
   $decl w4  $call put_at (av, 3, path)
-  $decl w5  $call put_at (av, 4, out)
+  $decl w5  $call put_at (av, 4, "/dev/stdout")
   $decl w6  $call put_all (av, 5, more)
   $decl w7  $call put_all (av, $call add (5, nm), rs)
   $decl ret av
 }.ret
-// The child run, its exit status as `run` answers it; the arguments' array given back.
-$decl run_child $func ($decl mode "", $decl path "", $decl out "", $decl more Pa.pstrs.node) {
-  $decl av  $call child_argv (mode, path, out, more)
-  $decl rc  $call run (av)
+// The child run over `text`: what it printed, the server's own (`release`), and its exit
+// status — 128 plus the signal that ended it, as a shell reports one, or -1 when it could not
+// be started. Its stderr and the arguments' array are given back.
+$decl child_ran $func ($decl o "", $decl c 0) { $decl out o  $decl code c }
+$decl run_child $func ($decl mode "", $decl path "", $decl text "", $decl more Pa.pstrs.node) {
+  $decl av  $call child_argv (mode, path, more)
+  $decl r   $call P.capture (av, text)
   $decl f   $call $primitives.raw_free ($call $primitives.array_ptr (av))
-  $decl ret rc
+  $decl ret $match r (
+    $case {$prop tag "ok"} {
+      $decl fe   $call release (r.err)
+      $decl st   r.status
+      $decl ret2 $call child_ran (r.out, $match st (
+                     $case {$prop tag "exited"} st.code,
+                     $case {$prop tag "signaled"} $call add (128, st.sig)))
+    }.ret2,
+    $case r $call child_ran ("", -1))
 }.ret
 
 $decl failed_msg $func ($decl code 0) {
@@ -604,12 +615,10 @@ $decl publish $func ($decl uri "", $decl ds J.null) {
 // saying it failed. What the checker wrote is given back after, and its tree: the reply holds
 // its messages.
 $decl check_text $func ($decl uri "", $decl path "", $decl text "") {
-  $decl u0   $call unlink (tmp_out)
-  $decl wb   $call write_file (tmp_buf, text)
-  $decl rc   $call run_child ("--check", path, tmp_out, Pa.pstrs.nil)
-  $decl code $match rc ($case {$prop tag "some"} rc.v, $case rc -1)
-  // None read parses as no value, which is a failure too.
-  $decl out  $call read_text (tmp_out)
+  $decl rc   $call run_child ("--check", path, text, Pa.pstrs.nil)
+  $decl code rc.code
+  // Nothing printed parses as no value, which is a failure too.
+  $decl out  rc.out
   $decl got  $call J.parse (out)
   $decl a    $call J.array_of ()
   $decl w    $match got (
@@ -738,13 +747,11 @@ $decl give_back $func () {
 // back once it has run, and its first `own` strings (`strs_free`).
 $decl child_json $func ($decl mode "", $decl uri "", $decl text "", $decl more Pa.pstrs.node,
                         $decl own 0) {
-  $decl u0  $call unlink (tmp_idx)
-  $decl wb  $call write_file (tmp_buf, text)
   $decl p   $call uri_path (uri)
-  $decl rc  $call run_child (mode, p, tmp_idx, more)
+  $decl rc  $call run_child (mode, p, text, more)
   $decl fm  $call strs_free (more, own)
   $decl fp  $call release_path (p, uri)
-  $decl out $call read_text (tmp_idx)
+  $decl out rc.out
   $decl got $call J.parse (out)
   $decl ret $match got (
     $case {$prop tag "ok"} $do ($call take (out, got.v)) got.v,
@@ -1701,23 +1708,14 @@ $decl lines_go $func ($decl s "", $decl i 0, $decl start 0, $decl acc Pa.pstrs.n
       ($call strs_rev_free ($if ($call eq (i, start)) acc
           ($call Pa.pstrs.cons ($call slice (s, start, i), acc)), Pa.pstrs.nil))
 
-// The `.mpl` files under the workspace's root, hidden directories left out: `find`, run
-// through `sh` to write its answer to a file, since §8's `run` answers only the status.
-$decl tmp_lst $call tmp_name (".lst")
+// The `.mpl` files under the workspace's root, hidden directories left out: what `find`
+// prints, its complaints about unreadable directories dropped.
 $decl ws_files $func ()
   $if ($call eq_str ($call Co.sval (st.base), "")) Pa.pstrs.nil {
-    $decl u0   $call unlink (tmp_lst)
-    $decl av   $call array (6, "")
-    $decl xs   $call Pa.pstrs.cons ("sh", $call Pa.pstrs.cons ("-c",
-                   $call Pa.pstrs.cons ("find \"$1\" -name '*.mpl' -not -path '*/.*' > \"$2\" 2>/dev/null",
-                   $call Pa.pstrs.cons ("sh", $call Pa.pstrs.cons ($call Co.sval (st.base),
-                   $call Pa.pstrs.cons (tmp_lst, Pa.pstrs.nil))))))
-    $decl w    $call put_all (av, 0, xs)
-    $decl fx   $call strs_free (xs, 0)
-    $decl rc   $call run (av)
-    $decl fa   $call $primitives.raw_free ($call $primitives.array_ptr (av))
-    // The paths are slices of what `find` wrote, kept until the message is answered.
-    $decl ls   $call read_text (tmp_lst)
+    $decl r    $call P.capture ($array ("find", $call Co.sval (st.base), "-name", "*.mpl", "-not",
+                   "-path", "*/.*"))
+    $decl ls   $match r ($case {$prop tag "ok"} $do ($call release (r.err)) r.out, $case r "")
+    // The paths are slices of what `find` printed, kept until the message is answered.
     $decl tk   $call take (ls, J.null)
     $decl ret2 $call lines_go (ls, 0, 0, Pa.pstrs.nil)
   }.ret2
@@ -2239,10 +2237,6 @@ $decl closed $func ($decl ps J.null) {
 
 // LSP's `exit`: 0 after a `shutdown`, 1 without one, through BOOTSTRAP §2's `exit`.
 $decl leave $func () {
-  $decl u1  $call unlink (tmp_buf)
-  $decl u2  $call unlink (tmp_out)
-  $decl u3  $call unlink (tmp_idx)
-  $decl u4  $call unlink (tmp_lst)
   $decl f   $call I.stdout.flush ()
   $decl ret $call exit ($if ($call Co.bval (st.down)) 0 1)
 }.ret

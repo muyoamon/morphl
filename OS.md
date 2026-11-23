@@ -171,9 +171,10 @@ SplitMix64 from seed 0 answers `-2152535657050944081`, `7960286522194355700`,
 
 - **The language server** takes `O.get_or` for its `env_or`. Its `env_or` passes an
   `I.c_path` copy it never frees, a few bytes once at startup. It also takes `O.pid` and
-  `O.little_endian`. Its children could later answer on stdout through `P.capture` instead
-  of a temporary file, which drops a write, a read and an unlink per request, but that is a
-  change of its own, with a measurement.
+  `O.little_endian`. Its children now read their document on stdin and answer on stdout
+  through `P.capture`, and `find` is captured rather than run through `sh` into a file. The
+  measurement said time is not the gain — hover and a check of `types.mpl` take about 0.19s
+  either way, since `$XDG_RUNTIME_DIR` is memory — but no file is written per request.
 - **`run` stays in the root.** The compiler calls it and runs under stage 0, which has no
   `$extern`.
 - **STDLIB.md's D1 table** gains the three rows.
