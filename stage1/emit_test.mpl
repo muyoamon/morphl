@@ -677,5 +677,15 @@ $decl t83 $call check ("a receiver's member call takes its environment from the 
 $decl rc_c $call compile ("$decl mk $func ($decl n 0) { $decl o { $decl v n  $prop down $func ($decl k 0) $if ($call lt (k, 1)) o.v ($call o.up ($call sub (k, 1)))  $prop up $func ($decl k 0) $call o.down (k) }  $decl ret o }.ret  $decl main $func () $call ($call mk (7)).down (10)")
 $decl t84 $call check ("...but not one in a cycle of tail calls, which must be a jump",
   $if ($call has (rc_c.code, "_e; mpl_env")) ($call has (rc_c.code, "sizeof(mpl_env")) false)
+// A member that calls itself passes its own environment on, to a call that returns before it
+// does or, in tail position, to its own loop: that lets nothing out, so a sibling calling it
+// still uses the frame. It used to count as letting the environment out, and every call into
+// a recursive member — `std/map`'s `find`, from `has` — left eight bytes on the heap.
+$decl rs_c $call compile ("$decl mk $func ($decl n 0) { $decl o { $decl v n  $prop sum $func ($decl k 0) $if ($call lt (k, 1)) 0 ($call add (k, $call o.sum ($call sub (k, 1))))  $prop find $func ($decl k 0) $if ($call lt (k, o.v)) ($call o.find ($call add (k, 1))) k  $prop both $func () $call add ($call o.sum (4), $call o.find (0)) }  $decl ret o }.ret  $decl main $func () { $decl o $call mk (3)  $decl ret $call o.both () }.ret")
+$decl t85 $call check ("...nor one calling a member that calls itself",
+  $if ($call eq_int (rs_c.nerrs, 0))
+      ($if ($call has (rs_c.code, "_e; mpl_env")) ($call not ($call has (rs_c.code, "sizeof(mpl_env")))
+           false)
+      false)
 
 $decl done $call nl ("all C backend tests passed")

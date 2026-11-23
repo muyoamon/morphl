@@ -3612,6 +3612,13 @@ $decl lets_env_slots $func ($decl xs IR.bslots.node, $decl fi 0) $match xs (
         ($call lets_env_slots ($call IR.bslots.val (xs.tail), fi)),
   $case xs false
 )
+// A callee: the closure over this very function, called where it stands, hands its
+// environment only to a call that returns before this one does (or is this one's loop,
+// §7.7), so it lets nothing out. A recursive member called through its receiver is one:
+// counted as letting its environment out, every call into it from another member built that
+// environment on the heap and never freed it, eight bytes a `std/map` `has`.
+$decl lets_env_callee $func ($decl c IR.proto_expr, $decl fi 0)
+  $if ($call is_self_closure (c, fi)) false ($call lets_env_out (c, fi))
 // Whether `e`, in the body of function `fi`, may let that function's environment out: the
 // walk `news_of` makes, and a `$func` literal's own body is not entered.
 $decl lets_env_out $func ($decl e IR.proto_expr, $decl fi 0) $match e (
@@ -3640,7 +3647,7 @@ $decl lets_env_out $func ($decl e IR.proto_expr, $decl fi 0) $match e (
     ($if ($call lets_env_out ($call IR.eval (e.then), fi)) true
          ($call lets_env_out ($call IR.eval (e.els), fi))),
   $case {$prop tag "call"}
-    $if ($call lets_env_out ($call IR.eval (e.callee), fi)) true
+    $if ($call lets_env_callee ($call IR.eval (e.callee), fi)) true
         ($call lets_env_list ($call IR.exprs.val (e.args), fi)),
   $case {$prop tag "group"}   ($call lets_env_list ($call IR.exprs.val (e.items), fi)),
   $case {$prop tag "block"}   ($call lets_env_slots ($call IR.bslots.val (e.slots), fi)),
