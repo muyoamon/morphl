@@ -59,6 +59,7 @@ def round_(k):
     req("textDocument/documentHighlight", doc(at(1, "f (2")))
     req("textDocument/documentSymbol", {"textDocument": {"uri": uri}})
     req("textDocument/foldingRange", {"textDocument": {"uri": uri}})
+    req("textDocument/semanticTokens/full", {"textDocument": {"uri": uri}})
     req("textDocument/signatureHelp", doc(at(2, "3")))
     req("textDocument/prepareRename", doc(at(1, "f (2")))
     req("textDocument/rename", dict(doc(at(1, "f (2")), newName="k"))

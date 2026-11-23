@@ -1068,6 +1068,292 @@ $decl fold_mode $func () {
   $decl ret ()
 }.ret
 
+// `--semtok <buffer> <path> <out> <roots…>`: the buffer's semantic tokens, a flat JSON array
+// of `line, col, len, type, mods` per token, by line and byte column from 1 and in bytes, in
+// order. Keywords, literals and comments come from the text; a name is classed by its
+// definition — the site `C.infer_uses` gives it, looked up among the binders of the file it
+// is in (`sem_kinds`), parsed for it — and marked a declaration where it is its own site.
+// A name the root block binds has no site, and is a library function after a `$call` and a
+// library value otherwise. A buffer that does not parse has no names classed.
+// The types, LSP's legend in `semtok_legend`'s order; the modifiers are bits.
+$decl sk_namespace 0
+$decl sk_type      1
+$decl sk_tparam    2
+$decl sk_param     3
+$decl sk_variable  4
+$decl sk_property  5
+$decl sk_function  6
+$decl sk_method    7
+$decl sk_keyword   8
+$decl sk_string    9
+$decl sk_number    10
+$decl sk_comment   11
+$decl sm_decl      1
+$decl sm_library   2
+
+$decl sem_tok $func ($decl l 0, $decl c 0, $decl n 0, $decl t 0, $decl m 0)
+  { $decl line l  $decl col c  $decl len n  $decl ty t  $decl mods m }
+$decl sem_toks $specialize Pr.list ($call sem_tok (0, 0, 0, 0, 0))
+$decl kmap $specialize M.map ("", 0)
+$decl smap $specialize M.map ("", "")
+
+// Each binder of file `f` by its name's `<file>\t<line>\t<col>`: `ctx` 1 among a `$func`'s
+// parameters, 2 among a `$template`'s generics.
+$decl sem_key $func ($decl f "", $decl l 0, $decl c 0)
+  $call spliced (f, "\t", $call spliced ($call $primitives.int_to_str (l), "\t",
+      $call $primitives.int_to_str (c)))
+$decl init_kind $func ($decl init Pa.proto_node)
+  $if ($call Pa.is_kw (init, "func")) sk_function
+  ($if ($call Pa.is_kw (init, "import")) sk_namespace
+  ($if ($call Pa.is_kw (init, "template")) sk_type sk_variable))
+$decl binder_kind $func ($decl n Pa.proto_node, $decl ctx 0)
+  $if ($call eq (ctx, 1)) sk_param ($if ($call eq (ctx, 2)) sk_tparam
+  ($if ($call Pa.is_kw (n, "fwd")) sk_function
+  ($if ($call Pa.is_kw (n, "prop"))
+       ($if ($call Pa.is_kw ($call Pa.operand (n, 1), "func")) sk_method sk_property)
+       ($call init_kind ($call Pa.operand (n, 1))))))
+$decl kind_put $func ($decl m ($call kmap.new (S.less)), $decl f "", $decl nm Pa.proto_node,
+                      $decl k 0)
+  $call m.put ($call sem_key (f, ($call Pr.span_of (nm)).line, ($call Pr.span_of (nm)).col), k)
+$fwd sem_kinds
+$decl sem_kinds_list $func ($decl m ($call kmap.new (S.less)), $decl f "", $decl xs Pa.nodes.node,
+                            $decl ctx 0) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call sem_kinds (m, f, xs.head, ctx)) ($call sem_kinds_list (m, f,
+                                                    $call Pa.nodes.val (xs.tail), ctx)),
+  $case xs ()
+)
+$decl sem_kinds $func ($decl m ($call kmap.new (S.less)), $decl f "", $decl n Pa.proto_node,
+                       $decl ctx 0) $match n (
+  $case {$prop tag "form"} {
+    $decl k    n.keyword
+    $decl ops  $call Pa.nodes.val (n.operands)
+    $decl bind $call Co.or ($call eq_str (k, "decl"),
+                            $call Co.or ($call eq_str (k, "prop"), $call eq_str (k, "fwd")))
+    $decl ret  $if bind
+        ($do ($call kind_put (m, f, $call Pa.operand (n, 0), $call binder_kind (n, ctx)))
+             ($match ops ($case {$prop tag "cons"}
+                              $call sem_kinds_list (m, f, $call Pa.nodes.val (ops.tail), 0),
+                          $case ops ())))
+        ($if ($call eq_str (k, "func"))
+             ($do ($call sem_kinds (m, f, $call Pa.operand (n, 0), 1))
+                  ($call sem_kinds (m, f, $call Pa.operand (n, 1), 0)))
+        ($if ($call eq_str (k, "template"))
+             ($do ($call sem_kinds (m, f, $call Pa.operand (n, 0), 2))
+                  ($call sem_kinds (m, f, $call Pa.operand (n, 1), 0)))
+             ($call sem_kinds_list (m, f, ops, 0))))
+  }.ret,
+  $case {$prop tag "group"} $call sem_kinds_list (m, f, $call Pa.nodes.val (n.items), ctx),
+  $case {$prop tag "block"} $call sem_kinds_list (m, f, $call Pa.nodes.val (n.items), 0),
+  $case {$prop tag "name"}
+    $if ($call eq (ctx, 2)) ($do ($call kind_put (m, f, n, sk_tparam)) ()) (),
+  $case {$prop tag "proj_name"} $call sem_kinds (m, f, n.target, 0),
+  $case {$prop tag "proj_index"} $call sem_kinds (m, f, n.target, 0),
+  $case n ()
+)
+// The binders of each file a use's site names that is not the buffer's, read and parsed once.
+$decl sem_files $func ($decl m ($call kmap.new (S.less)), $decl us Pa.pstrs.node, $decl me "")
+    $match us (
+  $case {$prop tag "cons"} $do {
+    $decl f    $call field_at (us.head, 4, 0)
+    $decl mark $call spliced ("\u{1}", "", f)
+    $decl go   $call Co.not ($call Co.or ($call eq_str (f, ""),
+                   $call Co.or ($call eq_str (f, me), $call m.has (mark))))
+    $decl w    $if go {
+        $decl d    $call m.put (mark, 0)
+        $decl p    $call Pa.parse ($call read_text (f))
+        $decl ret3 $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.errs)))
+                       ($call sem_kinds_list (m, f, $call Pa.nodes.val (p.exprs), 0)) ()
+      }.ret3 ()
+    $decl ret2 ()
+  }.ret2 ($call sem_files (m, us.tail, me)),
+  $case us ()
+)
+
+
+// The comments, from byte `i` of `s`, line `l` starting at byte `ls`, newest first; a block
+// comment is a token per line, since a token may not span lines. A string is stepped over
+// whole (it cannot hold a newline, §2.1), so a `//` in one is not a comment.
+$decl str_close $func ($decl s "", $decl i 0)
+  $if ($call Co.not ($call lt (i, $call len (s)))) i
+  ($if ($call eq ($call byte (s, i), 92)) ($call str_close (s, $call add (i, 2)))
+  ($if ($call Co.or ($call eq ($call byte (s, i), 34), $call eq ($call byte (s, i), 10))) i
+       ($call str_close (s, $call add (i, 1)))))
+$decl at2 $func ($decl s "", $decl i 0, $decl a 0, $decl b 0)
+  $if ($call lt ($call add (i, 1), $call len (s)))
+      ($call Co.and ($call eq ($call byte (s, i), a),
+                     $call eq ($call byte (s, $call add (i, 1)), b)))
+      false
+$fwd sem_comments
+// Inside a block comment from byte `i`, its piece on this line starting at `from`.
+$decl sem_block $func ($decl s "", $decl i 0, $decl l 0, $decl ls 0, $decl from 0,
+                       $decl acc sem_toks.node)
+  $if ($call Co.not ($call lt (i, $call len (s))))
+      ($call sem_toks.cons ($call sem_tok (l, $call add ($call sub (from, ls), 1),
+                                           $call sub (i, from), sk_comment, 0), acc))
+  ($if ($call at2 (s, i, 42, 47))
+       ($call sem_comments (s, $call add (i, 2), l, ls,
+            $call sem_toks.cons ($call sem_tok (l, $call add ($call sub (from, ls), 1),
+                $call sub ($call add (i, 2), from), sk_comment, 0), acc)))
+  ($if ($call eq ($call byte (s, i), 10))
+       ($call sem_block (s, $call add (i, 1), $call add (l, 1), $call add (i, 1),
+            $call add (i, 1), $if ($call lt (from, i))
+                ($call sem_toks.cons ($call sem_tok (l, $call add ($call sub (from, ls), 1),
+                     $call sub (i, from), sk_comment, 0), acc)) acc))
+       ($call sem_block (s, $call add (i, 1), l, ls, from, acc))))
+$decl sem_comments $func ($decl s "", $decl i 0, $decl l 0, $decl ls 0, $decl acc sem_toks.node)
+  $if ($call Co.not ($call lt (i, $call len (s)))) acc
+  ($if ($call eq ($call byte (s, i), 34))
+       ($call sem_comments (s, $call add ($call str_close (s, $call add (i, 1)), 1), l, ls, acc))
+  ($if ($call at2 (s, i, 47, 47))
+       ($call sem_comments (s, $call line_end (s, i), l, ls,
+            $call sem_toks.cons ($call sem_tok (l, $call add ($call sub (i, ls), 1),
+                $call sub ($call line_end (s, i), i), sk_comment, 0), acc)))
+  ($if ($call at2 (s, i, 47, 42)) ($call sem_block (s, $call add (i, 2), l, ls, i, acc))
+  ($if ($call eq ($call byte (s, i), 10))
+       ($call sem_comments (s, $call add (i, 1), $call add (l, 1), $call add (i, 1), acc))
+       ($call sem_comments (s, $call add (i, 1), l, ls, acc))))))
+
+// Each use by `<line>\t<col>`, the first kept.
+$decl sem_index $func ($decl um ($call smap.new (S.less)), $decl us Pa.pstrs.node) $match us (
+  $case {$prop tag "cons"} {
+    $decl k    $call spliced ($call field_at (us.head, 0, 0), "\t", $call field_at (us.head, 1, 0))
+    $decl w    $if ($call um.has (k)) false ($call um.put (k, us.head))
+    $decl ret2 ()
+  }.ret2,
+  $case us ()
+)
+$decl sem_index_all $func ($decl um ($call smap.new (S.less)), $decl us Pa.pstrs.node)
+    $match us (
+  $case {$prop tag "cons"}
+    $do ($call sem_index (um, us)) ($call sem_index_all (um, us.tail)),
+  $case us ()
+)
+// The use of a name at line `l`, byte column `c`, or "".
+$decl use_at $func ($decl um ($call smap.new (S.less)), $decl l 0, $decl c 0)
+  $call um.get_or ($call spliced ($call $primitives.int_to_str (l), "\t",
+                                  $call $primitives.int_to_str (c)), "")
+// A name's token, from its use `e`: its type by the binder at its site, a projection's
+// variable a property; or none, with no use.
+$decl sem_name $func ($decl ks ($call kmap.new (S.less)), $decl e "", $decl path "", $decl l 0,
+                      $decl c 0, $decl n 0, $decl call $union (false, true),
+                      $decl proj $union (false, true), $decl acc sem_toks.node)
+  $if ($call eq_str (e, "")) acc {
+    $decl site $call site_of (e)
+    $decl k0   $call ks.get_or (site, sk_variable)
+    $decl k    $if ($call Co.and (proj, $call eq (k0, sk_variable))) sk_property k0
+    // With no site: the root block's, or a field read through a value, which nothing names.
+    $decl ret2 $call sem_toks.cons ($if ($call eq_str (site, ""))
+        ($if proj ($call sem_tok (l, c, n, $if call sk_method sk_property, 0))
+             ($call sem_tok (l, c, n, $if call sk_function sk_variable, sm_library)))
+        ($call sem_tok (l, c, n, k,
+             $if ($call eq_str (site, $call sem_key (path, l, c))) sm_decl 0)),
+        acc)
+  }.ret2
+// Token `t`'s semantic token, if it has one, in front of `acc`; `ls` its line's first byte.
+$decl sem_add $func ($decl t Lx.proto_token, $decl s "", $decl path "",
+                     $decl um ($call smap.new (S.less)), $decl ks ($call kmap.new (S.less)),
+                     $decl ls 0, $decl call $union (false, true), $decl acc sem_toks.node) {
+  $decl k   t.kind
+  $decl ret $if ($call eq_str (k, "keyword"))
+      ($call sem_toks.cons ($call sem_tok (t.line, t.col, $call add ($call len (t.text), 1),
+                                           sk_keyword, 0), acc))
+    ($if ($call Co.or ($call eq_str (k, "true"), $call eq_str (k, "false")))
+      ($call sem_toks.cons ($call sem_tok (t.line, t.col, $call len (t.text), sk_keyword, 0), acc))
+    ($if ($call Co.or ($call eq_str (k, "int"), $call eq_str (k, "float")))
+      ($call sem_toks.cons ($call sem_tok (t.line, t.col, $call len (t.text), sk_number, 0), acc))
+    ($if ($call eq_str (k, "str")) {
+        $decl o    $call add (ls, $call sub (t.col, 1))
+        $decl ret2 $call sem_toks.cons ($call sem_tok (t.line, t.col,
+                       $call sub ($call add ($call str_close (s, $call add (o, 1)), 1), o),
+                       sk_string, 0), acc)
+      }.ret2
+    ($if ($call eq_str (k, "name"))
+      ($call sem_name (ks, $call use_at (um, t.line, t.col), path, t.line, t.col,
+                       $call len (t.text), call, false, acc))
+    ($if ($call eq_str (k, "proj_name")) {
+        $decl e1   $call use_at (um, t.line, $call add (t.col, 1))
+        $decl e    $if ($call eq_str (e1, "")) ($call use_at (um, t.line, t.col)) e1
+        $decl ret2 $call sem_name (ks, e, path, t.line, $call add (t.col, 1), $call len (t.text),
+                                   call, true, acc)
+      }.ret2 acc)))))
+}.ret
+// The first byte of line `l`, from line `cl` starting at `ls`.
+$decl ls_at $func ($decl s "", $decl cl 0, $decl ls 0, $decl l 0)
+  $if ($call lt (cl, l))
+      ($call ls_at (s, $call add (cl, 1), $call add ($call line_end (s, ls), 1), l)) ls
+// Whether the token after `t` is in a `$call`'s callee: right after the keyword, and on
+// through the names and projections the callee is written with (`b.get`).
+$decl in_callee $func ($decl t Lx.proto_token, $decl call $union (false, true))
+  $if ($call eq_str (t.kind, "keyword")) ($call eq_str (t.text, "call"))
+      ($if call ($call Co.or ($call eq_str (t.kind, "name"), $call eq_str (t.kind, "proj_name")))
+           false)
+$fwd sem_walk
+$decl sem_step $func ($decl ts Lx.toks.node, $decl t Lx.proto_token, $decl s "", $decl path "",
+                      $decl um ($call smap.new (S.less)), $decl ks ($call kmap.new (S.less)),
+                      $decl ls 0, $decl call $union (false, true), $decl acc sem_toks.node)
+  $call sem_walk (ts, s, path, um, ks, t.line, ls, $call in_callee (t, call),
+                  $call sem_add (t, s, path, um, ks, ls, call, acc))
+$decl sem_walk $func ($decl ts Lx.toks.node, $decl s "", $decl path "",
+                      $decl um ($call smap.new (S.less)), $decl ks ($call kmap.new (S.less)),
+                      $decl cl 0, $decl ls 0, $decl call $union (false, true),
+                      $decl acc sem_toks.node) $match ts (
+  $case {$prop tag "cons"}
+    $call sem_step ($call Lx.toks.val (ts.tail), ts.head, s, path, um, ks,
+                    $call ls_at (s, cl, ls, ts.head.line), call, acc),
+  $case ts acc
+)
+// Two lists, each newest first, as one oldest first.
+$decl sem_later $func ($decl a sem_toks.node, $decl b sem_toks.node) $match a (
+  $case {$prop tag "cons"} $match b (
+    $case {$prop tag "cons"}
+      $call Co.or ($call lt (b.head.line, a.head.line),
+                   $call Co.and ($call eq (b.head.line, a.head.line),
+                                 $call lt (b.head.col, a.head.col))),
+    $case b true),
+  $case a false
+)
+$decl sem_merge $func ($decl a sem_toks.node, $decl b sem_toks.node, $decl acc sem_toks.node)
+  $match a (
+    $case {$prop tag "cons"}
+      $if ($call sem_later (a, b))
+          ($call sem_merge ($call sem_toks.val (a.tail), b, $call sem_toks.cons (a.head, acc)))
+          ($call sem_merge (b, a, acc)),
+    $case a ($call sem_toks.reverse (b, acc))
+  )
+$decl sem_json $func ($decl xs sem_toks.node, $decl a abuild) $match xs (
+  $case {$prop tag "cons"} $do {
+    $decl t    xs.head
+    $decl w1   $call a.push ($call J.num (t.line))
+    $decl w2   $call a.push ($call J.num (t.col))
+    $decl w3   $call a.push ($call J.num (t.len))
+    $decl w4   $call a.push ($call J.num (t.ty))
+    $decl ret2 $call a.push ($call J.num (t.mods))
+  }.ret2 ($call sem_json ($call sem_toks.val (xs.tail), a)),
+  $case xs ()
+)
+$decl semtok_mode $func () {
+  $decl path $call arg_at (2)
+  $decl src  $call read_text ($call arg_at (1))
+  $decl p    $call Pa.parse (src)
+  $decl ok   $call Pa.diags.is_nil ($call Pa.diags.val (p.errs))
+  $decl us   $if ok ($call to_pstrs (($call C.infer_uses ($call C.cached ($call C.parse (src, path,
+                 $call roots_from (4, Pa.pstrs.nil)), $call cache_dir ()))).uses, Pa.pstrs.nil))
+                 Pa.pstrs.nil
+  $decl ks   $call kmap.new (S.less)
+  $decl w1   $if ok ($call sem_kinds_list (ks, path, $call Pa.nodes.val (p.exprs), 0)) ()
+  $decl w2   $call sem_files (ks, us, path)
+  $decl um   $call smap.new (S.less)
+  $decl w3   $call sem_index_all (um, us)
+  $decl toks $call sem_walk ($call Lx.tokenize (src), src, path, um, ks, 1, 0, false,
+                             sem_toks.nil)
+  $decl cms  $call sem_comments (src, 0, 1, 0, sem_toks.nil)
+  $decl a    $call J.array_of ()
+  $decl w4   $call sem_json ($call sem_merge (toks, cms, sem_toks.nil), a)
+  $decl wr   $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
+  $decl ret  ()
+}.ret
+
 // `--wsym <buffer> <path> <out> <query> <n> [<label> <file>]… <roots…>`: workspace symbols. Each
 // of the `n` files is parsed, and the names `--symbols` lists — a block's members under their
 // block's — whose name holds the query's characters in order, case aside, are written as
@@ -1746,6 +2032,77 @@ $decl folding $func ($decl id J.null, $decl ps J.null) {
   $decl ret  $call respond (id, $call a.build ())
 }.ret
 
+// LSP's semantic tokens: a `--semtok` child's, each made relative to the one before — its
+// line's distance, and its start's on the same line — with columns and lengths in UTF-16
+// units. The legend is `sk_*`'s order.
+$decl semtok_legend $func () {
+  $decl ts  $call J.array_of ()
+  $decl t0  $call ts.push ($call J.str ("namespace"))
+  $decl t1  $call ts.push ($call J.str ("type"))
+  $decl t2  $call ts.push ($call J.str ("typeParameter"))
+  $decl t3  $call ts.push ($call J.str ("parameter"))
+  $decl t4  $call ts.push ($call J.str ("variable"))
+  $decl t5  $call ts.push ($call J.str ("property"))
+  $decl t6  $call ts.push ($call J.str ("function"))
+  $decl t7  $call ts.push ($call J.str ("method"))
+  $decl t8  $call ts.push ($call J.str ("keyword"))
+  $decl t9  $call ts.push ($call J.str ("string"))
+  $decl t10 $call ts.push ($call J.str ("number"))
+  $decl t11 $call ts.push ($call J.str ("comment"))
+  $decl ms  $call J.array_of ()
+  $decl m1  $call ms.push ($call J.str ("declaration"))
+  $decl m2  $call ms.push ($call J.str ("defaultLibrary"))
+  $decl o   $call J.object ()
+  $decl o1  $call o.put ("tokenTypes", $call ts.build ())
+  $decl o2  $call o.put ("tokenModifiers", $call ms.build ())
+  $decl ret $call o.build ()
+}.ret
+$decl jn $func ($decl xs J.values.node, $decl k 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq (k, 0)) ($call J.int_or (xs.head, 0)) ($call jn (xs.tail, $call sub (k, 1))),
+  $case xs 0
+)
+$decl jdrop $func ($decl xs J.values.node, $decl k 0) $match xs (
+  $case {$prop tag "cons"} $if ($call eq (k, 0)) xs ($call jdrop (xs.tail, $call sub (k, 1))),
+  $case xs xs
+)
+$decl sem_at $func ($decl l 0, $decl ls 0, $decl s16 0)
+  { $decl line l  $decl lstart ls  $decl col s16 }
+// One token's five numbers pushed, relative to the token at line `pl`, unit `pc`.
+$decl sem_one $func ($decl xs J.values.node, $decl text "", $decl cl 0, $decl ls 0, $decl pl 0,
+                     $decl pc 0, $decl a abuild) {
+  $decl l   $call jn (xs, 0)
+  $decl ls2 $call ls_at (text, cl, ls, l)
+  $decl b   $call add (ls2, $call sub ($call jn (xs, 1), 1))
+  $decl s16 $call units (text, ls2, b, 0)
+  $decl w1  $call a.push ($call J.num ($call sub (l, pl)))
+  $decl w2  $call a.push ($call J.num ($if ($call eq (l, pl)) ($call sub (s16, pc)) s16))
+  $decl w3  $call a.push ($call J.num ($call units (text, b, $call add (b, $call jn (xs, 2)), 0)))
+  $decl w4  $call a.push ($call J.num ($call jn (xs, 3)))
+  $decl w5  $call a.push ($call J.num ($call jn (xs, 4)))
+  $decl ret $call sem_at (l, ls2, s16)
+}.ret
+$fwd sem_out
+$decl sem_next $func ($decl r ($call sem_at (0, 0, 0)), $decl xs J.values.node, $decl text "",
+                      $decl a abuild)
+  $call sem_out ($call jdrop (xs, 5), text, r.line, r.lstart, r.line, r.col, a)
+$decl sem_out $func ($decl xs J.values.node, $decl text "", $decl cl 0, $decl ls 0, $decl pl 0,
+                     $decl pc 0, $decl a abuild) $match xs (
+  $case {$prop tag "cons"} $call sem_next ($call sem_one (xs, text, cl, ls, pl, pc, a), xs, text, a),
+  $case xs ()
+)
+$decl semantic_tokens $func ($decl id J.null, $decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl text $call docs.get_or (uri, "")
+  $decl got  $if ($call docs.has (uri)) ($call child_json ("--semtok", uri, text, Pa.pstrs.nil))
+                 J.null
+  $decl a    $call J.array_of ()
+  $decl w    $call sem_out ($call J.items (got), text, 1, 0, 1, 0, a)
+  $decl o    $call J.object ()
+  $decl o1   $call o.put ("data", $call a.build ())
+  $decl ret  $call respond (id, $call o.build ())
+}.ret
+
 // A `file://` URI for a path: every byte but an unreserved one and `/` escaped (RFC 3986).
 $decl hex_digit $func ($decl d 0) $call slice ("0123456789ABCDEF", d, $call add (d, 1))
 $decl plain_byte $func ($decl b 0)
@@ -2288,6 +2645,10 @@ $decl capabilities $func () {
   $decl c5w  $call caps.put ("workspaceSymbolProvider", $call J.boolean (true))
   $decl c6   $call caps.put ("documentSymbolProvider", $call J.boolean (true))
   $decl c6f  $call caps.put ("foldingRangeProvider", $call J.boolean (true))
+  $decl tkp  $call J.object ()
+  $decl tk1  $call tkp.put ("legend", $call semtok_legend ())
+  $decl tk2  $call tkp.put ("full", $call J.boolean (true))
+  $decl c6s  $call caps.put ("semanticTokensProvider", $call tkp.build ())
   $decl rp   $call J.object ()
   $decl rp1  $call rp.put ("prepareProvider", $call J.boolean (true))
   $decl c7   $call caps.put ("renameProvider", $call rp.build ())
@@ -2497,13 +2858,14 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/documentHighlight")) ($call highlight (id, ps))
     ($if ($call eq_str (m, "textDocument/documentSymbol")) ($call symbols (id, ps))
     ($if ($call eq_str (m, "textDocument/foldingRange")) ($call folding (id, ps))
+    ($if ($call eq_str (m, "textDocument/semanticTokens/full")) ($call semantic_tokens (id, ps))
     ($if ($call eq_str (m, "textDocument/prepareRename")) ($call prepare_rename (id, ps))
     ($if ($call eq_str (m, "textDocument/rename")) ($call rename (id, ps))
     ($if ($call eq_str (m, "textDocument/signatureHelp")) ($call signature_help (id, ps))
     ($if ($call eq_str (m, "workspace/symbol")) ($call workspace_symbols (id, ps))
     ($if ($call eq_str (m, "morphl/memory")) ($call memory (id))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call unknown (id, m)) ())))))))))))))))))))
+    ($if req ($call unknown (id, m)) ()))))))))))))))))))))
 }.ret
 
 // A message answered, and its tree given back with the strings parsing copied, and what the
@@ -2538,8 +2900,9 @@ $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--refs")) ($call refs_mode ())
   ($if ($call eq_str ($call arg_at (0), "--symbols")) ($call symbols_mode ())
   ($if ($call eq_str ($call arg_at (0), "--fold")) ($call fold_mode ())
+  ($if ($call eq_str ($call arg_at (0), "--semtok")) ($call semtok_mode ())
   ($if ($call eq_str ($call arg_at (0), "--uses")) ($call uses_mode ())
   ($if ($call eq_str ($call arg_at (0), "--sig")) ($call sig_mode ())
   ($if ($call eq_str ($call arg_at (0), "--wsym")) ($call wsym_mode ())
-       ($do ($call cache_export ()) ($call serve ($call read_message ()))))))))))))
+       ($do ($call cache_export ()) ($call serve ($call read_message ())))))))))))))
   ""

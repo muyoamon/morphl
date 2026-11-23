@@ -12,7 +12,12 @@ says why it will not. Inside a call's arguments it gives **signature help**: the
 parameters, with their names where its definition is a `$func`, and the one being typed. It
 gives **folding ranges**: each bracket spanning lines, each top-level item, a run of `$import`s
 and a run of `//` lines, a range stopping above a line that starts by closing it, so a `}.ret`
-stays in sight.
+stays in sight. And it gives **semantic tokens** for a whole document: keywords,
+strings, numbers and comments from the text, and each name by what binds it — a namespace
+(`$import`), a type (`$template`), a generic, a parameter, a function, a variable, a prop or a
+method — marked where it is its own declaration, and a name the root block binds as a library
+function or value. Classing a name types the whole file as references does, about a second
+for a 2,500-line file, and a file that does not parse gets only the lexical tokens.
 
 ## Building
 

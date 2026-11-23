@@ -45,6 +45,13 @@ ftext = ("// Two lines of comment,\n"
          "  $call f (n, 1)\n"
          "// trailing, not g's\n")
 
+turi = "file:///nonexistent/ws/t.mpl"
+ttext = ("// é😀\n"
+         "$decl s \"é😀\"  $decl n $call add (1, 2)\n"
+         "$decl b { $prop get $func ($decl k 0) k }\n"
+         "$decl t $template T $func ($decl x T) $call b.get (x)\n"
+         "/* two\n   lines */\n")
+
 iuri = "file:///nonexistent/ws/i.mpl"
 itext = "$decl a 1\n$decl s \"é😀\"  $decl b 2\n"
 
@@ -203,6 +210,13 @@ msgs = [
      "params": {"textDocument": {"uri": furi, "version": 1, "text": ftext}}},
     {"id": 32, "method": "textDocument/foldingRange",
      "params": {"textDocument": {"uri": furi}}},
+    # Semantic tokens: a comment, keywords, a string with code points needing two UTF-16
+    # units before a name on its line, a library function, a block, a method, a template, its
+    # generic and parameter, and a block comment a token per line.
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": turi, "version": 1, "text": ttext}}},
+    {"id": 33, "method": "textDocument/semanticTokens/full",
+     "params": {"textDocument": {"uri": turi}}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]
