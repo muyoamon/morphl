@@ -1747,6 +1747,8 @@ pub fn build(b: *std.Build) void {
         gl.setCwd(b.path("."));
         gl.has_side_effects = true;
         gl.addCheck(.{ .expect_stdout_match = "\n#line 34 \"stage1/fixtures/alias.mpl\"\n" });
+        // Its functions named with their morphl names too, `countdown` here.
+        gl.addCheck(.{ .expect_stdout_match = "_countdown(void *env" });
         // `countdown`'s call, on `main`'s third line: a node's own line, not its item's.
         gl.addCheck(.{ .expect_stdout_match = "\n#line 39 \"stage1/fixtures/alias.mpl\"\n" });
         gl.addCheck(.{ .expect_term = .{ .exited = 0 } });

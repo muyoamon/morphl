@@ -521,8 +521,27 @@ $decl key_at $func ($decl st proto_est, $decl i 0) ($call em_at (i)).key
 
 $decl gbl_name  $func ($decl st proto_est, $decl i 0)
   $call concat ("mpl_g", $call key_at (st, i))
+// Under `mplc -g` (BUILD.md's B9) a function's name ends in its morphl name, so a debugger's
+// frames and `break` read `mpl_frand_m8_mix`, not `mpl_frand_m8` alone. The key before it is
+// what keeps names apart, as without `-g`; the morphl name is the function's own, so a module's
+// output still depends on its source alone, and its bytes that a C identifier cannot hold are
+// `_`.
+$decl c_ident_at $func ($decl s "", $decl i 0, $decl acc strs.node)
+  $if ($call not ($call lt (i, $call len (s)))) ($call P.join_chunks (acc)) {
+    $decl b    $call byte (s, i)
+    $decl ok   $call P.or ($call P.or ($call P.and ($call lt (96, b), $call lt (b, 123)),
+                                       $call P.and ($call lt (64, b), $call lt (b, 91))),
+                           $call P.or ($call P.and ($call lt (47, b), $call lt (b, 58)),
+                                       $call eq_int (b, 95)))
+    $decl ret2 $call c_ident_at (s, $call add (i, 1),
+                   $call strs.cons ($if ok ($call slice (s, i, $call add (i, 1))) "_", acc))
+  }.ret2
 $decl fn_name   $func ($decl st proto_est, $decl i 0)
-  $call concat ("mpl_f", $call key_at (st, i))
+  $if ($call P.bval (em_lgo)) {
+    $decl e    $call em_at (i)
+    $decl ret2 $call concat ("mpl_f", $call concat (e.key, $call concat ("_",
+                   $call c_ident_at (e.fn.name, 0, strs.nil))))
+  }.ret2 ($call concat ("mpl_f", $call key_at (st, i)))
 
 // The C side of §8's string intrinsics.
 //
@@ -6340,6 +6359,8 @@ $decl main_out $func ($decl st proto_est, $decl mt T.proto_ty, $decl ct "", $dec
 }.ret
 
 $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
+  // First: whether this is a `-g` program decides the names (`fn_name`).
+  $decl lx $call lines_set ($call IR.lnotes.val (p.lines))
   $decl ts $call T.tys.val (p.types)
   $decl fs $call IR.fns.val (p.funcs)
   // Before anything is emitted: every name comes from here.
@@ -6355,7 +6376,6 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl tx $set em_tyix ($call IR.ix_of (ts))
   $decl hx $set em_tyhx ($call IR.hx_of (ts))
   $decl rx $do ($set em_ftags IR.trie_empty) ($set em_dtags IR.trie_empty)
-  $decl lx $call lines_set ($call IR.lnotes.val (p.lines))
   $decl ex $do ($set em_envin IR.ints.nil) ($set em_envout IR.ints.nil)
   $decl tk $set st.thunks ($call thunk_ids (fs, 0, IR.ints.nil))
   // Before anything is emitted: `res_fn` is asked at every global callee.

@@ -403,6 +403,23 @@ note: the line before it stands. Without `-g`, `lower` and `emit_expr` are one t
 tail call more than they were, which measured as nothing on a self-emit (5.73s against
 5.75s, both at `-O1`).
 
+**Names.** Under `-g` a function's C name ends in its morphl name, its bytes a C identifier
+cannot hold made `_` (`fn_name`): `mpl_frand_m8_mix` where it is `mpl_frand_m8`, so a backtrace
+reads
+
+```
+#0  mpl_frand_m8_mix (…) at std/rand.mpl:33
+#1  mpl_frand_m9_step (…) at std/rand.mpl:39
+#2  mpl_frand_b52_14_m0_next (…) at std/rand.mpl:52
+#3  mpl_fe_10_main (…) at std/rand_test.mpl:67
+```
+
+and `break mpl_frand_m8_mix` (or gdb's `rbreak _mix$`) finds it. The key before the name is
+what keeps two functions apart, as it is without `-g`, and the name is the function's own, so
+a module's output still depends on its source alone (INCREMENTAL.md). gdb takes a function's
+name from its DWARF entry, which is the C identifier, so a symbol alias (an `asm` label) would
+not have shown.
+
 **Caches.** A target's key holds its `cc` arguments already; its emitted text and lowering
 records are kept under `emit-g` rather than `emit` (`ec_kind`), so a build with lines and one
 without never share them. The compiler emitting itself with `-g` writes 293,622 directives
