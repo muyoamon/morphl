@@ -1141,11 +1141,19 @@ $decl lines_lo $func ($decl xs IR.lnotes.node, $decl lo 0, $decl hi 0) $match xs
         $if ($call lt (hi, xs.head.id)) xs.head.id hi),
   $case xs { $decl low lo  $decl high hi }
 )
+// The first note of a node wins: the notes come oldest first, and a node's own line (lowering's
+// `lower_noted`) is noted before the line of the item or function it is the whole of.
+$decl line_put $func ($decl x IR.proto_lnote, $decl b 0, $decl ln ($call array (0, 0)),
+                      $decl fl ($call array (0, ""))) {
+  $decl k   $call sub (x.id, b)
+  $decl ret $if ($call eq_int ($call P.ival ($call at (ln, k)), 0))
+                ($do ($set ($call at (ln, k)) x.line) ($do ($set ($call at (fl, k)) x.file) ())) ()
+}.ret
+// A tail call per note, of which a large program has hundreds of thousands (§7.7).
 $decl lines_fill $func ($decl xs IR.lnotes.node, $decl b 0, $decl ln ($call array (0, 0)),
                         $decl fl ($call array (0, ""))) $match xs (
-  $case {$prop tag "cons"} $do ($set ($call at (ln, $call sub (xs.head.id, b))) xs.head.line)
-      ($do ($set ($call at (fl, $call sub (xs.head.id, b))) xs.head.file)
-           ($call lines_fill ($call IR.lnotes.val (xs.tail), b, ln, fl))),
+  $case {$prop tag "cons"} $do ($call line_put (xs.head, b, ln, fl))
+      ($call lines_fill ($call IR.lnotes.val (xs.tail), b, ln, fl)),
   $case xs ()
 )
 $decl lines_set $func ($decl xs IR.lnotes.node) $match xs (
@@ -4598,10 +4606,22 @@ $decl emit_expr0 $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
   $case e ($call eerr (st, $call concat ("cannot emit ", $call IR.show (e))))
 )
 
-// Every node's statements, after its `#line` when it has one (`line_at`).
+// `mplc -g`: a node's statements under its line when lowering noted one (`line_at`), and the
+// line before it back after them — a call's own statement follows its arguments', and is the
+// call's line, not the last argument's.
+$decl emit_lined $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
+                        $decl dest "", $decl ts T.tys.node) {
+  $decl ln  $call P.ival (em_lnow)
+  $decl lf  $call P.sval (em_lfnow)
+  $decl la  $call line_at (st, $call IR.id_of (e))
+  $decl x   $call emit_expr0 (st, fi, e, dest, ts)
+  $decl ret $do ($set em_lnow ln) ($do ($set em_lfnow lf) ())
+}.ret
+// Every node's statements. Without lines it is `emit_expr0`, a tail call.
 $decl emit_expr $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
                        $decl dest "", $decl ts T.tys.node)
-  $do ($call line_at (st, $call IR.id_of (e))) ($call emit_expr0 (st, fi, e, dest, ts))
+  $if ($call P.bval (em_lgo)) ($call emit_lined (st, fi, e, dest, ts))
+      ($call emit_expr0 (st, fi, e, dest, ts))
 
 // -------------------------------------------------------------- functions
 

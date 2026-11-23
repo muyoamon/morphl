@@ -1739,14 +1739,16 @@ pub fn build(b: *std.Build) void {
         s2_step.dependOn(&fail.step);
         test_step.dependOn(&fail.step);
 
-        // `mplc -g` (BUILD.md's B9): `#line` directives naming each function's and each
-        // item's `.mpl` line, here `countdown`'s, and a program built that way that still runs.
+        // `mplc -g` (BUILD.md's B9): `#line` directives naming each function's, each item's
+        // and each node's `.mpl` line, and a program built that way that still runs.
         const gl = std.Build.Step.Run.create(b, "mplc -g writes #line");
         gl.addFileArg(mplc_bin);
         gl.addArgs(&.{ "stage1/fixtures/alias.mpl", "-g" });
         gl.setCwd(b.path("."));
         gl.has_side_effects = true;
         gl.addCheck(.{ .expect_stdout_match = "\n#line 34 \"stage1/fixtures/alias.mpl\"\n" });
+        // `countdown`'s call, on `main`'s third line: a node's own line, not its item's.
+        gl.addCheck(.{ .expect_stdout_match = "\n#line 39 \"stage1/fixtures/alias.mpl\"\n" });
         gl.addCheck(.{ .expect_term = .{ .exited = 0 } });
         s2_step.dependOn(&gl.step);
         test_step.dependOn(&gl.step);

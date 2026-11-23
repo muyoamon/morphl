@@ -387,18 +387,26 @@ and a line moved moves every directive below it, where today a comment edit leav
 it was. They are also why `bootstrap/mplc.c`, committed and compared byte for byte, is
 emitted without them.
 
-**What is noted.** Lowering notes each item's line and each function's against the node it
-lowered to (`L.note_line`, `IR.program`'s `lines`), only while `L.lines_on`; the C without
-`-g` is byte-identical to what it was. Emit makes a noted node's line the current one and
-writes it before every line of C it starts while it stands (`say_lined`), so nothing counts on
-past it as the lines after one directive would; a function's header takes the function's line,
-a contified group's wrappers their members', and what comes after a function is marked
-`<mplc>`, the compiler's. A node a pass makes has no note: the line before it stands.
+**What is noted.** Lowering notes, against the node it lowered to (`L.note_line`,
+`IR.program`'s `lines`), every node on a line of its own rather than its parent's
+(`lower_noted`), each item's line and each function's; only while `L.lines_on`, and the C
+without `-g` is byte-identical to what it was. So a call or an `$if` written over several lines
+names the line each part is on: `alias.mpl`'s `main` calls `pick` from line 38 and
+`countdown` from 39. A node's own note wins over its item's or function's (`lines_fill`).
+Emit makes a noted node's line the current one while its statements are emitted and puts the
+one before it back after them (`emit_lined`), so a call's own statement, after its arguments',
+is the call's line; it writes the current line before every line of C it starts
+(`say_lined`), so nothing counts on past it as the lines after one directive would. A
+function's header takes its body's line, a contified group's wrappers their members', and
+what comes after a function is marked `<mplc>`, the compiler's. A node a pass makes has no
+note: the line before it stands. Without `-g`, `lower` and `emit_expr` are one test and a
+tail call more than they were, which measured as nothing on a self-emit (5.73s against
+5.75s, both at `-O1`).
 
 **Caches.** A target's key holds its `cc` arguments already; its emitted text and lowering
 records are kept under `emit-g` rather than `emit` (`ec_kind`), so a build with lines and one
-without never share them. The compiler emitting itself with `-g` writes 257,488 directives
-and 16.2 MB of C against 8.6 MB, in 6.0s against 3.9s.
+without never share them. The compiler emitting itself with `-g` writes 293,622 directives
+and 17.2 MB of C against 8.6 MB, in 6.0s and 1.48 GB against 5.7s and 1.32 GB.
 
 ## What is missing
 

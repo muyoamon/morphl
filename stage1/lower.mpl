@@ -1086,6 +1086,8 @@ $decl lstate $func () {
   $decl lnotes  $mut $alloc IR.lnotes.node
   // The entry file's path, which a note names as `""` (`lnote_paths`); the driver's to give.
   $decl epath   $mut $alloc ""
+  // The line of the node being lowered, while `lines_on` (`lower_noted`).
+  $decl lline   $mut $alloc 0
 }
 
 $decl proto_lst $call lstate ()
@@ -6309,8 +6311,8 @@ $decl lower_form $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
            " is not lowered yet")), n)), T.t_unit)))))))))))))))))))))))
 }.ret
 
-$decl lower $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node,
-                   $decl tail P.boolean) $match n (
+$decl lower0 $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node,
+                    $decl tail P.boolean) $match n (
   $case {$prop tag "int"}   ($call lres ($call IR.e_int ($call intern (st, T.t_int), n.value),
       T.t_int)),
   $case {$prop tag "str"}   ($call lres ($call IR.e_str ($call intern (st, T.t_str), n.text),
@@ -6338,6 +6340,24 @@ $decl lower $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node,
   $case n ($call lres ($call IR.e_unit ($call err (st,
       $call concat ($call kind_of (n), " is not lowered yet"), n)), T.t_unit))
 )
+
+// `mplc -g`: a node on a line of its own, not its parent's, noted for emit's `#line` (BUILD.md's
+// B9), so a call or an `$if` written over several lines names the line each part is on.
+// Without `lines_on`, `lower` is `lower0` and nothing more: one test, and a tail call either way.
+$decl lower_noted $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node,
+                         $decl tail P.boolean) {
+  $decl sp   $call P.span_of (n)
+  $decl prev $call P.ival (st.lline)
+  $decl s0   $set st.lline sp.line
+  $decl r    $call lval ($call lower0 (st, e, n, tail))
+  $decl s1   $set st.lline prev
+  $decl ln   $if ($call and ($call lt (0, sp.line), $call not ($call eq_int (sp.line, prev))))
+                 ($call note_line (st, r.ir, n)) ()
+  $decl ret  r
+}.ret
+$decl lower $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node,
+                   $decl tail P.boolean)
+  $if ($call P.bval (lines_on)) ($call lower_noted (st, e, n, tail)) ($call lower0 (st, e, n, tail))
 
 // ------------------------------------------------------------------ functions
 //
