@@ -39,8 +39,6 @@ $decl c_unlink $extern "int unlink(const char *)" $func ($decl p 0) 0
 $decl c_poll   $extern "int poll(void *, unsigned long, int)"
                  $func ($decl fds 0, $decl n 0, $decl timeout 0) 0
 $decl c_lseek  $extern "long lseek(int, long, int)" $func ($decl fd 0, $decl off 0, $decl wh 0) 0
-$decl c_read   $extern "long read(int, void *, unsigned long)"
-                 $func ($decl fd 0, $decl p 0, $decl n 0) 0
 
 $decl argv   $call args ()
 $decl nargv  $call alen (argv)
@@ -262,7 +260,7 @@ $decl own $func ($decl s "")
 
 // More of the input added to `carry`; `false` at its end or a failure.
 $decl more $func () {
-  $decl n   $call c_read (0, inbuf, 65536)
+  $decl n   $call I.c_read (0, inbuf, 65536)
   $decl ret $if ($call lt (0, n)) ($do ($call carry.write ($call $primitives.view (inbuf, n))) true)
       ($if ($call Co.and ($call lt (n, 0), $call eq ($call errno (), e_intr))) ($call more ())
            false)

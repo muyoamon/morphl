@@ -4930,16 +4930,22 @@ $decl ints_tail $func ($decl xs IR.ints.node) $match xs (
   $case xs IR.ints.nil
 )
 
-// Every later build: the slots alone, at the indices the first one found.
+// Every later build: the slots alone, at the indices the first one found. A constructor
+// member is its shim here too: without it the first `$import` of a module held the shim and
+// every later one the constructor's own function, so a module's output depended on which
+// module imported another first, and a call through the record had the wrong signature
+// (`ctor_rec.mpl`).
 $decl rec_slots $func ($decl st proto_lst, $decl md proto_mod, $decl xs mprops.node,
                        $decl fs IR.ints.node, $decl acc IR.bslots.node) $match xs (
   $case {$prop tag "cons"}
     $if ($call eq_str (xs.head.kind, "decl")) {
       $decl ti $call ps_int (fs)
       $decl sl $call fresh_slot (st, ti)
+      $decl nm xs.head.name
+      $decl mv $call lval ($call ctor_value (st, $call lres ($call member_ir (md, nm, ti),
+                   $call member_ty (md, nm)), xs.head.node))
       $decl ret  $call rec_slots (st, md, $call mprops.val (xs.tail), $call ints_tail (fs),
-                   $call IR.bslots.cons ($call IR.bslot (sl, $call member_ir (md, xs.head.name,
-                       ti)), acc))
+                   $call IR.bslots.cons ($call IR.bslot (sl, mv.ir), acc))
     }.ret
         ($call rec_slots (st, md, $call mprops.val (xs.tail), fs, acc)),
   $case xs ($call IR.bslots.reverse (acc, IR.bslots.nil))

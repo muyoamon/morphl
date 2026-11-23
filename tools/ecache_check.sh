@@ -72,8 +72,10 @@ for p in std/*_test.mpl lsp/morphl_lsp.mpl "$w/a/lsp/zz_stub.mpl" \
   (ulimit -v 8000000; ulimit -c 0; "$ef" "$p" "$w/em/$k" stage1 . > /dev/null 2>&1) \
     || fail "emit_files $p"
 done
+# Sorted by name before `uniq -d`, which sees only neighbours: sorted by hash, two versions of
+# one output were never side by side, and `std/os`'s differing between programs went unseen.
 bad=$(cd "$w/em" && md5sum */*.c | grep -v -e '/main\.c$' -e '/mpl_req\.c$' \
-      | sed 's|  [0-9]*/|  |' | sort -u | awk '{print $2}' | uniq -d)
+      | sed 's|  [0-9]*/|  |' | sort -u | awk '{print $2}' | sort | uniq -d)
 [ -z "$bad" ] || fail "a module's output differs between programs: $bad"
 shared=$(cd "$w/em" && ls */*.c | sed 's|^[0-9]*/||' | sort | uniq -d | wc -l)
 build a stub

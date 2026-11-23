@@ -1296,6 +1296,23 @@ pub fn build(b: *std.Build) void {
         tsame.addFileArg(touts[1]);
         stable_step.dependOn(&tsame.step);
         test_step.dependOn(&tsame.step);
+        // The fourth pair: a module whose `$import` builds a record of a module with a
+        // constructor member, as the program's first record of it and as a later one. A
+        // later record held the constructor's own function where the first held its shim.
+        var couts: [2]std.Build.LazyPath = undefined;
+        for ([_][]const u8{ "stable_ca", "stable_cb" }, 0..) |name, i| {
+            const one = std.Build.Step.Run.create(b, b.fmt("emit stable_ctor.c for {s}", .{name}));
+            one.addFileArg(runner.getEmittedBin());
+            one.addArgs(&.{ "--run", "stage1/emit_one.mpl", b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_ctor.c" });
+            one.setCwd(b.path("."));
+            one.has_side_effects = true;
+            couts[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.stable_ctor.c", .{name}) });
+        }
+        const csame = b.addSystemCommand(&.{"cmp"});
+        csame.addFileArg(couts[0]);
+        csame.addFileArg(couts[1]);
+        stable_step.dependOn(&csame.step);
+        test_step.dependOn(&csame.step);
     }
 
     // ------------------------------------ a compile-time identity is its source
