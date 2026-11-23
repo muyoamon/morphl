@@ -229,7 +229,7 @@ Proposed modules, in the order they can be written:
 | `std/fmt` | formatting `Int`, `Float`, `Str` and anything with a `show` member into a text | done |
 | `std/io` | `print_line`, reading and writing whole files and lines, over the platform group; streams — `stdin`/`stdout`/`stderr`, files (`open_read`, `open_write`, `open_append`, `close`), in-memory readers and writers, `line_reader`'s `read_line` over any reader (optionally dropping a `\r` before the newline), `write_line`, `read_all` and `copy` as bounded templates, `writer`/`reader` trait objects for a choice made at run time | — |
 | `std/vec` | a growable vector over `array` | P3 |
-| `std/map` | an ordered map (sorted vecs; keys ordered by a `less` given at `new`) | done |
+| `std/map` | an ordered map: a weight-balanced tree (⟨3, 2⟩) over dense vecs, keys ordered by a `less` given at `new`; `put`, `get`, `has`, `remove`, and `key_at`/`slot` by position, O(log n) | done |
 | `std/hashmap` | a map by hashing: `$specialize HM.map (<key>, <value>)`, then `new (khash, keq)`; `put`, `get`, `get_or`, `has` and `remove` O(1) expected, the entries dense and in no order (`key_at`, `value_at`, `keys`, `values`), the index linear probing with backward-shift removal; `str_hash` (FNV-1a) and `int_hash`, every hash mixed by SplitMix64's finaliser | done |
 | `std/mem` | an arena allocator over `raw_alloc`, as `arena.mpl` does | — |
 | `std/test` | a runner for §9's test interface | — |
@@ -656,7 +656,14 @@ they are, as `std/str`'s text is.
    one vec and the values beside them in another — `sorted_vec`'s idea, so a lookup is a
    binary search with no precondition, and two keys are one when neither is less. Not the
    balanced tree this table first named: `put`/`remove` are O(n), right for a map built
-   once and read often, and a tree is the version for one that is not. It needed three
+   once and read often, and a tree is the version for one that is not. **It is that tree
+   now** (`std/map_test.mpl`, 22): weight-balanced, Adams's with Hirai and Yamamoto's ⟨3, 2⟩,
+   every node's size kept, so `key_at`/`value_at` and `slot` read by rank in O(log n), and the
+   interface is unchanged but for `height`, which the tests bound. The nodes are five dense vecs (keys, values, left, right, size;
+   node 0 the empty tree, its left child the root), so it is still a constructor and
+   `remove` moves the last node into the hole. On 300,000 random operations it is 11x the
+   sorted vecs' speed over 300,000 keys and 4.9x over 30,000; over 1,000 it is 25% slower.
+   The sorted vecs needed three
    general pieces, each in its own module: `vec`'s `insert_at`/`remove_at` (which
    `sorted_vec` now uses too), `std/seq`'s `lower_bound_by`, and `std/str`'s `compare`/
    `less`, since the root block orders numbers only. Keys ordered by their own `lt` pass

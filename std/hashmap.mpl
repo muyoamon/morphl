@@ -5,8 +5,8 @@
 //   $decl m $call ages.new (HM.str_hash, C.str_eq)
 //   $call m.put ("ada", 36)          $call m.get ("ada")      // some 36
 //
-// `put`, `get`, `has` and `remove` take O(1) expected, where `std/map`'s `put` and `remove`
-// move every entry after the key; the price is that the entries are in no order a reader can
+// `put`, `get`, `has` and `remove` take O(1) expected, where `std/map`'s tree takes O(log n)
+// for each; the price is that the entries are in no order a reader can
 // rely on — use `std/map` for one. `khash` may be any function of the key that keys `keq` calls
 // equal share:
 // every hash is mixed by SplitMix64's finaliser before it picks a slot, so a poor one (the
