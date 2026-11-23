@@ -1421,6 +1421,24 @@ pub fn build(b: *std.Build) void {
             std_step.dependOn(&r.step);
             test_step.dependOn(&r.step);
         }
+        // `mplc test -Dg` (BUILD.md's B9): one test built with `#line` and `-g`, which must
+        // still pass, and whose C must name its module's own lines.
+        const g = std.Build.Step.Run.create(b, "mplc test -Dg std/rand_test");
+        g.addFileArg(mplc_bin);
+        g.addArgs(&.{ "test", "-Dg", "std/rand_test" });
+        g.setCwd(b.path("."));
+        g.has_side_effects = true;
+        g.addCheck(.{ .expect_stdout_exact = "15\n" });
+        g.addCheck(.{ .expect_stderr_match = "mplc test: 1 passed, 0 failed\n" });
+        g.addCheck(.{ .expect_term = .{ .exited = 0 } });
+        g.step.dependOn(prev);
+        const gl = b.addSystemCommand(&.{ "sh", "-c", "grep -l '^#line [0-9]* \"std/rand.mpl\"' .morphl/obj/*.c > /dev/null" });
+        gl.setCwd(b.path("."));
+        gl.has_side_effects = true;
+        gl.expectExitCode(0);
+        gl.step.dependOn(&g.step);
+        std_step.dependOn(&gl.step);
+        test_step.dependOn(&gl.step);
     }
     {
         // The runner's failure path: a failing test is named on stderr and the run aborts,

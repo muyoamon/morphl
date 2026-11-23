@@ -373,8 +373,13 @@ same, and `-g` before `-o` is passed on to `cc` too. In `mplc build` a target ge
 its `cc` arguments hold `-g`, as a `build.mpl` gives them on a flag:
 
 ```
-$decl g $if ($call p.flag ("g")) ($call p.cc ($array ("-g", "-O0"))) ()
+$decl g $if ($call p.flag ("g")) ($call p.cc ($array ("-g", "-O1"))) ()
 ```
+
+The repository's own `build.mpl` does, so `mplc test -Dg std/rand_test` builds that test with
+lines and `gdb .morphl/bin/std-rand_test` names `std/rand.mpl`'s; `-O1`, not `-O0`, because
+only an optimising `cc` makes a C sibling call a jump, and a deep tail call between functions
+overflows the stack without it. `test-std` builds one test that way.
 
 Off by default, for two reasons. Without `-g` they change nothing `cc` produces. And they would
 make the object cache (B7) miss on edits that change no code: an output's C is its cache key,

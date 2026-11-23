@@ -12,6 +12,10 @@ $decl main $func () {
   $decl s   $if ($call p.flag ("asan"))
                 ($call p.cc ($array ("-fsanitize=address,undefined", "-fno-omit-frame-pointer")))
                 ()
+  // `-Dg`: `#line` in every target's C and `-g` for `cc` (BUILD.md's B9), so `gdb` names a
+  // test's `.mpl` lines. At -O1: only an optimising `cc` makes a C sibling call a jump, and a
+  // deep tail call between functions overflows the stack at -O0.
+  $decl gd  $if ($call p.flag ("g")) ($call p.cc ($array ("-g", "-O1"))) ()
   // It imports the compiler as "compiler", so the compiler's own imports resolve alike.
   $decl l   $call p.exe ("morphl-lsp", "lsp/morphl_lsp.mpl")
   $decl l1  $call l.roots ($array "stage1")
