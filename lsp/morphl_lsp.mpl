@@ -25,6 +25,7 @@ $decl C  $import "compiler"
 $decl Pa $import "parser"
 $decl Co $import "std/core"
 $decl F  $import "std/fmt"
+$decl Fs $import "std/fs"
 $decl I  $import "std/io"
 $decl J  $import "std/json"
 $decl Lx $import "lexer"
@@ -2347,29 +2348,19 @@ $decl doc_for $func ($decl path "", $decl i 0)
            ($call doc_for (path, $call add (i, 1))))
       ""
 
-// The lines of `s`, the empty ones left out.
-$decl lines_go $func ($decl s "", $decl i 0, $decl start 0, $decl acc Pa.pstrs.node)
-  $if ($call lt (i, $call len (s)))
-      ($if ($call eq ($call byte (s, i), c_nl))
-           ($call lines_go (s, $call add (i, 1), $call add (i, 1),
-               $if ($call eq (i, start)) acc
-                   ($call Pa.pstrs.cons ($call slice (s, start, i), acc))))
-           ($call lines_go (s, $call add (i, 1), start, acc)))
-      ($call strs_rev_free ($if ($call eq (i, start)) acc
-          ($call Pa.pstrs.cons ($call slice (s, start, i), acc)), Pa.pstrs.nil))
-
-// The `.mpl` files under the workspace's root, hidden directories left out: what `find`
-// prints, its complaints about unreadable directories dropped.
+// The paths of a walk, each kept for the message (`take`), consed onto `acc`: the walk's
+// cells are given back.
+$decl took_paths $func ($decl xs ($call Fs.strs.empty ()), $decl acc Pa.pstrs.node)
+  $if ($call xs.is_empty ()) acc
+      ($call took_paths ($call xs.rest (),
+                         $call Pa.pstrs.cons ($call took ($call xs.head ()), acc)))
+// The `.mpl` files under the workspace's root, hidden directories left out, each kept until
+// the message is answered (`std/fs`'s walk, which `find` was).
 $decl ws_files $func ()
   $if ($call eq_str ($call Co.sval (st.base), "")) Pa.pstrs.nil {
-    $decl av   $array ("find", $call Co.sval (st.base), "-name", "*.mpl", "-not", "-path", "*/.*")
-    $decl r    $call P.capture (av)
-    // The array is allocated and nothing frees it, as `run_child`'s: 112 bytes a request.
-    $decl fa   $call $primitives.raw_free ($call $primitives.array_ptr (av))
-    $decl ls   $match r ($case {$prop tag "ok"} $do ($call release (r.err)) r.out, $case r "")
-    // The paths are slices of what `find` printed, kept until the message is answered.
-    $decl tk   $call take (ls, J.null)
-    $decl ret2 $call lines_go (ls, 0, 0, Pa.pstrs.nil)
+    $decl xs   $call Fs.walk_with ($call Co.sval (st.base), false, ".mpl")
+    $decl ret2 $call took_paths (xs, Pa.pstrs.nil)
+    $decl fc   $call xs.free ()
   }.ret2
 
 // What `import` names the file `path` by, as it ends a string: its base name less `.mpl`
