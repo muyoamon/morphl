@@ -1,6 +1,6 @@
-Content-Length: 476
+Content-Length: 504
 
-{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":2,"save":{}},"hoverProvider":true,"definitionProvider":true,"completionProvider":{"triggerCharacters":["."]},"referencesProvider":true,"documentHighlightProvider":true,"workspaceSymbolProvider":true,"documentSymbolProvider":true,"renameProvider":{"prepareProvider":true},"signatureHelpProvider":{"triggerCharacters":["(",","]}},"serverInfo":{"name":"morphl-lsp","version":"0.1"}}}Content-Length: 663
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":2,"save":{}},"hoverProvider":true,"definitionProvider":true,"completionProvider":{"triggerCharacters":["."]},"referencesProvider":true,"documentHighlightProvider":true,"workspaceSymbolProvider":true,"documentSymbolProvider":true,"foldingRangeProvider":true,"renameProvider":{"prepareProvider":true},"signatureHelpProvider":{"triggerCharacters":["(",","]}},"serverInfo":{"name":"morphl-lsp","version":"0.1"}}}Content-Length: 663
 
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/a%20b.mpl","diagnostics":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":13}},"severity":1,"source":"morphl","message":"no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments (§4.8)"},{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":25}},"severity":1,"source":"morphl","message":"unknown name 'zz'"},{"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"nope\" (/nonexistent/ws/nope.mpl)"}]}}Content-Length: 175
 
@@ -98,6 +98,10 @@ Content-Length: 476
 
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/i.mpl","diagnostics":[{"range":{"start":{"line":1,"character":23},"end":{"line":1,"character":25}},"severity":1,"source":"morphl","message":"unknown name 'zz'"}]}}Content-Length: 450
 
-{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/s.mpl","diagnostics":[{"range":{"start":{"line":1,"character":39},"end":{"line":1,"character":40}},"severity":1,"source":"morphl","message":"unclosed '(' — group is missing its ')'"},{"range":{"start":{"line":1,"character":25},"end":{"line":1,"character":26}},"severity":1,"source":"morphl","message":"unclosed '(' — group is missing its ')'"}]}}Content-Length: 38
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/s.mpl","diagnostics":[{"range":{"start":{"line":1,"character":39},"end":{"line":1,"character":40}},"severity":1,"source":"morphl","message":"unclosed '(' — group is missing its ')'"},{"range":{"start":{"line":1,"character":25},"end":{"line":1,"character":26}},"severity":1,"source":"morphl","message":"unclosed '(' — group is missing its ')'"}]}}Content-Length: 490
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/f.mpl","diagnostics":[{"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"a\" (/nonexistent/ws/a.mpl)"},{"range":{"start":{"line":3,"character":8},"end":{"line":3,"character":15}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"b\" (/nonexistent/ws/b.mpl)"}]}}Content-Length: 240
+
+{"jsonrpc":"2.0","id":32,"result":[{"startLine":0,"endLine":1,"kind":"comment"},{"startLine":2,"endLine":3,"kind":"imports"},{"startLine":4,"endLine":8},{"startLine":5,"endLine":8},{"startLine":6,"endLine":7},{"startLine":10,"endLine":11}]}Content-Length: 38
 
 {"jsonrpc":"2.0","id":3,"result":null}

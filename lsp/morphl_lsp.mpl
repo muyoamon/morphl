@@ -33,6 +33,7 @@ $decl M  $import "std/map"
 $decl O  $import "std/os"
 $decl P  $import "std/proc"
 $decl S  $import "std/str"
+$decl V  $import "std/vec"
 
 $decl array $primitives.array
 
@@ -896,6 +897,177 @@ $decl symbols_mode $func () {
   $decl ret ()
 }.ret
 
+// `--fold <buffer> <path> <out>`: the buffer's folding ranges, `{s, e, k}` by line from 1, `k`
+// 0 for code, 1 for comments and 2 for imports. A bracket's range is from the line it opens
+// to the one it closes, a top-level item's from its first token's line to its last's (so
+// trailing comments are not in it), a run of `$import` items' and a run of `//` lines' theirs.
+// A range ending on a line whose first token closes a bracket stops above it, so a `}.ret`
+// stays in sight, and of the ranges starting on one line the longest is kept. Parsed only for
+// the items, and only when the parse is clean; the brackets and comments come regardless.
+$decl fold_ints $specialize V.vec 0
+$decl fold_lines $specialize Pr.list 0
+$decl fpos $func ($decl l 0, $decl c 0) { $decl line l  $decl col c }
+$decl fposes $specialize Pr.list ($call fpos (0, 0))
+// Per line, the longest range's end (0 for none) and its kind, and whether the line's first
+// token closes a bracket.
+$decl fold_st $func ($decl n 0) $new {
+  $decl ends  $call fold_ints.new (n)
+  $decl kinds $call fold_ints.new (n)
+  $decl shut  $call fold_ints.new (n)
+}
+$decl fold_zero $func ($decl f ($call fold_st (0)), $decl n 0)
+  $if ($call lt (0, n))
+      ($do ($call f.ends.push (0)) ($do ($call f.kinds.push (0))
+           ($do ($call f.shut.push (0)) ($call fold_zero (f, $call sub (n, 1))))))
+      ()
+// The range from line `s` to line `l`, of kind `k`, kept if it is the longest from `s`.
+$decl fold_put $func ($decl f ($call fold_st (0)), $decl s 0, $decl l 0, $decl k 0) {
+  $decl e   $if ($call eq ($call f.shut.get (l), 1)) ($call sub (l, 1)) l
+  $decl ret $if ($call Co.and ($call lt (0, s),
+                               $call Co.and ($call lt (s, e), $call lt ($call f.ends.get (s), e))))
+                ($do ($call f.ends.set (s, e)) ($call f.kinds.set (s, k))) 0
+}.ret
+
+$decl fold_top $func ($decl xs fold_lines.node) $match xs (
+  $case {$prop tag "cons"} xs.head,
+  $case xs 0
+)
+$decl fold_pop $func ($decl xs fold_lines.node) $match xs (
+  $case {$prop tag "cons"} $call fold_lines.val (xs.tail),
+  $case xs xs
+)
+// Whether token `t` is at or after the next item's start.
+$decl fold_reached $func ($decl ss fposes.node, $decl t Lx.proto_token) $match ss (
+  $case {$prop tag "cons"}
+    $call Co.or ($call lt (ss.head.line, t.line),
+                 $call Co.and ($call eq (ss.head.line, t.line),
+                               $call Co.not ($call lt (t.col, ss.head.col)))),
+  $case ss false
+)
+$decl fold_rest $func ($decl ss fposes.node) $match ss (
+  $case {$prop tag "cons"} $call fposes.val (ss.tail),
+  $case ss ss
+)
+// One token's effect: the open brackets' lines, the item starts still to come, and the line
+// the current item starts on.
+$decl fold_r $func ($decl o fold_lines.node, $decl s fposes.node, $decl c 0)
+  { $decl open o  $decl ss s  $decl cur c }
+$decl fold_step $func ($decl f ($call fold_st (0)), $decl t Lx.proto_token,
+                       $decl open fold_lines.node, $decl ss fposes.node, $decl cur 0,
+                       $decl prev 0, $decl last 0) {
+  $decl k   t.kind
+  $decl op  $call Co.or ($call eq_str (k, "lparen"), $call eq_str (k, "lbrace"))
+  $decl cl  $call Co.or ($call eq_str (k, "rparen"), $call eq_str (k, "rbrace"))
+  $decl nx  $call fold_reached (ss, t)
+  $decl w0  $if nx ($call fold_put (f, cur, last, 0)) 0
+  $decl c2  $match ss ($case {$prop tag "cons"} $if nx ss.head.line cur, $case ss cur)
+  $decl fl  $if ($call lt (prev, t.line)) ($call f.shut.set (t.line, $if cl 1 0)) 0
+  $decl w1  $if cl ($call fold_put (f, $call fold_top (open), t.line, 0)) 0
+  $decl ret $call fold_r ($if op ($call fold_lines.cons (t.line, open))
+                              ($if cl ($call fold_pop (open)) open),
+                          $if nx ($call fold_rest (ss)) ss, c2)
+}.ret
+$fwd fold_walk
+$decl fold_next $func ($decl r ($call fold_r (fold_lines.nil, fposes.nil, 0)),
+                       $decl ts Lx.toks.node,
+                       $decl f ($call fold_st (0)), $decl line 0)
+  $call fold_walk (ts, f, r.open, r.ss, r.cur, line, line)
+$decl fold_walk $func ($decl ts Lx.toks.node, $decl f ($call fold_st (0)),
+                       $decl open fold_lines.node, $decl ss fposes.node, $decl cur 0,
+                       $decl prev 0, $decl last 0) $match ts (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (ts.head.kind, "eof")) ($call fold_put (f, cur, last, 0))
+        ($call fold_next ($call fold_step (f, ts.head, open, ss, cur, prev, last),
+                          $call Lx.toks.val (ts.tail), f, ts.head.line)),
+  $case ts $call fold_put (f, cur, last, 0)
+)
+
+// The top-level items' starts, in order.
+$decl fold_starts $func ($decl xs Pa.nodes.node, $decl acc fposes.node) $match xs (
+  $case {$prop tag "cons"}
+    $call fold_starts ($call Pa.nodes.val (xs.tail),
+                       $call fposes.cons ($call fpos (($call Pr.span_of (xs.head)).line,
+                                                      ($call Pr.span_of (xs.head)).col), acc)),
+  $case xs $call fposes.reverse (acc, fposes.nil)
+)
+$decl is_import $func ($decl it Pa.proto_node)
+  $if ($call Pa.is_kw (it, "decl")) ($call Pa.is_kw ($call Pa.operand (it, 1), "import")) false
+// Each run of `$import` items, from `rs` (0 outside one) to the last one's line `rl`.
+$decl fold_imports $func ($decl f ($call fold_st (0)), $decl xs Pa.nodes.node, $decl rs 0,
+                          $decl rl 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call is_import (xs.head))
+        ($call fold_imports (f, $call Pa.nodes.val (xs.tail), $if ($call eq (rs, 0))
+             ($call Pr.span_of (xs.head)).line rs, ($call Pr.span_of (xs.head)).line))
+        ($do ($call fold_put (f, rs, rl, 2)) ($call fold_imports (f, $call Pa.nodes.val (xs.tail),
+             0, 0))),
+  $case xs $do ($call fold_put (f, rs, rl, 2)) ()
+)
+
+// Each run of lines whose first non-blank bytes are `//`, the line at byte `i` being `l`.
+$decl skip_blank $func ($decl s "", $decl i 0)
+  $if ($call Co.and ($call lt (i, $call len (s)),
+                     $call Co.or ($call eq ($call byte (s, i), 32),
+                                  $call eq ($call byte (s, i), 9))))
+      ($call skip_blank (s, $call add (i, 1))) i
+$decl next_line $func ($decl s "", $decl i 0)
+  $if ($call lt (i, $call len (s)))
+      ($if ($call eq ($call byte (s, i), 10)) ($call add (i, 1))
+           ($call next_line (s, $call add (i, 1))))
+      i
+$decl is_comment $func ($decl s "", $decl i 0) {
+  $decl j   $call skip_blank (s, i)
+  $decl ret $if ($call lt ($call add (j, 1), $call len (s)))
+                ($call Co.and ($call eq ($call byte (s, j), 47),
+                               $call eq ($call byte (s, $call add (j, 1)), 47))) false
+}.ret
+$decl fold_comments $func ($decl f ($call fold_st (0)), $decl s "", $decl i 0, $decl l 1,
+                           $decl rs 0)
+  $if ($call Co.not ($call lt (i, $call len (s))))
+      ($do ($call fold_put (f, rs, $call sub (l, 1), 1)) ())
+      ($if ($call is_comment (s, i))
+           ($call fold_comments (f, s, $call next_line (s, i), $call add (l, 1),
+                                 $if ($call eq (rs, 0)) l rs))
+           ($do ($call fold_put (f, rs, $call sub (l, 1), 1))
+                ($call fold_comments (f, s, $call next_line (s, i), $call add (l, 1), 0))))
+
+$decl fold_one $func ($decl f ($call fold_st (0)), $decl l 0, $decl a abuild) {
+  $decl e   $call f.ends.get (l)
+  $decl ret $if ($call lt (0, e)) {
+      $decl o    $call J.object ()
+      $decl o1   $call o.put ("s", $call J.num (l))
+      $decl o2   $call o.put ("e", $call J.num (e))
+      $decl o3   $call o.put ("k", $call J.num ($call f.kinds.get (l)))
+      $decl w    $call a.push ($call o.build ())
+      $decl ret2 ()
+    }.ret2 ()
+}.ret
+$decl fold_json $func ($decl f ($call fold_st (0)), $decl l 0, $decl a abuild)
+  $if ($call lt (l, $call f.ends.length ()))
+      ($do ($call fold_one (f, l, a)) ($call fold_json (f, $call add (l, 1), a))) ()
+$decl count_lines $func ($decl s "", $decl i 0, $decl n 1)
+  $if ($call lt (i, $call len (s)))
+      ($call count_lines (s, $call add (i, 1), $if ($call eq ($call byte (s, i), 10))
+                                                   ($call add (n, 1)) n))
+      n
+$decl fold_mode $func () {
+  $decl src $call read_text ($call arg_at (1))
+  $decl n   $call add ($call count_lines (src, 0, 1), 2)
+  $decl f   $call fold_st (n)
+  $decl z   $call fold_zero (f, n)
+  $decl p   $call Pa.parse (src)
+  $decl ok  $call Pa.diags.is_nil ($call Pa.diags.val (p.errs))
+  $decl xs  $if ok ($call Pa.nodes.val (p.exprs)) Pa.nodes.nil
+  $decl w1  $call fold_walk ($call Lx.tokenize (src), f, fold_lines.nil,
+                             $call fold_starts (xs, fposes.nil), 0, 0, 0)
+  $decl w2  $call fold_imports (f, xs, 0, 0)
+  $decl w3  $call fold_comments (f, src, 0, 1, 0)
+  $decl a   $call J.array_of ()
+  $decl w4  $call fold_json (f, 1, a)
+  $decl wr  $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
+  $decl ret ()
+}.ret
+
 // `--wsym <buffer> <path> <out> <query> <n> [<label> <file>]… <roots…>`: workspace symbols. Each
 // of the `n` files is parsed, and the names `--symbols` lists — a block's members under their
 // block's — whose name holds the query's characters in order, case aside, are written as
@@ -1547,6 +1719,33 @@ $decl symbols $func ($decl id J.null, $decl ps J.null) {
   $decl ret  $call respond (id, $call a.build ())
 }.ret
 
+// LSP's folding ranges: a `--fold` child's, its lines from 1 made from 0. A range of code has
+// no kind; the others are "comment" and "imports".
+$decl fold_ranges $func ($decl xs J.values.node, $decl a abuild) $match xs (
+  $case {$prop tag "cons"} $do {
+    $decl v    xs.head
+    $decl k    $call J.int_or ($call J.get (v, "k"), 0)
+    $decl o    $call J.object ()
+    $decl o1   $call o.put ("startLine", $call J.num ($call sub ($call J.int_or ($call J.get (v, "s"),
+                   1), 1)))
+    $decl o2   $call o.put ("endLine", $call J.num ($call sub ($call J.int_or ($call J.get (v, "e"),
+                   1), 1)))
+    $decl o3   $if ($call eq (k, 0)) ()
+                   ($call o.put ("kind", $call J.str ($if ($call eq (k, 1)) "comment" "imports")))
+    $decl ret2 $call a.push ($call o.build ())
+  }.ret2 ($call fold_ranges (xs.tail, a)),
+  $case xs ()
+)
+$decl folding $func ($decl id J.null, $decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl text $call docs.get_or (uri, "")
+  $decl got  $if ($call docs.has (uri)) ($call child_json ("--fold", uri, text, Pa.pstrs.nil))
+                 J.null
+  $decl a    $call J.array_of ()
+  $decl w    $call fold_ranges ($call J.items (got), a)
+  $decl ret  $call respond (id, $call a.build ())
+}.ret
+
 // A `file://` URI for a path: every byte but an unreserved one and `/` escaped (RFC 3986).
 $decl hex_digit $func ($decl d 0) $call slice ("0123456789ABCDEF", d, $call add (d, 1))
 $decl plain_byte $func ($decl b 0)
@@ -2088,6 +2287,7 @@ $decl capabilities $func () {
   $decl c5h  $call caps.put ("documentHighlightProvider", $call J.boolean (true))
   $decl c5w  $call caps.put ("workspaceSymbolProvider", $call J.boolean (true))
   $decl c6   $call caps.put ("documentSymbolProvider", $call J.boolean (true))
+  $decl c6f  $call caps.put ("foldingRangeProvider", $call J.boolean (true))
   $decl rp   $call J.object ()
   $decl rp1  $call rp.put ("prepareProvider", $call J.boolean (true))
   $decl c7   $call caps.put ("renameProvider", $call rp.build ())
@@ -2296,13 +2496,14 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/references")) ($call references (id, ps))
     ($if ($call eq_str (m, "textDocument/documentHighlight")) ($call highlight (id, ps))
     ($if ($call eq_str (m, "textDocument/documentSymbol")) ($call symbols (id, ps))
+    ($if ($call eq_str (m, "textDocument/foldingRange")) ($call folding (id, ps))
     ($if ($call eq_str (m, "textDocument/prepareRename")) ($call prepare_rename (id, ps))
     ($if ($call eq_str (m, "textDocument/rename")) ($call rename (id, ps))
     ($if ($call eq_str (m, "textDocument/signatureHelp")) ($call signature_help (id, ps))
     ($if ($call eq_str (m, "workspace/symbol")) ($call workspace_symbols (id, ps))
     ($if ($call eq_str (m, "morphl/memory")) ($call memory (id))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call unknown (id, m)) ()))))))))))))))))))
+    ($if req ($call unknown (id, m)) ())))))))))))))))))))
 }.ret
 
 // A message answered, and its tree given back with the strings parsing copied, and what the
@@ -2336,8 +2537,9 @@ $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--complete")) ($call complete_mode ())
   ($if ($call eq_str ($call arg_at (0), "--refs")) ($call refs_mode ())
   ($if ($call eq_str ($call arg_at (0), "--symbols")) ($call symbols_mode ())
+  ($if ($call eq_str ($call arg_at (0), "--fold")) ($call fold_mode ())
   ($if ($call eq_str ($call arg_at (0), "--uses")) ($call uses_mode ())
   ($if ($call eq_str ($call arg_at (0), "--sig")) ($call sig_mode ())
   ($if ($call eq_str ($call arg_at (0), "--wsym")) ($call wsym_mode ())
-       ($do ($call cache_export ()) ($call serve ($call read_message ())))))))))))
+       ($do ($call cache_export ()) ($call serve ($call read_message ()))))))))))))
   ""

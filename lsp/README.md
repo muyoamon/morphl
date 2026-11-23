@@ -9,7 +9,10 @@ the module binds `f`. It **completes** a name: what is in scope at the cursor, o
 **references** in the document, and **highlights** them there, and lists the document's **symbols** — its top-level names,
 a block's members under it — and searches the **workspace's symbols**. It **renames** a name everywhere it is used, across files, or
 says why it will not. Inside a call's arguments it gives **signature help**: the callee's
-parameters, with their names where its definition is a `$func`, and the one being typed.
+parameters, with their names where its definition is a `$func`, and the one being typed. It
+gives **folding ranges**: each bracket spanning lines, each top-level item, a run of `$import`s
+and a run of `//` lines, a range stopping above a line that starts by closing it, so a `}.ret`
+stays in sight.
 
 ## Building
 

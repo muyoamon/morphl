@@ -91,7 +91,11 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///nonexistent/ws/i.mpl", "version": 3}, "contentChanges": [{"range": {"start": {"line": 2, "character": 0}, "end": {"line": 99, "character": 0}}, "text": ""}]}}Content-Length: 121
 
-{"jsonrpc": "2.0", "method": "textDocument/didSave", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}}}Content-Length: 49
+{"jsonrpc": "2.0", "method": "textDocument/didSave", "params": {"textDocument": {"uri": "file:///nonexistent/ws/r.mpl"}}}Content-Length: 435
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/f.mpl", "version": 1, "text": "// Two lines of comment,\n// folded together.\n$decl A $import \"a\"\n$decl B $import \"b\"\n$decl f $func ($decl n 0,\n               $decl m 0) {\n  $decl r $call add (n,\n                     m)\n  $decl ret r\n}.ret\n$decl g $func ($decl n 0)\n  $call f (n, 1)\n// trailing, not g's\n"}}}Content-Length: 136
+
+{"jsonrpc": "2.0", "id": 32, "method": "textDocument/foldingRange", "params": {"textDocument": {"uri": "file:///nonexistent/ws/f.mpl"}}}Content-Length: 49
 
 {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 36
 

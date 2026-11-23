@@ -30,6 +30,21 @@ stext = ("$decl f $func ($decl n 0, $decl s \"\") $call add (n, 1)\n"
          "$decl z 1\n")
 
 
+furi = "file:///nonexistent/ws/f.mpl"
+ftext = ("// Two lines of comment,\n"
+         "// folded together.\n"
+         "$decl A $import \"a\"\n"
+         "$decl B $import \"b\"\n"
+         "$decl f $func ($decl n 0,\n"
+         "               $decl m 0) {\n"
+         "  $decl r $call add (n,\n"
+         "                     m)\n"
+         "  $decl ret r\n"
+         "}.ret\n"
+         "$decl g $func ($decl n 0)\n"
+         "  $call f (n, 1)\n"
+         "// trailing, not g's\n")
+
 iuri = "file:///nonexistent/ws/i.mpl"
 itext = "$decl a 1\n$decl s \"é😀\"  $decl b 2\n"
 
@@ -182,6 +197,12 @@ msgs = [
     # A save checks every open document again, since each may import the saved one from
     # disk: `r.mpl` first, then the rest by URI.
     {"method": "textDocument/didSave", "params": {"textDocument": {"uri": ruri}}},
+    # Folding ranges: the comment run, the imports, `f` down to above its `}.ret` (its
+    # parameters' and the call's parentheses inside), and `g` without the comment after it.
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": furi, "version": 1, "text": ftext}}},
+    {"id": 32, "method": "textDocument/foldingRange",
+     "params": {"textDocument": {"uri": furi}}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]
