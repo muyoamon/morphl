@@ -5,7 +5,9 @@
 // (`Pa.resolve_from`, BUILD.md's B1): search roots, tried in order after the file's own
 // directory, and map entries, which a logical `$import "<name>"` takes before either.
 // Among them, `-W <code>=<level>` sets a warning's level, `off`, `warn` or `error`
-// (BUILD.md's B6, `C.levelled`); the last for a code wins.
+// (BUILD.md's B6, `C.levelled`); the last for a code wins. `-g` among them, or among the `cc`
+// arguments, writes `#line` directives into the C, so a debugger names `.mpl` lines (`C.set_lines`);
+// with `-o`, it is passed on to `cc` too.
 //
 // `mplc build …` and `mplc test …` are `drive.mpl`'s (BUILD.md's B5): a project described
 // by its `build.mpl`.
@@ -27,7 +29,7 @@ $decl array      $primitives.array
 
 $decl argv $call args ()
 
-$decl usage "usage: mplc <file.mpl> [-L <dir> | -I <name>=<path> | -W <code>=<level>]... [-o <exe> [cc args...]]\n       mplc build [target...] [-Dname[=value]...] [-L <dir>]...\n       mplc test [target...] [-L <dir>]..."
+$decl usage "usage: mplc <file.mpl> [-L <dir> | -I <name>=<path> | -W <code>=<level> | -g]... [-o <exe> [cc args...]]\n       mplc build [target...] [-Dname[=value]...] [-L <dir>]...\n       mplc test [target...] [-L <dir>]..."
 $decl nargv $call alen (argv)
 $decl arg_at $func ($decl i 0) $if ($call lt (i, nargv)) ($call P.sval ($call at (argv, i))) ""
 
@@ -47,10 +49,12 @@ $decl map_entry $func ($decl a "") {
 }.ret
 $decl is_lib $func ($decl a "")
   $if ($call eq_str (a, "-L")) true ($if ($call eq_str (a, "-I")) true ($call eq_str (a, "-W")))
+$decl is_g $func ($decl i 0) $call eq_str ($call arg_at (i), "-g")
 // The `-L <dir>` and `-I <name>=<path>` pairs from position `i` on, in order, and where
 // they end; `w` true takes the `-W <code>=<level>` ones instead.
 $decl lib_roots $func ($decl i 0, $decl acc Pa.pstrs.node, $decl w P.boolean)
-  $if ($call is_lib ($call arg_at (i)))
+  $if ($call is_g (i)) ($call lib_roots ($call add (i, 1), acc, w))
+  ($if ($call is_lib ($call arg_at (i)))
       ($if ($call lt ($call add (i, 1), nargv)) {
          $decl a    $call arg_at (i)
          $decl v    $call arg_at ($call add (i, 1))
@@ -61,9 +65,16 @@ $decl lib_roots $func ($decl i 0, $decl acc Pa.pstrs.node, $decl w P.boolean)
                  acc, w)
        }.ret2
            ($call D.fail (usage)))
-      ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
+      ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil)))
 $decl lib_end $func ($decl i 0)
-  $if ($call is_lib ($call arg_at (i))) ($call lib_end ($call add (i, 2))) i
+  $if ($call is_g (i)) ($call lib_end ($call add (i, 1)))
+      ($if ($call is_lib ($call arg_at (i))) ($call lib_end ($call add (i, 2))) i)
+// Whether `-g` stands among the positions `i` to `j - 1`, a value of `-L`, `-I` or `-W` aside.
+$decl g_in $func ($decl i 0, $decl j 0)
+  $if ($call lt (i, j))
+      ($if ($call is_g (i)) true
+           ($call g_in ($call add (i, $if ($call is_lib ($call arg_at (i))) 2 1), j)))
+      false
 
 $decl roots  $call lib_roots (1, Pa.pstrs.nil, false)
 $decl wlevel $call lib_roots (1, Pa.pstrs.nil, true)
@@ -98,7 +109,10 @@ $decl src $if subcmd "" ($match rf (
 // The arguments after `-o <exe>`, which go to `cc`.
 $decl xbase  $call add (o_at, 2)
 $decl nextra $if ($call lt (xbase, nargv)) ($call sub (nargv, xbase)) 0
-$decl extra  $call array (nextra, "")
+// `-g` among the options: `cc` is given it too, after the arguments for it.
+$decl g_opt  $if subcmd false ($call g_in (1, o_at))
+$decl debug  $if subcmd false ($if g_opt true ($call g_in (xbase, nargv)))
+$decl extra  $call array ($if g_opt ($call add (nextra, 1)) nextra, "")
 
 $decl fill_extra $func ($decl i 0)
   $if ($call lt (i, nextra))
@@ -110,6 +124,11 @@ $decl fill_extra $func ($decl i 0)
       ()
 
 $decl filled $call fill_extra (0)
+$decl g_last $if g_opt {
+    $decl c   $call at (extra, nextra)
+    $decl w   $set c "-g"
+    $decl ret ()
+  }.ret ()
 
 // The arguments after the subcommand, as a list.
 $decl rest_go $func ($decl i 0, $decl acc Pa.pstrs.node)
@@ -120,6 +139,7 @@ $decl compile_main $func () {
   // A misspelt `-W` is refused before anything is compiled, not ignored.
   $decl lb  $call C.bad_levels (wlevel)
   $decl g0  $if ($call eq_str (lb, "")) "" ($call D.fail ($call concat ("mplc: ", lb)))
+  $decl dg  $call C.set_lines (debug)
   $decl ckd $call C.check ($call C.parse (src, path, roots))
   $decl cd  $call Pa.diags.val (ckd.diagnostics)
   $decl nc  $call Pa.diags.length (cd, 0)

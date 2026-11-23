@@ -259,10 +259,55 @@ $decl cut_out $func ($decl st proto_est) {
   $decl ret t
 }.ret
 
-$decl say $func ($decl st proto_est, $decl s "") {
-  $decl w   $set st.out ($call strs.cons (s, st.out))
+// `mplc -g`'s source lines (`IR.program`'s `lines`), by node: `em_lnum`'s element `i` is the
+// line of node `em_lbase + i` and `em_lfile`'s its file, 0 and "" where nothing was noted.
+// Empty when the program has none, which is every program but one compiled with `-g`; then
+// `em_lgo` is false and `say` writes what it is given. Otherwise `em_lnow` and `em_lfnow` are
+// the line being emitted, 0 for none (`line_at`), and `say` writes `#line` for it in front of
+// every line it starts — `em_bol` says whether the output stands at the start of one — so no
+// C line runs on past it, as one would counting up from a single directive.
+$decl em_lgo   $mut $alloc $union (false, true)
+$decl em_lbase $mut $alloc 0
+$decl em_lnum  $mut $alloc $call array (0, 0)
+$decl em_lfile $mut $alloc $call array (0, "")
+$decl em_lnow  $mut $alloc 0
+$decl em_lfnow $mut $alloc ""
+$decl em_bol   $mut $alloc $union (true, false)
+
+// A path as `#line` spells it: as it is, or every byte escaped when one could end the string
+// or is not printable.
+$decl plain_at $func ($decl s "", $decl i 0)
+  $if ($call not ($call lt (i, $call len (s)))) true {
+    $decl b    $call byte (s, i)
+    $decl ret2 $if ($call P.or ($call P.or ($call lt (b, 32), $call lt (126, b)),
+                               $call P.or ($call eq_int (b, 34), $call eq_int (b, 92))))
+                   false ($call plain_at (s, $call add (i, 1)))
+  }.ret2
+$fwd c_bytes
+$decl line_path $func ($decl s "")
+  $call concat ("\"", $call concat ($if ($call plain_at (s, 0)) s ($call c_bytes (s, 0, strs.nil)),
+      "\""))
+$decl say_lined $func ($decl st proto_est, $decl s "") {
+  $decl n   $call len (s)
+  $decl ln  $call P.ival (em_lnow)
+  $decl d   $if ($call P.and ($call P.and ($call lt (0, ln), $call P.bval (em_bol)), $call lt (0, n)))
+                ($call concat ("#line ", $call concat ($call int_to_str (ln), $call concat (" ",
+                    $call concat ($call line_path ($call P.sval (em_lfnow)), "\n"))))) ""
+  // After a newline `s` starts with, which would take the directive's line itself.
+  $decl nl  $if ($call eq_str (d, "")) false ($call eq_int ($call byte (s, 0), 10))
+  $decl w   $set st.out $if ($call eq_str (d, "")) ($call strs.cons (s, st.out))
+                ($if nl ($call strs.cons ($call slice (s, 1, n), $call strs.cons (d,
+                            $call strs.cons ("\n", st.out))))
+                     ($call strs.cons (s, $call strs.cons (d, st.out))))
+  $decl b   $if ($call lt (0, n)) ($do ($set em_bol ($call eq_int ($call byte (s, $call sub (n, 1)),
+                10))) ()) ()
   $decl ret ()
 }.ret
+$decl say $func ($decl st proto_est, $decl s "")
+  $if ($call P.bval (em_lgo)) ($call say_lined (st, s)) {
+    $decl w   $set st.out ($call strs.cons (s, st.out))
+    $decl ret ()
+  }.ret
 
 // What has been said since the last mark, as one declaration of `kind` declaring `ns`,
 // guarded by `key` (`chunk`). Nothing said, nothing kept.
@@ -1080,6 +1125,59 @@ $decl c_str_lit $func ($decl s "")
 // ------------------------------------------------------------- expressions
 
 $fwd emit_expr
+
+// ------------------------------------------------------------- `#line` (`mplc -g`)
+//
+// Lowering notes the line of each item and each function body against the node it lowered to,
+// and emit writes `#line <n> "<file>"` in front of that node's statements, so a debugger, a
+// sanitizer or `perf` names the `.mpl` line. A directive is written at every noted node, even
+// one on the line before it: a function is emitted wherever its turn comes, so the C lines
+// before its first node, and the ones after the last, follow whatever line stood last.
+$decl lines_lo $func ($decl xs IR.lnotes.node, $decl lo 0, $decl hi 0) $match xs (
+  $case {$prop tag "cons"}
+    $call lines_lo ($call IR.lnotes.val (xs.tail),
+        $if ($call lt (xs.head.id, lo)) xs.head.id lo, $if ($call lt (hi, xs.head.id)) xs.head.id hi),
+  $case xs { $decl low lo  $decl high hi }
+)
+$decl lines_fill $func ($decl xs IR.lnotes.node, $decl b 0, $decl ln ($call array (0, 0)),
+                        $decl fl ($call array (0, ""))) $match xs (
+  $case {$prop tag "cons"} $do ($set ($call at (ln, $call sub (xs.head.id, b))) xs.head.line)
+      ($do ($set ($call at (fl, $call sub (xs.head.id, b))) xs.head.file)
+           ($call lines_fill ($call IR.lnotes.val (xs.tail), b, ln, fl))),
+  $case xs ()
+)
+$decl lines_set $func ($decl xs IR.lnotes.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl r    $call lines_lo (xs, xs.head.id, xs.head.id)
+    $decl n    $call add ($call sub (r.high, r.low), 1)
+    $decl ln   $call array (n, 0)
+    $decl fl   $call array (n, "")
+    $decl f    $call lines_fill (xs, r.low, ln, fl)
+    $decl ret2 $do ($set em_lbase r.low) ($do ($set em_lnum ln) ($do ($set em_lfile fl)
+                   ($do ($set em_lgo true) ($do ($set em_lnow 0) ($do ($set em_bol true) ())))))
+  }.ret2,
+  $case xs $do ($set em_lgo false) ($do ($set em_lnum $call array (0, 0))
+               ($do ($set em_lfile $call array (0, "")) ()))
+)
+// Node `id`'s line made the one being emitted, if lowering noted it (`say_lined` writes it).
+$decl line_at $func ($decl st proto_est, $decl id 0)
+  $if ($call P.bval (em_lgo)) {
+    $decl k    $call sub (id, $call P.ival (em_lbase))
+    $decl n    $call alen (em_lnum)
+    $decl ln   $if ($call P.and ($call not ($call lt (k, 0)), $call lt (k, n)))
+                   ($call P.ival ($call at (em_lnum, k))) 0
+    $decl ret2 $if ($call lt (0, ln))
+        ($do ($set em_lnow ln) ($do ($set em_lfnow ($call P.sval ($call at (em_lfile, k)))) ()))
+        ()
+  }.ret2 ()
+// No line is being emitted: what follows is not a node's. It is marked as the compiler's,
+// `<mplc>`, since the C lines after a directive would otherwise count on from its line.
+$decl line_off $func ($decl st proto_est)
+  $if ($call lt (0, $call P.ival (em_lnow))) {
+    $decl z    $set em_lnow 0
+    $decl b    $if ($call P.bval (em_bol)) () ($call say (st, "\n"))
+    $decl ret2 $call say (st, "#line 1 \"<mplc>\"\n")
+  }.ret2 ()
 
 // Declare a temporary of the right type and emit `e` into it. Typed, because a
 // reference is a pointer and a block is a struct — `int64_t` stopped being the
@@ -4165,8 +4263,8 @@ $decl emit_pre $func ($decl st proto_est, $decl fi 0, $decl xs IR.exprs.node, $d
   $case xs ()
 )
 
-$decl emit_expr $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
-                       $decl dest "", $decl ts T.tys.node) $match e (
+$decl emit_expr0 $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
+                        $decl dest "", $decl ts T.tys.node) $match e (
   // C has no negative literals: `-9223372036854775808` negates a constant too big for
   // `int64_t`, so the one value with no positive counterpart is spelt as arithmetic.
   $case {$prop tag "int"}
@@ -4498,6 +4596,11 @@ $decl emit_expr $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
   $case e ($call eerr (st, $call concat ("cannot emit ", $call IR.show (e))))
 )
 
+// Every node's statements, after its `#line` when it has one (`line_at`).
+$decl emit_expr $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
+                       $decl dest "", $decl ts T.tys.node)
+  $do ($call line_at (st, $call IR.id_of (e))) ($call emit_expr0 (st, fi, e, dest, ts))
+
 // -------------------------------------------------------------- functions
 
 $decl emit_params $func ($decl st proto_est, $decl xs IR.ints.node, $decl ts T.tys.node,
@@ -4531,6 +4634,8 @@ $decl emit_fn $func ($decl st proto_est, $decl i 0, $decl f IR.proto_fn, $decl t
   // a module later in the walk renamed every temporary in it: `prelude.c` differed
   // between two programs in nothing but `t1955` against `t2115`.
   $decl z0  $set st.ntmp 0
+  // `mplc -g`: the function's own line for its header and declarations (`line_at`).
+  $decl ln0 $call line_at (st, $call IR.id_of (f.body))
   // `static` unless the function is a module member. §4.14 makes a projection onto a
   // module the only way to name one across that edge, so `pub` is a property of the
   // function alone — which is what lets a module's text be cached on its own source.
@@ -4552,7 +4657,7 @@ $decl emit_fn $func ($decl st proto_est, $decl i 0, $decl f IR.proto_fn, $decl t
   $decl r1  $call emit_return (st)
   $decl l1  $if f.self_tail ($call say (st, "  }\n")) ()
   $decl ir1 $set st.inrep false
-  $decl ret $call say (st, "}\n")
+  $decl ret $do ($call say (st, "}\n")) ($call line_off (st))
 }.ret
 
 // §6a's mutual case: the group becomes one function with a state variable and
@@ -4623,6 +4728,8 @@ $decl emit_wrappers $func ($decl st proto_est, $decl fs IR.fns.node, $decl g IR.
     // `T.sub` are both members of one — and its linkage has to match what the header
     // declared. The group *function* (`mpl_grpN`) stays `static`: it has no name outside
     // this file, because §4.14 keeps a tail-call cycle inside one module.
+    // `mplc -g`: the member's own line, not the one the group function left (`line_at`).
+    $decl ln $call line_at (st, $call IR.id_of (f.body))
     $decl h0 $call say (st, $call concat ($if ($call ext_fn (st, f)) "\n" "\nstatic ",
                  $call concat ($call c_type (st, ts, f.result),
                  $call concat (" ", $call concat ($call fn_name (st, g.head), "(void *env")))))
@@ -4745,6 +4852,7 @@ $decl emit_wrappers_gen $func ($decl st proto_est, $decl fs IR.fns.node, $decl g
   $case {$prop tag "cons"} {
     $decl f  $call fn_at (fs, g.head)
     $decl rc $call c_type (st, ts, f.result)
+    $decl ln $call line_at (st, $call IR.id_of (f.body))
     $decl h0 $call say (st, $call concat ($if ($call ext_fn (st, f)) "\n" "\nstatic ",
                  $call concat (rc, $call concat (" ",
                  $call concat ($call fn_name (st, g.head), "(void *env")))))
@@ -4826,6 +4934,7 @@ $decl emit_groups $func ($decl st proto_est, $decl fs IR.fns.node, $decl gs IR.g
     $decl d  $if ($call not (mine)) ()
                  ($if ok ($call emit_group (st, fs, g, gi, ts))
                          ($call emit_group_gen (st, fs, g, gi, ts)))
+    $decl lo $call line_off (st)
     $decl ret  $call emit_groups (st, fs, $call IR.groups.val (gs.tail), $call add (gi, 1),
                  ts, md)
   }.ret,
@@ -6224,6 +6333,7 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl tx $set em_tyix ($call IR.ix_of (ts))
   $decl hx $set em_tyhx ($call IR.hx_of (ts))
   $decl rx $do ($set em_ftags IR.trie_empty) ($set em_dtags IR.trie_empty)
+  $decl lx $call lines_set ($call IR.lnotes.val (p.lines))
   $decl ex $do ($set em_envin IR.ints.nil) ($set em_envout IR.ints.nil)
   $decl tk $set st.thunks ($call thunk_ids (fs, 0, IR.ints.nil))
   // Before anything is emitted: `res_fn` is asked at every global callee.

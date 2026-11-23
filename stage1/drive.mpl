@@ -87,6 +87,9 @@ $decl warn_all $func ($decl ds Pa.diags.node, $decl path "") $match ds (
 $decl ecx   $func ($decl d "", $decl rs strs.node, $decl s 0, $decl on $union (false, true))
   { $decl dir d  $decl roots rs  $decl sum s  $decl use on }
 $decl no_ec $call ecx ("", strs.nil, 0, false)
+// What a module's cached outputs and records are keyed under: a build with `#line` in its C
+// (`-g`) keeps its own, since its text differs and its records were written with notes.
+$decl ec_kind $func () $if ($call C.lines_on ()) "emit-g" "emit"
 $decl ec_res $func ($decl o C.proto_emitted, $decl es strs.node) { $decl out o  $decl ents es }
 
 // §9.1's `link` into `exe`, `cc` its extra arguments: "" or the first error.
@@ -910,7 +913,8 @@ $decl no_lr $call lrx (false, mk_ents.nil, proto_hr, proto_lg, C.proto_lowered)
 // the records of the modules that can be read from them.
 $decl lr_check $func ($decl p C.proto_parsed, $decl ec no_ec) {
   $decl base $call P.dirname (p.path)
-  $decl h0   $call strs_hash (ec.roots, $call piece_hash (base, $call piece_hash ("emit", ec.sum)))
+  $decl h0   $call strs_hash (ec.roots, $call piece_hash (base, $call piece_hash ($call ec_kind (),
+                 ec.sum)))
   $decl ks   $call mk_go (p.path, base, ec.roots, h0, strs.nil, mk_ents.nil)
   $decl md   $call make_dir (ec.dir)
   $decl hr   $call ec_hits (ec, ks, proto_hr)
@@ -923,7 +927,8 @@ $decl lr_check $func ($decl p C.proto_parsed, $decl ec no_ec) {
 
 $decl ec_emit $func ($decl path "", $decl pr IR.proto_program, $decl ec no_ec, $decl lr no_lr) {
   $decl base $call P.dirname (path)
-  $decl h0   $call strs_hash (ec.roots, $call piece_hash (base, $call piece_hash ("emit", ec.sum)))
+  $decl h0   $call strs_hash (ec.roots, $call piece_hash (base, $call piece_hash ($call ec_kind (),
+                 ec.sum)))
   $decl ks   $if lr.use lr.ks ($call mk_go (path, base, ec.roots, h0, strs.nil, mk_ents.nil))
   $decl md   $call make_dir (ec.dir)
   $decl hr   $if lr.use lr.hr ($call ec_hits (ec, ks, proto_hr))
@@ -1322,6 +1327,8 @@ $decl compile_objs $func ($decl path "", $decl roots strs.node, $decl levels str
                           $decl exe "", $decl dir "", $decl cc strs.node, $decl cache "",
                           $decl pipe no_passes, $decl v P.boolean, $decl own "", $decl key "",
                           $decl ec no_ec) {
+  // `-g` for `cc` is `#line` in the C too (`C.set_lines`), so a debugger names `.mpl` lines.
+  $decl dg  $call C.set_lines ($call mem (cc, "-g"))
   $decl e   $call emit_file (path, roots, levels, cache, pipe, v, ec)
   $decl ret $if ($call eq_str (e.msg, "")) ($call objects (e.out, exe, dir, cc, own, key,
                                                            e.ents))

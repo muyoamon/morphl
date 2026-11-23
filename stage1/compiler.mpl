@@ -385,6 +385,7 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
   // props exactly as inference does (`opaque_at`) — inference has the path, and a
   // parameter's type is inference's.
   $decl named $set st.entry ($call Pa.mod_name (path, base, roots))
+  $decl ep    $set st.epath path
   // §2's root block, straight from inference: a `binding` is `{name, ty}`,
   // which is a `T.field`, so one converter reads both (§5.1).
   $decl prims $call L.prims_from (I.root_env, L.benv.nil)
@@ -425,6 +426,7 @@ $decl lower_rec $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl ba
   $decl srs   $set st.srcs ms
   $decl rts   $set st.roots roots
   $decl named $set st.entry ($call Pa.mod_name (path, base, roots))
+  $decl ep    $set st.epath path
   $decl on    $set st.lcheck true
   $decl rp    $do ($set L.lc_rep true) ($do ($set L.lc_rrecs recs) ($set L.lc_x ($call L.lcx ())))
   $decl prims $call L.prims_from (I.root_env, L.benv.nil)
@@ -452,6 +454,11 @@ $decl check_rec $func ($decl p proto_parsed, $decl recs L.lcrec_list.node)
   }.ret2
   ($call lowered_r ($call checked (empty_program, $call Pa.diags.val (p.diagnostics)),
        $call L.lstate ()))
+
+// `mplc -g`: whether lowering notes source lines for emit's `#line` (`L.lines_on`). The drivers
+// set it before `check`; it is the process's, as the records' switches are.
+$decl set_lines $func ($decl b P.boolean) $do ($set L.lines_on b) ()
+$decl lines_on  $func () $call P.bval (L.lines_on)
 
 // ------------------------------------------------------------------ verify
 //

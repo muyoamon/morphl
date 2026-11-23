@@ -365,6 +365,36 @@ the passes it names; "a pass runs in the *build*" stays true of the build as a w
   repeats every function and is stopped by the final `verify`. A cold build of the first
   compiles the whole compiler's objects, ~57s; again, 0.3s; the second, sharing them, ~5s.
 
+## B9. Debug lines
+
+`mplc <file> -g` writes `#line <n> "<file>"` directives into the C, so `gdb`, a sanitizer's
+report and `perf` name `.mpl` lines; `-g` among the `cc` arguments after `-o <exe>` does the
+same, and `-g` before `-o` is passed on to `cc` too. In `mplc build` a target gets them when
+its `cc` arguments hold `-g`, as a `build.mpl` gives them on a flag:
+
+```
+$decl g $if ($call p.flag ("g")) ($call p.cc ($array ("-g", "-O0"))) ()
+```
+
+Off by default, for two reasons. Without `-g` they change nothing `cc` produces. And they would
+make the object cache (B7) miss on edits that change no code: an output's C is its cache key,
+and a line moved moves every directive below it, where today a comment edit leaves the C as
+it was. They are also why `bootstrap/mplc.c`, committed and compared byte for byte, is
+emitted without them.
+
+**What is noted.** Lowering notes each item's line and each function's against the node it
+lowered to (`L.note_line`, `IR.program`'s `lines`), only while `L.lines_on`; the C without
+`-g` is byte-identical to what it was. Emit makes a noted node's line the current one and
+writes it before every line of C it starts while it stands (`say_lined`), so nothing counts on
+past it as the lines after one directive would; a function's header takes the function's line,
+a contified group's wrappers their members', and what comes after a function is marked
+`<mplc>`, the compiler's. A node a pass makes has no note: the line before it stands.
+
+**Caches.** A target's key holds its `cc` arguments already; its emitted text and lowering
+records are kept under `emit-g` rather than `emit` (`ec_kind`), so a build with lines and one
+without never share them. The compiler emitting itself with `-g` writes 257,488 directives
+and 16.2 MB of C against 8.6 MB, in 6.0s against 3.9s.
+
 ## What is missing
 
 | needed | today | |

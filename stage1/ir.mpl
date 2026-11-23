@@ -501,11 +501,18 @@ $decl effects      $specialize P.list proto_effect
 // (INCREMENTAL.md 3c: a module read from its record holds stubs): which of them report a
 // pending call, and the callee types of their indirect tail calls. Emit's analysis starts
 // from them (`reporter_ids`, `tail_sigs`).
+// A source line for emit's `#line` (`mplc -g`): node `id` came from line `line` of `file`.
+// Lowering notes one per item it lowers and one per function body, and only when asked to
+// (`L.lines_on`); a node a pass makes has no note, and the line before it stands.
+$decl lnote       $func ($decl i 0, $decl l 0, $decl f "") { $decl id i  $decl line l  $decl file f }
+$decl proto_lnote $call lnote (0, 0, "")
+$decl lnotes      $specialize P.list proto_lnote
+
 $decl program $func ($decl ts T.tys.node, $decl fs fns.node, $decl gs groups.node,
                      $decl e 0, $decl efs effects.node, $decl fb 0, $decl xr ints.node,
-                     $decl xg ints.node) {
+                     $decl xg ints.node, $decl ln lnotes.node) {
   $decl types  ts  $decl funcs fs  $decl groups gs  $decl entry e  $decl effs efs
-  $decl fnbase fb  $decl xreps $alloc xr  $decl xsigs $alloc xg
+  $decl fnbase fb  $decl xreps $alloc xr  $decl xsigs $alloc xg  $decl lines $alloc ln
 }
 
 // §9.1: one output of `emit`, carrying the path it should be written to. It lives here

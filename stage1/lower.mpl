@@ -841,6 +841,9 @@ $decl lcrec_list  $specialize P.list proto_lcrec
 // whether to read a load from its record (`lc_replay`) instead of lowering it.
 $decl lc_rep   $mut $alloc $union (false, true)
 $decl lc_rrecs $mut $alloc lcrec_list.node
+// `mplc -g`: whether lowering notes the source line of each item and function body for emit's
+// `#line` (`IR.lnote`, `note_line`). Off, nothing is noted and the C is as it was.
+$decl lines_on $mut $alloc $union (false, true)
 $decl lc_rfind $func ($decl xs lcrec_list.node, $decl k "") $match xs (
   $case {$prop tag "cons"}
     $if ($if xs.head.sub false ($call eq_str (xs.head.key, k))) xs.head
@@ -1079,6 +1082,10 @@ $decl lstate $func () {
   // §6a facts of stubs, from their records: `IR.program`'s `xreps` and `xsigs`.
   $decl xreps   $mut $alloc IR.ints.node
   $decl xsigs   $mut $alloc IR.ints.node
+  // `IR.program`'s `lines`, newest first, while `lines_on`; `curfile`'s spelling of the file.
+  $decl lnotes  $mut $alloc IR.lnotes.node
+  // The entry file's path, which a note names as `""` (`lnote_paths`); the driver's to give.
+  $decl epath   $mut $alloc ""
 }
 
 $decl proto_lst $call lstate ()
@@ -1277,6 +1284,39 @@ $decl path_of $func ($decl xs mods_list.node, $decl fl "") $match xs (
                   ($call path_of ($call mods_list.val (xs.tail), fl))
   }.ret,
   $case xs ""
+)
+
+// An item's line, or a function's, noted against the node it lowered to, while `lines_on`.
+// A line `Pa.ov_shift` down is an `$override`'s base, spliced (§4.12a), and is not noted: the
+// line before it stands.
+$decl note_line $func ($decl st proto_lst, $decl x IR.proto_expr, $decl n Pa.proto_node)
+  $if ($call P.bval (lines_on)) {
+    $decl sp   $call P.span_of (n)
+    $decl ret2 $if ($call lt (sp.line, Pa.ov_shift))
+        ($do ($set st.lnotes ($call IR.lnotes.cons ($call IR.lnote ($call IR.id_of (x), sp.line,
+                  $call P.sval (st.curfile)), $call IR.lnotes.val (st.lnotes)))) ())
+        ()
+  }.ret2 ()
+// The notes with each file's short name made its path (`path_of`; `""` is the entry file's,
+// `epath`), the last one looked up kept, since notes come in runs; `sh` starts as a tab, which
+// no short name holds.
+// The path a note names, and its file's: `pt` again while the file is `sh`.
+$decl lnote_path $func ($decl st proto_lst, $decl f "", $decl sh "", $decl pt "")
+  $if ($call eq_str (f, sh)) pt
+      ($if ($call eq_str (f, "")) ($call P.sval (st.epath))
+           ($call path_of ($call mods_list.val (st.mods), f)))
+$fwd lnote_paths
+// One note moved onto `acc` with its path, then the rest: every call a tail call, since a
+// program has a note per item it lowered, hundreds of thousands for the compiler (§7.7).
+$decl lnote_next $func ($decl st proto_lst, $decl x IR.proto_lnote, $decl xs IR.lnotes.node,
+                        $decl p "", $decl acc IR.lnotes.node)
+  $call lnote_paths (st, xs, x.file, p, $call IR.lnotes.cons ($call IR.lnote (x.id, x.line, p), acc))
+$decl lnote_paths $func ($decl st proto_lst, $decl xs IR.lnotes.node, $decl sh "", $decl pt "",
+                         $decl acc IR.lnotes.node) $match xs (
+  $case {$prop tag "cons"}
+    $call lnote_next (st, xs.head, $call IR.lnotes.val (xs.tail),
+        $call lnote_path (st, xs.head.file, sh, pt), acc),
+  $case xs acc
 )
 
 // A diagnostic names the file it is in. A line `Pa.ov_shift` down is an `$override`'s
@@ -6429,6 +6469,7 @@ $decl lower_func $func ($decl st proto_lst, $decl e benv.node, $decl nm "",
   // The body is in tail position: it *is* the function's result (§7.7).
   $decl body  $if cnew ($call lval ($call ctor_body (st, b.env, nm, body0)))
                   ($call lval ($call lower (st, b.env, body0, true)))
+  $decl bln   $call note_line (st, body.ir, n)
   $decl cinf  $if cnew ($call ctor_val (st.ctorlast)) ($call ctor_val (st.ctorhit))
   $decl rgx   $call rg_val (st.rgn)
   $decl rback $set st.rgn orgn
@@ -7788,6 +7829,7 @@ $decl lower_item0 $func ($decl st proto_lst, $decl a proto_blk, $decl it Pa.prot
     $decl rb  $call recv_put (st, rs)
     $decl id  $call intern (st, v.ty)
     $decl ir  $call with_pending (a.pend, v.ir, id)
+    $decl ln  $call note_line (st, ir, it)
     $decl sl  $call fresh_slot (st, id)
     $decl apv $call note_prov (st, a.env, $call op (it, 1), sl)
     $decl slf $if ($call lt (-1, v.tmpl)) ($call tmpl_self (st, v.tmpl, nm, "local", sl, v.ty)) 0
@@ -7839,6 +7881,7 @@ $decl lower_item0 $func ($decl st proto_lst, $decl a proto_blk, $decl it Pa.prot
     // item is a scope (§4.15a).
     $decl sc $set st.nextscope $call is_block_ast (it)
     $decl v $call lval ($call lower (st, a.env, it, false))
+    $decl ln $call note_line (st, v.ir, it)
     $decl ret $call blk_acc ($call IR.bslots.val (a.slots), $call T.fields.val (a.flds),
         $call T.props.val (a.prps), $call benv.val (a.env),
         $call IR.exprs.cons (v.ir, $call IR.exprs.val (a.pend)))
@@ -10409,7 +10452,9 @@ $decl lower_file $func ($decl st proto_lst, $decl items Pa.nodes.node, $decl fty
   $decl ret  $call IR.program ($call all_types (st), all, gs, 0,
                  $call IR.effects.reverse ($call IR.effects.val (st.effs),
                      IR.effects.nil), $call P.ival (st.fnbase), $call IR.ints.val (st.xreps),
-                 $call IR.ints.val (st.xsigs))
+                 $call IR.ints.val (st.xsigs),
+                 $call lnote_paths (st, $call IR.lnotes.val (st.lnotes), "\t", "",
+                     IR.lnotes.nil))
 }.ret
 
 // ------------------------------------------- the checking build (INCREMENTAL.md step 3)
