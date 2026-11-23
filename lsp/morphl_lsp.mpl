@@ -30,30 +30,21 @@ $decl J  $import "std/json"
 $decl Lx $import "lexer"
 $decl Pr $import "prelude"
 $decl M  $import "std/map"
+$decl O  $import "std/os"
 $decl S  $import "std/str"
 
 $decl array $primitives.array
 
-$decl c_getpid $extern "int getpid(void)" $func () 0
 $decl c_unlink $extern "int unlink(const char *)" $func ($decl p 0) 0
-$decl c_getenv $extern "char *getenv(const char *)" $func ($decl name 0) 0
 $decl c_poll   $extern "int poll(void *, unsigned long, int)"
                  $func ($decl fds 0, $decl n 0, $decl timeout 0) 0
 $decl c_lseek  $extern "long lseek(int, long, int)" $func ($decl fd 0, $decl off 0, $decl wh 0) 0
 $decl c_read   $extern "long read(int, void *, unsigned long)"
                  $func ($decl fd 0, $decl p 0, $decl n 0) 0
-$decl c_setenv $extern "int setenv(const char *, const char *, int)"
-                 $func ($decl name 0, $decl v 0, $decl over 0) 0
 
 $decl argv   $call args ()
 $decl nargv  $call alen (argv)
 $decl arg_at $func ($decl i 0) $if ($call lt (i, nargv)) ($call Co.sval ($call at (argv, i))) ""
-
-$decl env_or $func ($decl name "", $decl d "") {
-  $decl p   $call c_getenv ($call I.c_path (name))
-  $decl ret $if ($call eq (p, 0)) d
-                ($call Co.or_else ($call $primitives.str_from_ptr (p, $call I.c_strlen (p)), d))
-}.ret
 
 // §9's interface cache for the children: under `$XDG_RUNTIME_DIR/morphl-lsp-cache`, made if
 // it is not there, so a module that did not change since the last check is read rather than
@@ -69,19 +60,19 @@ $decl cache_in $func ($decl rt "") {
   $decl ret $call C.cache_for ($call S.copy_out ($call t.view ()))
 }.ret
 $decl cache_find $func () {
-  $decl rt  $call env_or ("XDG_RUNTIME_DIR", "")
+  $decl rt  $call O.get_or ("XDG_RUNTIME_DIR", "")
   $decl ret $if ($call eq_str (rt, "")) "" ($call cache_in (rt))
 }.ret
 // The server finds it once and hands it to its children in `$MORPHL_LSP_CACHE`, so a child
 // does not sum the binary again; a child run by hand finds it itself.
 $decl cache_var "MORPHL_LSP_CACHE"
 $decl cache_dir $func () {
-  $decl v   $call env_or (cache_var, "")
+  $decl v   $call O.get_or (cache_var, "")
   $decl ret $if ($call eq_str (v, "")) ($call cache_find ()) v
 }.ret
 $decl cache_export $func () {
   $decl d   $call cache_find ()
-  $decl r   $call c_setenv ($call I.c_path (cache_var), $call I.c_path (d), 1)
+  $decl r   $call O.set (cache_var, d)
   $decl ret ()
 }.ret
 
@@ -164,13 +155,13 @@ $decl st {
 // Where a check's text and answer go, one pair per server: in `$XDG_RUNTIME_DIR`, which
 // only its user can reach, since a name another user could guess and link elsewhere would
 // have `write_file` write through the link; `/tmp` when it is not set.
-$decl tmp_dir $call env_or ("XDG_RUNTIME_DIR", "/tmp")
+$decl tmp_dir $call O.get_or ("XDG_RUNTIME_DIR", "/tmp")
 // `<dir>/morphl-lsp-<pid><ext>`.
 $decl tmp_name $func ($decl ext "") {
   $decl t   $call S.text ()
   $decl w1  $call t.write (tmp_dir)
   $decl w2  $call t.write ("/morphl-lsp-")
-  $decl w3  $call F.int (t, $call c_getpid ())
+  $decl w3  $call F.int (t, $call O.pid ())
   $decl w4  $call t.write (ext)
   $decl ret $call S.copy_out ($call t.view ())
 }.ret
@@ -203,11 +194,8 @@ $decl cpos  $mut $alloc 0
 // Whether more input is waiting: what was read past the last message, or fd 0 readable now,
 // asked of `poll` with no wait. Its `struct pollfd` is one 8-byte cell — `fd` 0 in its first
 // four bytes, `events` POLLIN (1) in the short after — so `events` is 2^32 in it on a
-// little-endian machine and 2^16 on a big-endian one, which the cell's own first byte says.
-$decl probe  $alloc 1
-$decl little $call eq ($call $primitives.of_u8 ($call $primitives.unbox (
-                 $call $primitives.box_ptr (probe), $primitives.u8)), 1)
-$decl pfd    $mut $alloc $if little 4294967296 65536
+// little-endian machine and 2^16 on a big-endian one (`O.little_endian`).
+$decl pfd    $mut $alloc $if O.little_endian 4294967296 65536
 $decl waiting $func ()
   $if ($call lt (cpos, $call carry.size ())) true
       ($call lt (0, $call c_poll ($call $primitives.box_ptr (pfd), 1, 0)))
