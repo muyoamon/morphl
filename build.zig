@@ -1413,7 +1413,7 @@ pub fn build(b: *std.Build) void {
             r.has_side_effects = true;
             // build, core, fmt, fs, hashmap, io, json, list, map, mem, os, proc, rand, result,
             // seq, str, vec.
-            r.addCheck(.{ .expect_stdout_exact = "7\n17\n35\n18\n17\n31\n20\n29\n22\n13\n22\n21\n15\n10\n40\n49\n32\n" });
+            r.addCheck(.{ .expect_stdout_exact = "7\n17\n37\n18\n17\n31\n20\n29\n22\n13\n22\n21\n15\n10\n40\n49\n32\n" });
             r.addCheck(.{ .expect_stderr_match = "mplc test: 17 passed, 0 failed\n" });
             r.addCheck(.{ .expect_term = .{ .exited = 0 } });
             r.step.dependOn(prev);

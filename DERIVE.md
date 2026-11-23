@@ -2,8 +2,8 @@
 
 How a block gets `eq`, `lt` and `show` without writing them: SPEC §11's open item, "Structural
 `eq` and `show` derived for a block … generating them — at build time (§9), since there is no
-in-language reflection — is open". Status: **proposed**; nothing is implemented. The
-decisions at the end are open, each with a recommendation.
+in-language reflection — is open". Status: **accepted**, the decisions taken as recommended; **step 1 is in** (`std/fmt`'s
+`value`).
 
 ## Why
 
@@ -111,10 +111,10 @@ them:
 - **`lt`**: lexicographic in field order through `less`. A field less than `other`'s
   answers `true`, greater answers `false`, and equal goes on to the next field. No fields is
   `false`.
-- **`show`**: `{x = 1, y = 2}`, through a new `std/fmt` overload of the writers: `int`,
-  `float`, `bool`, `quoted` for a `Str` (so a field's text reads unambiguously), and the
-  `show` template for anything with a `show` member. A nested derived block writes itself
-  the same way.
+- **`show`**: `{x = 1, y = 2}`, through `std/fmt`'s `value`, an overload of the writers:
+  `int`, `float`, `bool`, `quoted` for a `Str` (so a field's text reads unambiguously), and
+  the `show` template for anything with a `show` member. A nested derived block writes
+  itself the same way.
 
 The modules are named with `$import` written in place, which is an expression (§4.14). So
 a block using `$derive` needs no `$import` line of its own, and nothing the file binds can
@@ -154,7 +154,7 @@ for example `$decl ieq eq` outside the block.
 | SPEC | `$derive` in §2.2's arity table and a section of its own beside §4.10; §11's item replaced by the union and constructor follow-ups |
 | `stage1/parser.mpl` | the keyword (arity 1) and the expansion, at block parsing |
 | stage 0 | the keyword in its table, refused when evaluated, as `$extern` is (BOOTSTRAP §1.2) |
-| `std/fmt` | the writers' overload `show` needs, with `quoted` for `Str` |
+| `std/fmt` | `value`, the writers' overload `show` needs, with `quoted` for `Str` (in) |
 | the language server | nothing: hover and definition on `p.eq` reach the `$derive` form's span |
 
 A keyword is two ordinary regenerations (CLAUDE.md): the support lands with nothing using it,
@@ -172,7 +172,8 @@ then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 
 
 ## Plan
 
-1. `std/fmt`'s writers' overload, with its tests.
+1. `std/fmt`'s writers' overload, `value`, with its tests. **Done** (`fmt_test`'s `c36`,
+   `c37`).
 2. The keyword in stage 0's and stage 1's tables, no expansion yet; regenerate.
 3. The expansion and the refusals in `parser.mpl`, with `parser_test`; regenerate.
 4. The fixture and the `test-reject` cases; SPEC, STDLIB.md and CLAUDE.md.

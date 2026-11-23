@@ -226,7 +226,7 @@ Proposed modules, in the order they can be written:
 | `std/core` | `max`, `min`, `option` and `result` helpers (`some`, `ok`, `fail`, `or_else`, `map_opt`) | P1 |
 | `std/list` | `list T` with `map`, `filter`, `fold`, `find`, `any`, `all`, `zip`, `append`, `take`, `drop`, `sort` | P1; P2 for `sort` |
 | `std/str` | a text and its views, `join`, `split`, `find`, `starts_with`, `trim`, code-point iteration | `concat_all` for the builder (STRINGS.md) |
-| `std/fmt` | formatting `Int`, `Float`, `Str` and anything with a `show` member into a text | done |
+| `std/fmt` | formatting `Int`, `Float`, `Str` and anything with a `show` member into a text; `put` by type, and `value`, which quotes a `Str`, as a derived `show` writes a field (DERIVE.md) | done |
 | `std/io` | `print_line`, reading and writing whole files and lines, over the platform group; streams — `stdin`/`stdout`/`stderr`, files (`open_read`, `open_write`, `open_append`, `close`), in-memory readers and writers, `line_reader`'s `read_line` over any reader (optionally dropping a `\r` before the newline), `write_line`, `read_all` and `copy` as bounded templates, `writer`/`reader` trait objects for a choice made at run time | — |
 | `std/vec` | a growable vector over `array` | P3 |
 | `std/map` | an ordered map: a weight-balanced tree (⟨3, 2⟩) over dense vecs, keys ordered by a `less` given at `new`; `put`, `get`, `has`, `remove`, and `key_at`/`slot` by position, O(log n) | done |

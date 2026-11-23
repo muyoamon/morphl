@@ -202,5 +202,20 @@ $decl main $func () {
                              $call eq ($call fl ($call div (0.0, 0.0)), "nan"))))
   $decl c35 $call T.expect (r, "float as to_str, on random bits",
                 $call eq ($call agree (88172645463325252, 20000, 0), 20000))
+  $decl c36 $call T.expect (r, "value: each primitive, a Str quoted, a block by its show",
+                $call is ($func ($decl b F.text)
+                    $do ($call F.value (b, 1))
+                        ($do ($call b.write (" "))
+                             ($do ($call F.value (b, 0.5))
+                                  ($do ($call b.write (" "))
+                                       ($do ($call F.value (b, "a\"b"))
+                                            ($do ($call b.write (" "))
+                                                 ($do ($call F.value (b, false))
+                                                      ($do ($call b.write (" "))
+                                                           ($call F.value (b, p))))))))),
+                    "1 0.5 \"a\\\"b\" false (3, -4)"))
+  $decl cell $new 7
+  $decl c37 $call T.expect (r, "value of storage writes what it holds",
+                $call is ($func ($decl b F.text) $call F.value (b, cell), "7"))
   $decl ret $call T.finish (r)
 }.ret

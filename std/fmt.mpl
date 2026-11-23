@@ -551,3 +551,9 @@ $decl float $func ($decl b text, $decl x 0.0)
 // Any of the four by its type, resolved at compile time (§4.8). `Bool` is `true | false`
 // and no subtype of `Int` (§3.2), so the candidates cannot overlap.
 $decl put $overload (int, float, str, bool)
+
+// A value as a derived `show` writes each field (DERIVE.md, D7): a primitive by its writer, a
+// `Str` quoted so the text reads back unambiguously, and anything with a `show` member by its
+// own. `put` writes a `Str` as it is, which is what text being assembled wants; this is for
+// showing a value.
+$decl value $overload (int, float, quoted, bool, show)
