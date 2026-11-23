@@ -1720,6 +1720,18 @@ pub fn build(b: *std.Build) void {
         s2_step.dependOn(&fail.step);
         test_step.dependOn(&fail.step);
 
+        // Two `$extern`s declaring one C symbol two ways, from two modules: an emit error.
+        // One was kept and the other dropped, so a module's C followed the program.
+        const twice = std.Build.Step.Run.create(b, "mplc refuses one symbol declared two ways");
+        twice.addFileArg(mplc_bin);
+        twice.addArg("stage1/fixtures/extern_twice.mpl");
+        twice.setCwd(b.path("."));
+        twice.has_side_effects = true;
+        twice.addCheck(.{ .expect_stderr_match = "declare the C symbol 'labs' differently; a program declares a symbol one way (§4.16)" });
+        twice.addCheck(.{ .expect_term = .{ .exited = 1 } });
+        s2_step.dependOn(&twice.step);
+        test_step.dependOn(&twice.step);
+
         // A `main` with parameters has nothing to be called with: an emit error, not C
         // that `cc` refuses for calling it with too few arguments.
         const mparams = std.Build.Step.Run.create(b, "mplc refuses a main with parameters");

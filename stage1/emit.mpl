@@ -2460,11 +2460,19 @@ $decl xt       $func ($decl y "", $decl t 0) { $decl sym y  $decl ty t }
 $decl proto_xt $call xt ("", 0)
 $decl xts      $specialize P.list proto_xt
 
-$decl has_xt $func ($decl xs xts.node, $decl y "") $match xs (
+// Whether `xs` holds this very declaration: its text and its signature. Two that differ in
+// either but name one C symbol are both kept, for `emit_xts` to refuse.
+$decl has_xt $func ($decl xs xts.node, $decl y "", $decl t 0) $match xs (
   $case {$prop tag "cons"}
-    $if ($call eq_str ($call xt_cname (xs.head.sym), $call xt_cname (y))) true
-        ($call has_xt (xs.tail, y)),
+    $if ($call P.and ($call eq_str (xs.head.sym, y), $call eq_int (xs.head.ty, t))) true
+        ($call has_xt (xs.tail, y, t)),
   $case xs false
+)
+// The declaration in `xs` of the C symbol `cn`, if there is one.
+$decl xt_named $func ($decl xs xts.node, $decl cn "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str ($call xt_cname (xs.head.sym), cn)) xs ($call xt_named (xs.tail, cn)),
+  $case xs xs
 )
 
 $fwd xt_of
@@ -2490,7 +2498,7 @@ $decl xt_of_arms $func ($decl xs IR.arms.node, $decl acc xts.node) $match xs (
 // Every position, not only tail ones: an extern may stand anywhere a value may.
 $decl xt_of $func ($decl e IR.proto_expr, $decl acc xts.node) $match e (
   $case {$prop tag "extern"}
-    $if ($call has_xt (acc, e.sym)) acc ($call xts.cons ($call xt (e.sym, e.ty), acc)),
+    $if ($call has_xt (acc, e.sym, e.ty)) acc ($call xts.cons ($call xt (e.sym, e.ty), acc)),
   $case {$prop tag "field"}   ($call xt_of ($call IR.eval (e.target), acc)),
   $case {$prop tag "new"}     ($call xt_of ($call IR.eval (e.init), acc)),
   $case {$prop tag "deref"}   ($call xt_of ($call IR.eval (e.src), acc)),
@@ -2761,13 +2769,29 @@ $decl emit_xt $func ($decl st proto_est, $decl ts T.tys.node, $decl x proto_xt) 
 // wrapper (`with_decls`, by `xsyms`): taken by every output, the program's whole set of
 // `$extern`s was in each, and a module's text changed when another module declared one.
 // The chunk's first name is the C symbol, which is how `xsyms_of` finds it.
-$decl emit_xts $func ($decl st proto_est, $decl ts T.tys.node, $decl xs xts.node) $match xs (
+//
+// A program declares a symbol one way (§4.16). Two `$extern`s naming one symbol with different
+// prototypes or signatures are refused: one chunk per symbol means only one of them can be the
+// declaration, and which one an output was given followed the program — `read` declared by
+// `std/io` and again by the language server put the server's prototype in `std/io`'s output.
+$decl emit_xts $func ($decl st proto_est, $decl ts T.tys.node, $decl xs xts.node,
+                      $decl done xts.node) $match xs (
   $case {$prop tag "cons"} {
-    $decl d0  $call emit_xt (st, ts, xs.head)
     $decl cn  $call xt_cname (xs.head.sym)
-    $decl d1  $call mark_k (st, $call concat ("x_", cn),
-                $call strs.cons (cn, $call strs.cons ($call xt_sym (st, xs.head.sym), strs.nil)), 0)
-    $decl ret $call emit_xts (st, ts, xs.tail)
+    $decl was $call xt_named (done, cn)
+    $decl ret $match was (
+      $case {$prop tag "cons"} $do ($call eerr (st, $call concat ("$extern \"",
+          $call concat (was.head.sym, $call concat ("\" and $extern \"",
+          $call concat (xs.head.sym, $call concat ("\" declare the C symbol '",
+          $call concat (cn, "' differently; a program declares a symbol one way (§4.16)"))))))))
+          ($call emit_xts (st, ts, xs.tail, done)),
+      $case was {
+        $decl d0   $call emit_xt (st, ts, xs.head)
+        $decl d1   $call mark_k (st, $call concat ("x_", cn),
+                       $call strs.cons (cn, $call strs.cons ($call xt_sym (st, xs.head.sym),
+                           strs.nil)), 0)
+        $decl ret2 $call emit_xts (st, ts, xs.tail, $call xts.cons (xs.head, done))
+      }.ret2)
   }.ret,
   $case xs ()
 )
@@ -6230,7 +6254,7 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   // §4.16's declarations and wrappers, before anything that may call one. They go
   // after the structs, because a signature may name one, and before the prototypes.
   // One chunk per symbol, taken by an output that names it (`emit_xts`, `xsyms`).
-  $decl xs  $call emit_xts (st, ts, $call xts_of_fns (fs, xts.nil))
+  $decl xs  $call emit_xts (st, ts, $call xts_of_fns (fs, xts.nil), xts.nil)
   // Before any prototype: which modules are cut into parts decides who is external.
   $decl spl $set st.splits ($call big_mods (fs, $call mods_of (fs, strs.nil), strs.nil))
   $decl np  $call chunks.length ($call chunks.val (st.chs), 0)
