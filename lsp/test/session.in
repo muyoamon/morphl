@@ -99,7 +99,13 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/t.mpl", "version": 1, "text": "// é😀\n$decl s \"é😀\"  $decl n $call add (1, 2)\n$decl b { $prop get $func ($decl k 0) k }\n$decl t $template T $func ($decl x T) $call b.get (x)\n/* two\n   lines */\n"}}}Content-Length: 143
 
-{"jsonrpc": "2.0", "id": 33, "method": "textDocument/semanticTokens/full", "params": {"textDocument": {"uri": "file:///nonexistent/ws/t.mpl"}}}Content-Length: 49
+{"jsonrpc": "2.0", "id": 33, "method": "textDocument/semanticTokens/full", "params": {"textDocument": {"uri": "file:///nonexistent/ws/t.mpl"}}}Content-Length: 194
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/c.mpl", "version": 1, "text": "$decl main $func () $call HM.str_hash (\"a\")\n"}}}Content-Length: 387
+
+{"jsonrpc": "2.0", "id": 34, "method": "textDocument/codeAction", "params": {"textDocument": {"uri": "file:///nonexistent/ws/c.mpl"}, "range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "context": {"diagnostics": [{"range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "severity": 1, "message": "unknown name 'HM'"}]}}}Content-Length: 384
+
+{"jsonrpc": "2.0", "id": 35, "method": "textDocument/codeAction", "params": {"textDocument": {"uri": "file:///nonexistent/ws/c.mpl"}, "range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "context": {"diagnostics": [{"range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "severity": 1, "message": "cannot project"}]}}}Content-Length: 49
 
 {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 36
 

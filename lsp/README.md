@@ -17,7 +17,10 @@ strings, numbers and comments from the text, and each name by what binds it — 
 (`$import`), a type (`$template`), a generic, a parameter, a function, a variable, a prop or a
 method — marked where it is its own declaration, and a name the root block binds as a library
 function or value. Classing a name types the whole file as references does, about a second
-for a 2,500-line file, and a file that does not parse gets only the lexical tokens.
+for a 2,500-line file, and a file that does not parse gets only the lexical tokens. For an unknown `X` written as
+`X.f`, a **code action** offers `$decl X $import "<module>"` for each module under the workspace
+with a top-level `f`, named through the deepest root holding it, and inserts it after the
+document's last top-level `$import`; a program (a file binding `main`) is not offered.
 
 ## Building
 

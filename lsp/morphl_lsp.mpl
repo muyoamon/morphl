@@ -1354,6 +1354,100 @@ $decl semtok_mode $func () {
   $decl ret  ()
 }.ret
 
+// `--imports <buffer> <path> <out> <field> <n> <file>… <roots…>`: what an `$import` adding a
+// module with a top-level `<field>` would name, among the `n` files: `{line, names}`, `line`
+// (from 0) where the `$decl` goes — after the buffer's last top-level `$import`, or before its
+// first item — and the names, shortest first, at most `imp_max`. A file is named by its path
+// under the deepest root holding it, less `.mpl`, as `$import` resolves a name through the
+// roots; one under no root, the buffer's own, and a program — a file binding `main`, a test
+// or an example — are not offered. A file is parsed only if its text holds the field's name.
+$decl imp_max 8
+// The deepest of the roots `rs` holding `f`, as the name it gives `f`; "" for none.
+$decl imp_name $func ($decl f "", $decl rs Pa.pstrs.node, $decl best "") $match rs (
+  $case {$prop tag "cons"} {
+    $decl pre  $call spliced (rs.head, "/", "")
+    $decl ok   $call Co.and ($call S.starts_with (f, pre), $call S.ends_with (f, ".mpl"))
+    $decl nm   $if ok ($call slice (f, $call len (pre), $call sub ($call len (f), 4))) ""
+    $decl ret2 $call imp_name (f, rs.tail,
+                   $if ($call Co.and (ok, $call Co.or ($call eq_str (best, ""),
+                           $call lt ($call len (nm), $call len (best))))) nm best)
+  }.ret2,
+  $case rs best
+)
+// Whether a top-level item of `xs` binds `nm`.
+$decl binds_top $func ($decl xs Pa.nodes.node, $decl nm "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($if ($call Co.or ($call Pa.is_kw (xs.head, "decl"),
+                           $call Co.or ($call Pa.is_kw (xs.head, "prop"),
+                                        $call Pa.is_kw (xs.head, "fwd"))))
+             ($call eq_str ($call Pa.name_text ($call Pa.operand (xs.head, 0)), nm)) false)
+        true ($call binds_top ($call Pa.nodes.val (xs.tail), nm)),
+  $case xs false
+)
+$decl defines $func ($decl f "", $decl nm "") {
+  $decl src $call read_text (f)
+  $decl p   $if ($call S.contains (src, nm)) ($call Pa.parse (src)) ($call Pa.parse (""))
+  $decl xs  $call Pa.nodes.val (p.exprs)
+  $decl ret $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.errs)))
+                ($if ($call binds_top (xs, nm)) ($call Co.not ($call binds_top (xs, "main"))) false)
+                false
+}.ret
+// Names in order of length, then of bytes, none twice.
+$decl imp_before $func ($decl a "", $decl b "")
+  $if ($call lt ($call len (a), $call len (b))) true
+      ($if ($call eq ($call len (a), $call len (b))) ($call S.less (a, b)) false)
+$decl imp_insert $func ($decl x "", $decl xs Pa.pstrs.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (x, xs.head)) xs
+        ($if ($call imp_before (x, xs.head)) ($call Pa.pstrs.cons (x, xs))
+             ($call Pa.pstrs.cons (xs.head, $call imp_insert (x, xs.tail)))),
+  $case xs ($call Pa.pstrs.cons (x, xs))
+)
+$decl imp_files $func ($decl i 0, $decl k 0, $decl field "", $decl me "", $decl rs Pa.pstrs.node,
+                       $decl acc Pa.pstrs.node)
+  $if ($call lt (0, k)) {
+    $decl f    $call arg_at (i)
+    $decl nm   $call imp_name (f, rs, "")
+    $decl hit  $if ($call Co.or ($call eq_str (nm, ""), $call eq_str (f, me))) false
+                   ($call defines (f, field))
+    $decl ret2 $call imp_files ($call add (i, 1), $call sub (k, 1), field, me, rs,
+                   $if hit ($call imp_insert (nm, acc)) acc)
+  }.ret2 acc
+// Where the new `$decl` goes: the line after the last top-level `$import`, else the first
+// item's, both from 0.
+$decl imp_line $func ($decl xs Pa.nodes.node, $decl first -1, $decl last -1) $match xs (
+  $case {$prop tag "cons"} {
+    $decl l    ($call Pr.span_of (xs.head)).line
+    $decl imp  $call is_import (xs.head)
+    $decl ret2 $call imp_line ($call Pa.nodes.val (xs.tail), $if ($call lt (first, 0)) l first,
+                               $if imp l last)
+  }.ret2,
+  $case xs $if ($call lt (0, last)) last ($if ($call lt (0, first)) ($call sub (first, 1)) 0)
+)
+$decl imp_json $func ($decl xs Pa.pstrs.node, $decl k 0, $decl a abuild) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lt (k, imp_max)) ($do ($call a.push ($call J.str (xs.head)))
+                                     ($call imp_json (xs.tail, $call add (k, 1), a))) (),
+  $case xs ()
+)
+$decl imports_mode $func () {
+  $decl path  $call arg_at (2)
+  $decl field $call arg_at (4)
+  $decl n     $call Co.or_else ($call str_to_int ($call arg_at (5)), 0)
+  $decl rs    $call roots_from ($call add (6, n), Pa.pstrs.nil)
+  $decl names $call imp_files (6, n, field, path, rs, Pa.pstrs.nil)
+  $decl p     $call Pa.parse ($call read_text ($call arg_at (1)))
+  $decl ok    $call Pa.diags.is_nil ($call Pa.diags.val (p.errs))
+  $decl a     $call J.array_of ()
+  $decl w     $call imp_json (names, 0, a)
+  $decl o     $call J.object ()
+  $decl o1    $call o.put ("line", $call J.num ($if ok ($call imp_line ($call Pa.nodes.val (p.exprs),
+                  -1, -1)) 0))
+  $decl o2    $call o.put ("names", $call a.build ())
+  $decl wr    $call write_file ($call arg_at (3), $call J.text ($call o.build ()))
+  $decl ret   ()
+}.ret
+
 // `--wsym <buffer> <path> <out> <query> <n> [<label> <file>]… <roots…>`: workspace symbols. Each
 // of the `n` files is parsed, and the names `--symbols` lists — a block's members under their
 // block's — whose name holds the query's characters in order, case aside, are written as
@@ -2268,8 +2362,10 @@ $decl lines_go $func ($decl s "", $decl i 0, $decl start 0, $decl acc Pa.pstrs.n
 // prints, its complaints about unreadable directories dropped.
 $decl ws_files $func ()
   $if ($call eq_str ($call Co.sval (st.base), "")) Pa.pstrs.nil {
-    $decl r    $call P.capture ($array ("find", $call Co.sval (st.base), "-name", "*.mpl", "-not",
-                   "-path", "*/.*"))
+    $decl av   $array ("find", $call Co.sval (st.base), "-name", "*.mpl", "-not", "-path", "*/.*")
+    $decl r    $call P.capture (av)
+    // The array is allocated and nothing frees it, as `run_child`'s: 112 bytes a request.
+    $decl fa   $call $primitives.raw_free ($call $primitives.array_ptr (av))
     $decl ls   $match r ($case {$prop tag "ok"} $do ($call release (r.err)) r.out, $case r "")
     // The paths are slices of what `find` printed, kept until the message is answered.
     $decl tk   $call take (ls, J.null)
@@ -2623,6 +2719,101 @@ $decl workspace_symbols $func ($decl id J.null, $decl ps J.null) {
   $decl ret  $call respond (id, $call a.build ())
 }.ret
 
+// LSP's code actions: for an "unknown name 'X'" diagnostic where `X.f` is written, a quick fix
+// per module under the workspace with a top-level `f` (`--imports`), adding
+// `$decl X $import "<name>"` after the document's last top-level `$import`. Only the first such
+// diagnostic the request carries is answered, and only it runs a child: an editor asks for code
+// actions wherever the cursor stops.
+$decl unknown_pre "unknown name '"
+// `X` from the diagnostic's message, or "".
+$decl unknown_of $func ($decl m "")
+  $if ($call S.starts_with (m, unknown_pre)) {
+    $decl i    $call len (unknown_pre)
+    $decl e    $call S.find (m, "'", i)
+    $decl ret2 $match e ($case {$prop tag "some"} $call slice (m, i, e.v), $case e "")
+  }.ret2 ""
+// The identifier at byte `i` of `t`, ending where its characters do.
+$decl ident_end $func ($decl t "", $decl i 0)
+  $if ($call Co.and ($call lt (i, $call len (t)), $call Lx.is_ident_cont ($call byte (t, i))))
+      ($call ident_end (t, $call add (i, 1))) i
+// The field projected off `X` written at the diagnostic's start, or "".
+$decl field_after $func ($decl text "", $decl d J.null, $decl x "") {
+  $decl st   $call J.get ($call J.get (d, "range"), "start")
+  $decl l    $call J.int_or ($call J.get (st, "line"), 0)
+  $decl ls   $call line_start (text, $call add (l, 1), 0)
+  $decl b    $call add ($call add (ls, $call sub ($call byte_col (text, l,
+                 $call J.int_or ($call J.get (st, "character"), 0)), 1)), $call len (x))
+  $decl dot  $call Co.and ($call lt ($call add (b, 1), $call len (text)),
+                 $call eq ($call byte (text, b), 46))
+  $decl ret  $if ($if dot ($call Lx.is_ident_start ($call byte (text, $call add (b, 1)))) false)
+                 ($call slice (text, $call add (b, 1), $call ident_end (text, $call add (b, 1))))
+                 ""
+}.ret
+// The first diagnostic of `ds` that is a fix's, or null.
+$decl fixable $func ($decl ds J.values.node, $decl text "") $match ds (
+  $case {$prop tag "cons"} {
+    $decl x    $call unknown_of ($call J.str_or ($call J.get (ds.head, "message"), ""))
+    $decl ret2 $if ($if ($call eq_str (x, "")) false
+                        ($call Co.not ($call eq_str ($call field_after (text, ds.head, x), ""))))
+                   ds.head ($call fixable (ds.tail, text))
+  }.ret2,
+  $case ds J.null
+)
+$decl fix_action $func ($decl uri "", $decl x "", $decl nm "", $decl l 0) {
+  $decl t    $call S.text ()
+  $decl w1   $call t.write ("$decl ")
+  $decl w2   $call t.write (x)
+  $decl w3   $call t.write (" $import \"")
+  $decl w4   $call t.write (nm)
+  $decl w5   $call t.write ("\"")
+  $decl line $call S.copy_out ($call t.view ())
+  $decl te   $call J.object ()
+  $decl e1   $call te.put ("range", $call range ($call position (l, 0), $call position (l, 0)))
+  $decl e2   $call te.put ("newText", $call J.str_own ($call spliced (line, "\n", "")))
+  $decl es   $call J.array_of ()
+  $decl e3   $call es.push ($call te.build ())
+  $decl ch   $call J.object ()
+  $decl c1   $call ch.put (uri, $call es.build ())
+  $decl ed   $call J.object ()
+  $decl d1   $call ed.put ("changes", $call ch.build ())
+  $decl o    $call J.object ()
+  $decl o1   $call o.put ("title", $call J.str_own ($call spliced ("Add ", line, "")))
+  $decl o2   $call o.put ("kind", $call J.str ("quickfix"))
+  // No `diagnostics`: a reply shares nothing with the request, which is freed apart.
+  $decl o4   $call o.put ("edit", $call ed.build ())
+  $decl fr   $call release (line)
+  $decl ret  $call o.build ()
+}.ret
+$decl fix_actions $func ($decl xs J.values.node, $decl uri "", $decl d J.null, $decl x "",
+                         $decl l 0, $decl a abuild) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call a.push ($call fix_action (uri, x, $call J.str_or (xs.head, ""), l)))
+        ($call fix_actions (xs.tail, uri, d, x, l, a)),
+  $case xs ()
+)
+$decl code_action $func ($decl id J.null, $decl ps J.null) {
+  $decl uri  $call J.str_or ($call J.get ($call J.get (ps, "textDocument"), "uri"), "")
+  $decl text $call docs.get_or (uri, "")
+  $decl d    $if ($call docs.has (uri))
+                 ($call fixable ($call J.items ($call J.get ($call J.get (ps, "context"),
+                     "diagnostics")), text)) J.null
+  $decl x    $call unknown_of ($call J.str_or ($call J.get (d, "message"), ""))
+  $decl a    $call J.array_of ()
+  $decl w    $if ($call eq_str (x, "")) () {
+      $decl f    $call field_after (text, d, x)
+      $decl fs   $call ws_files ()
+      $decl np   $call $primitives.int_to_str ($call Pa.pstrs.length (fs, 0))
+      // `child_json` gives back the list's cells, `fs`'s among them; the paths are `find`'s
+      // output, kept for the message.
+      $decl got  $call child_json ("--imports", uri, text,
+                     $call Pa.pstrs.cons (f, $call Pa.pstrs.cons (np, fs)))
+      $decl fr   $call release (np)
+      $decl ret2 $call fix_actions ($call J.items ($call J.get (got, "names")), uri, d, x,
+                     $call J.int_or ($call J.get (got, "line"), 0), a)
+    }.ret2
+  $decl ret  $call respond (id, $call a.build ())
+}.ret
+
 // --------------------------------------------------------------- the methods
 
 $decl capabilities $func () {
@@ -2649,6 +2840,7 @@ $decl capabilities $func () {
   $decl tk1  $call tkp.put ("legend", $call semtok_legend ())
   $decl tk2  $call tkp.put ("full", $call J.boolean (true))
   $decl c6s  $call caps.put ("semanticTokensProvider", $call tkp.build ())
+  $decl c6a  $call caps.put ("codeActionProvider", $call J.boolean (true))
   $decl rp   $call J.object ()
   $decl rp1  $call rp.put ("prepareProvider", $call J.boolean (true))
   $decl c7   $call caps.put ("renameProvider", $call rp.build ())
@@ -2859,13 +3051,14 @@ $decl handle $func ($decl msg J.null) {
     ($if ($call eq_str (m, "textDocument/documentSymbol")) ($call symbols (id, ps))
     ($if ($call eq_str (m, "textDocument/foldingRange")) ($call folding (id, ps))
     ($if ($call eq_str (m, "textDocument/semanticTokens/full")) ($call semantic_tokens (id, ps))
+    ($if ($call eq_str (m, "textDocument/codeAction")) ($call code_action (id, ps))
     ($if ($call eq_str (m, "textDocument/prepareRename")) ($call prepare_rename (id, ps))
     ($if ($call eq_str (m, "textDocument/rename")) ($call rename (id, ps))
     ($if ($call eq_str (m, "textDocument/signatureHelp")) ($call signature_help (id, ps))
     ($if ($call eq_str (m, "workspace/symbol")) ($call workspace_symbols (id, ps))
     ($if ($call eq_str (m, "morphl/memory")) ($call memory (id))
     // A request the server does not know is answered; a notification is not (JSON-RPC 2.0).
-    ($if req ($call unknown (id, m)) ()))))))))))))))))))))
+    ($if req ($call unknown (id, m)) ())))))))))))))))))))))
 }.ret
 
 // A message answered, and its tree given back with the strings parsing copied, and what the
@@ -2901,8 +3094,9 @@ $decl main $func () $do
   ($if ($call eq_str ($call arg_at (0), "--symbols")) ($call symbols_mode ())
   ($if ($call eq_str ($call arg_at (0), "--fold")) ($call fold_mode ())
   ($if ($call eq_str ($call arg_at (0), "--semtok")) ($call semtok_mode ())
+  ($if ($call eq_str ($call arg_at (0), "--imports")) ($call imports_mode ())
   ($if ($call eq_str ($call arg_at (0), "--uses")) ($call uses_mode ())
   ($if ($call eq_str ($call arg_at (0), "--sig")) ($call sig_mode ())
   ($if ($call eq_str ($call arg_at (0), "--wsym")) ($call wsym_mode ())
-       ($do ($call cache_export ()) ($call serve ($call read_message ())))))))))))))
+       ($do ($call cache_export ()) ($call serve ($call read_message ()))))))))))))))
   ""

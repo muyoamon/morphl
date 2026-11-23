@@ -1516,6 +1516,32 @@ pub fn build(b: *std.Build) void {
             test_step.dependOn(&same.step);
         }
 
+        // The `--imports` child a missing `$import`'s quick fix runs, over real modules and with
+        // relative paths, which the recorded session cannot have (its workspace is
+        // /nonexistent): the module defining the field, named through the deepest root; a test,
+        // which binds `main`, and the buffer itself left out; two answers, shortest first.
+        for ([_][2][]const u8{
+            .{ "str_hash ./std/hashmap.mpl ./std/map.mpl ./std/hashmap_test.mpl ./lsp/test/imports.mpl",
+               "{\"line\":3,\"names\":[\"std/hashmap\"]}" },
+            .{ "less ./std/str.mpl ./std/core.mpl ./std/map_test.mpl ./stage1/types.mpl",
+               "{\"line\":3,\"names\":[\"std/str\",\"std/core\"]}" },
+        }) |c| {
+            const imp = b.addSystemCommand(&.{ "sh", "-c",
+                \\set -- "$0" $1
+                \\f=$2; shift 2
+                \\exec "$0" --imports lsp/test/imports.mpl ./lsp/test/imports.mpl /dev/stdout "$f" "$#" "$@" . ./stage1
+            });
+            imp.setName(b.fmt("lsp --imports {s}", .{c[0][0..std.mem.indexOfScalar(u8, c[0], ' ').?]}));
+            imp.addFileArg(lsp_bin);
+            imp.addArg(c[0]);
+            imp.setCwd(b.path("."));
+            imp.step.dependOn(&lsp_build.step);
+            imp.has_side_effects = true;
+            imp.expectStdOutEqual(c[1]);
+            lsp_test_step.dependOn(&imp.step);
+            test_step.dependOn(&imp.step);
+        }
+
         // What a message leaves behind is kept for good (the compiled runtime frees only what is
         // freed), so a leak per keystroke is a server that grows all day. `lsp/test/memory.py`'s
         // recording asks `morphl/memory`, the server's resident size, after ten warm-up rounds of

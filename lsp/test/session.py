@@ -52,6 +52,11 @@ ttext = ("// é😀\n"
          "$decl t $template T $func ($decl x T) $call b.get (x)\n"
          "/* two\n   lines */\n")
 
+curi = "file:///nonexistent/ws/c.mpl"
+ctext = "$decl main $func () $call HM.str_hash (\"a\")\n"
+cdiag = {"range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}},
+         "severity": 1, "message": "unknown name 'HM'"}
+
 iuri = "file:///nonexistent/ws/i.mpl"
 itext = "$decl a 1\n$decl s \"é😀\"  $decl b 2\n"
 
@@ -217,6 +222,17 @@ msgs = [
      "params": {"textDocument": {"uri": turi, "version": 1, "text": ttext}}},
     {"id": 33, "method": "textDocument/semanticTokens/full",
      "params": {"textDocument": {"uri": turi}}},
+    # A code action for `HM.str_hash` with `HM` unbound: the workspace has no files on disk,
+    # so no module offers `str_hash` and there is no fix (build.zig checks `--imports` over
+    # real ones); and one for a diagnostic the action does not answer.
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": curi, "version": 1, "text": ctext}}},
+    {"id": 34, "method": "textDocument/codeAction",
+     "params": {"textDocument": {"uri": curi}, "range": cdiag["range"],
+                "context": {"diagnostics": [cdiag]}}},
+    {"id": 35, "method": "textDocument/codeAction",
+     "params": {"textDocument": {"uri": curi}, "range": cdiag["range"],
+                "context": {"diagnostics": [dict(cdiag, message="cannot project")]}}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]
