@@ -232,6 +232,7 @@ Proposed modules, in the order they can be written:
 | `std/map` | an ordered map (sorted vecs; keys ordered by a `less` given at `new`) | done |
 | `std/mem` | an arena allocator over `raw_alloc`, as `arena.mpl` does | — |
 | `std/test` | a runner for §9's test interface | — |
+| `std/os` | the environment (`get`, `get_or`, `set`, `unset`), the wall clock (`now`) and a monotonic one in nanoseconds (`mono`), `sleep_ms`/`sleep_ns` resumed after a signal, `pid`, the working directory (`cwd`, `chdir`), `little_endian`; OS.md, which also sketches `std/proc` and `std/rand` | — |
 | `std/result` | `result (T, E)`: `ok`/`err` with `is_ok`, `value_or`, `unwrap` and the rest as methods; `map`, `map_err` | P15 |
 | `std/json` | JSON text read into a value (`parse`, answering `{tag err, msg, pos}` on malformed text) and written back (`text`, or `write` into a `std/str` text); `get`/`at`/`str_or`/`int_or`/`bool_or` read a member as `null` or a default when it is absent or of another kind; `object`/`array_of` builders. A number keeps its text | — |
 | `std/build` | what a build program describes (BUILD.md's B4): `project ()` reads `-D` options and `--out`; `roots`, `import`, `warning`, and `exe`/`test`/`tests`/`command` targets whose handles amend them; `done` hands the project over as JSON; `entries`/`files` split `list_dir`'s listing | — |
