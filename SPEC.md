@@ -47,7 +47,7 @@ Newlines are whitespace. The language does not dictate formatting.
 | `$decl name e` | 2 | name, expression |
 | `$prop name e` | 2 | name, compile-time expression |
 | `$fwd name` | 1 | name |
-| `$derive names` | 1 | name or group of names from `eq`, `lt`, `show`; a block item only (§4.10a) |
+| `$derive names` | 1 | name or group of names from `eq`, `lt`, `show`; a block item only, or an `$impl` override's over a union (§4.10a) |
 | `$new e` | 1 | expression |
 | `$alloc e` | 1 | expression |
 | `$mut e` / `$const e` | 1 | reference-typed expression |
@@ -360,6 +360,13 @@ Asks for a block's structural members, which the **parser** writes: `$derive (eq
 - **`eq`** compares each field with `std/core`'s `equal`, the first difference stopping it; with no fields it is `true`. **`lt`** is lexicographic in field order through `less`; with no fields it is `false`. **`show`** writes `{x = 1, name = "ada"}` through `std/fmt`'s `value`, a `Str` quoted. The modules are reached through `$import` written in place (§4.14), so nothing the file binds can capture the names, and the program's roots must reach `std/`.
 - The expansion knows the fields' names, not their types: the overloads choose by type (§4.8), and a field they have no candidate for — a union, a function, a trait object — is reported **at that field**, as the same call written by hand would be. Storage is compared and written by what it holds (§5.4); a field whose block derives its own members is compared through them.
 - It is an error to ask for a name other than those three, for `lt` without `eq` (`ord_proto` has both), for a member the block already has, and for `eq` or `lt` in a block that reads that name unqualified: the member would shadow §8's intrinsic for the whole block (§4.1) where nothing in the source shows it. Alias the intrinsic outside the block first, `$decl ieq eq`.
+
+**Over a union.** A union has no props of its own and takes members through `$impl` (§4.12), so `$derive` may also stand in the override of an `$impl` a `$decl` or `$prop` initializes: `$decl u $impl s ($traitsof {}) { $derive (eq, lt, show) }`. Its members are the union's, which the parser finds by **following the base through the file's syntax**: a name to its binder in scope — a parameter, an earlier item of an enclosing block, a top-level `$decl` — and the binder to its default or initializer, until it reaches a `$union`. A base it cannot follow to one, such as a union another module declares, is an error.
+
+- A member is a **block literal** (its props are its pattern, its `$decl`s its fields), a **name the file follows to one** (the name is its pattern), or the root's **`none`** or **`err`**, props-only, where the file does not bind the name. Any other member is an error: its fields cannot be seen, and comparing it as if it had none would equate values that differ.
+- **`eq`** matches the receiver and the other value by member, the same member comparing fields as a block's `eq` does and different members unequal. **`lt`** orders members as they are written, then fields. **`show`** writes the member's `tag` and its fields, `rect {w = 2, h = 3}`, or the tag alone, `none`; a member without a `Str` tag is an error for `show`.
+- The members take the **bare union**, `$decl other s`, the base's name in a type-only position: it is the union however the base was reached, and `with <: union` (§4.12), so the result conforms to `eq_proto` and `ord_proto` of itself.
+- A trait written `$traitsof {}` has the derived members' prototypes added, since an `$impl` names only members its trait has; any other trait is as written, and must name them.
 
 ### 4.11 `$fwd name`
 
@@ -1228,7 +1235,7 @@ These follow from stated rules and are accepted by design:
 - `$fwd (name, example)` — optional type operand, must be a group.
 - `static` — per-type mutable storage, deliberately distinct from `$prop`.
 - Specializing with an overload argument producing an overloaded result (currently an error).
-- `$derive` (§4.10a) for a union, as a `$match` on both sides by member; for a constructor, whose name is its block's receiver and whose parameter defaulted to it would be storage; and a derived `hash` for `std/hashmap`, a mix of the fields' hashes.
+- `$derive` (§4.10a) for a union another module declares, whose members only types show; for a constructor, whose name is its block's receiver and whose parameter defaulted to it would be storage; and a derived `hash` for `std/hashmap`, a mix of the fields' hashes.
 
 ---
 

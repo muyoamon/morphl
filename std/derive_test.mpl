@@ -50,6 +50,24 @@ $decl nothing {
   $derive (eq, lt, show)
 }
 
+// A union with members (DERIVE.md's addendum): `$derive` in the override of the `$impl` that
+// gives it them, its base followed to the `$union` — `none`, a member named, one written.
+$decl circle { $prop tag "circle"  $decl r 0 }
+$decl shape  $union (none, circle, { $prop tag "rect"  $decl w 0  $decl h 0 })
+$decl sh $func ($decl s shape) {
+  $decl u   $impl s ($traitsof {}) {
+    $derive (eq, lt, show)
+  }
+  $decl ret u
+}.ret
+$decl circ $func ($decl n 0) $call sh ({ $prop tag "circle"  $decl r n })
+$decl rect $func ($decl a 0, $decl b 0) $call sh ({ $prop tag "rect"  $decl w a  $decl h b })
+$decl shs   $specialize L.list ($call sh (none))
+$decl drawn $func ($decl xs ($call shs.empty ()))
+  $call Q.fold (xs, "", $func ($decl acc "", $decl x ($call sh (none)))
+      $call concat ($if ($call eq ($call len (acc), 0)) acc ($call concat (acc, ", ")),
+                    $call F.render (x)))
+
 $decl ws    $specialize L.list ada
 $decl names $func ($decl xs ($call ws.empty ()))
   $call Q.fold (xs, "", $func ($decl acc "", $decl w ada) $call concat (acc, w.name))
@@ -97,5 +115,27 @@ $decl main $func () {
                 $call C.and ($call nothing.eq (nothing),
                     $call C.and ($call C.not ($call nothing.lt (nothing)),
                                  $call eq ($call F.render (nothing), "{}"))))
+  $decl r23 $call rect (2, 3)
+  $decl c12 $call T.expect (r, "a union: the same member by its fields, any other unequal",
+                $call C.and ($call r23.eq ($call rect (2, 3)),
+                    $call C.and ($call C.not ($call r23.eq ($call rect (2, 4))),
+                        $call C.and ($call C.not ($call C.equal ($call circ (2), r23)),
+                                     $call C.equal ($call sh (none), $call sh (none))))))
+  $decl r20 $call rect (2, 0)
+  $decl c1o $call circ (1)
+  $decl c13 $call T.expect (r, "...ordered by written member, then fields",
+                $call C.and ($call C.less ($call sh (none), $call circ (9)),
+                    $call C.and ($call C.less ($call circ (9), $call rect (0, 0)),
+                        $call C.and ($call C.less ($call rect (1, 9), r20),
+                            $call C.and ($call C.not ($call r20.lt (c1o)),
+                                         $call C.not ($call c1o.lt ($call circ (1))))))))
+  $decl us  $call ($call ($call ($call ($call shs.empty ()).push ($call rect (2, 3))).push (
+                $call sh (none))).push ($call circ (1))).push ($call rect (1, 9))
+  $decl c14 $call T.expect (r, "...which Q.sort sorts by",
+                $call eq ($call drawn ($call Q.sort (us)),
+                          "none, circle {r = 1}, rect {w = 1, h = 9}, rect {w = 2, h = 3}"))
+  $decl c15 $call T.expect (r, "...and written by its tag and fields, the tag alone with none",
+                $call C.and ($call eq ($call F.render ($call sh (none)), "none"),
+                             $call eq ($call F.render ($call circ (4)), "circle {r = 4}")))
   $decl ret $call T.finish (r)
 }.ret

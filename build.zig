@@ -828,6 +828,16 @@ pub fn build(b: *std.Build) void {
             .count = "errors: 1\n",
             .stage0 = "$derive is outside the bootstrap subset",
         },
+        // ...and a union `$derive` cannot follow through this file's syntax: one imported,
+        // whose members the parser cannot see (DERIVE.md's addendum, U1).
+        .{
+            .src = "stage1/fixtures/derive_union.mpl",
+            .stage1 = &.{
+                "derive_union.mpl:6:19: $derive in an $impl needs its base to be a name this file follows to a $union",
+            },
+            .count = "errors: 1\n",
+            .stage0 = "$derive is outside the bootstrap subset",
+        },
         // A field read from its own name is `μX.X`, which unrolls to itself: projecting
         // through it looped for ever (`T.unroll_struct`), where it must be reported.
         .{
@@ -1450,7 +1460,7 @@ pub fn build(b: *std.Build) void {
             r.has_side_effects = true;
             // build, core, derive, fmt, fs, hashmap, io, json, list, map, mem, os, proc, rand,
             // result, seq, str, vec.
-            r.addCheck(.{ .expect_stdout_exact = "7\n17\n11\n37\n18\n17\n31\n20\n29\n22\n13\n22\n21\n15\n10\n40\n49\n32\n" });
+            r.addCheck(.{ .expect_stdout_exact = "7\n17\n15\n37\n18\n17\n31\n20\n29\n22\n13\n22\n21\n15\n10\n40\n49\n32\n" });
             r.addCheck(.{ .expect_stderr_match = "mplc test: 18 passed, 0 failed\n" });
             r.addCheck(.{ .expect_term = .{ .exited = 0 } });
             r.step.dependOn(prev);

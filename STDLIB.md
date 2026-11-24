@@ -389,7 +389,8 @@ block — it cannot see the fields. So:
   the members above, field by field through `equal`, `less` and `std/fmt`'s `value`, in any
   block a `$decl` or `$prop` names. Not a build-time pass after all: a pass runs after `check`
   has typed the calls the members answer, and one before it would need a hook in module
-  loading and a key in every cache. `std/derive_test.mpl` is the test.
+  loading and a key in every cache. A union declared in the same file derives them too, in
+  the override of the `$impl` that gives it members (P15). `std/derive_test.mpl` is the test.
 - **Not chosen:** extending the `eq` intrinsic to compare blocks field by field. It would be
   convenient, and §8 rules it out by saying structural equality on blocks is a trait.
   Equality on a type is the type's decision, not the compiler's, and §8's own `Float` caveat
