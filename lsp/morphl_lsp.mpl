@@ -829,14 +829,27 @@ $decl to_pstrs $func ($decl xs C.I.strs.node, $decl acc Pa.pstrs.node) $match xs
     $call to_pstrs ($call C.I.strs.val (xs.tail), $call Pa.pstrs.cons (xs.head, acc)),
   $case xs ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
 )
-$decl refs_go $func ($decl us Pa.pstrs.node, $decl site "", $decl seen Pa.pstrs.node,
-                     $decl a abuild) $match us (
+// What the buffer holds where a use is (`<line>\t<col>\t<len>`, from 1): the name, where the
+// source writes it. Not where the parser wrote a node of its own — `$derive`'s members name the
+// block and their parameters at columns of the `$derive` (DERIVE.md) — which a use at that place
+// does not spell, so references and highlights leave it out.
+$decl spelt_at $func ($decl src "", $decl e "") {
+  $decl i   $call add ($call line_start (src, $call int_at (e, 0), 0),
+                $call sub ($call int_at (e, 1), 1))
+  $decl j   $call add (i, $call int_at (e, 2))
+  $decl ret $if ($call lt ($call len (src), j)) "" ($call slice (src, i, j))
+}.ret
+$decl refs_go $func ($decl us Pa.pstrs.node, $decl site "", $decl nm "", $decl src "",
+                     $decl seen Pa.pstrs.node, $decl a abuild) $match us (
   $case {$prop tag "cons"} {
     $decl p    $call pos_of (us.head)
-    $decl hit  $call Co.and ($call eq_str ($call site_of (us.head), site),
-                   $call Co.not ($call Pa.mem_pstr (seen, p)))
+    // Nested, not `Co.and`: finding the place walks the buffer, so only for this name's uses.
+    $decl hit  $if ($call Co.and ($call eq_str ($call site_of (us.head), site),
+                        $call Co.not ($call Pa.mem_pstr (seen, p))))
+                   ($call eq_str ($call spelt_at (src, us.head), nm)) false
     $decl w    $if hit ($call a.push ($call J.str (p))) ()
-    $decl ret2 $call refs_go (us.tail, site, $if hit ($call Pa.pstrs.cons (p, seen)) seen, a)
+    $decl ret2 $call refs_go (us.tail, site, nm, src, $if hit ($call Pa.pstrs.cons (p, seen)) seen,
+                   a)
   }.ret2,
   $case us ()
 )
@@ -847,10 +860,12 @@ $decl refs_mode $func () {
   $decl c    $call Co.or_else ($call str_to_int ($call arg_at (5)), 1)
   $decl us   $call to_pstrs (($call C.infer_uses ($call C.cached ($call C.parse (src, path,
                  $call roots_from (6, Pa.pstrs.nil)), $call cache_dir ()))).uses, Pa.pstrs.nil)
-  $decl site $call site_of ($call entry_at (us, l, c))
+  $decl hit  $call entry_at (us, l, c)
+  $decl site $call site_of (hit)
   $decl a    $call J.array_of ()
   $decl w0   $call a.push ($call J.str (site))
-  $decl w    $if ($call eq_str (site, "")) () ($call refs_go (us, site, Pa.pstrs.nil, a))
+  $decl w    $if ($call eq_str (site, "")) ()
+                 ($call refs_go (us, site, $call spelt_at (src, hit), src, Pa.pstrs.nil, a))
   $decl wr   $call write_file ($call arg_at (3), $call J.text ($call a.build ()))
   $decl ret  ()
 }.ret

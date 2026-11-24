@@ -261,7 +261,9 @@ around the call closed there. `(` and `,` trigger it.
 indexes every line, rendering no types (`C.infer_uses`), and writes the uses whose definition
 is the one the name at the position has — the definition itself among them, which the server
 leaves out when `includeDeclaration` is false. A `$fwd`'d name's uses before its `$decl` and
-after are one definition's, the `$decl`'s. 3.7s for `intern` in `stage1/lower.mpl`, 274 of
+after are one definition's, the `$decl`'s. Only uses the buffer spells there are written
+(`spelt_at`): `$derive`'s members name their block and parameters at columns of the
+`$derive` (DERIVE.md), which a reader's references and highlights must not list. 3.7s for `intern` in `stage1/lower.mpl`, 274 of
 them. **Document highlight** is the same child's answer without the URIs: the definition,
 where it is in the document, marked as written (kind 3), and every other use as text (1), since
 a use does not say whether it reads or writes. **Workspace symbols** are one child for the

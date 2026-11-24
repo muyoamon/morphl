@@ -118,7 +118,11 @@ Content-Length: 772
 
 {"jsonrpc":"2.0","id":36,"result":{"contents":{"kind":"markdown","value":"```morphl\neq: ({x: Int, eq(), show()}) -> ⊥\n```"},"range":{"start":{"line":8,"character":16},"end":{"line":8,"character":18}}}}Content-Length: 147
 
-{"jsonrpc":"2.0","id":37,"result":{"uri":"file:///nonexistent/ws/d.mpl","range":{"start":{"line":3,"character":4},"end":{"line":3,"character":6}}}}Content-Length: 149
+{"jsonrpc":"2.0","id":37,"result":{"uri":"file:///nonexistent/ws/d.mpl","range":{"start":{"line":3,"character":4},"end":{"line":3,"character":6}}}}Content-Length: 264
+
+{"jsonrpc":"2.0","id":41,"result":[{"uri":"file:///nonexistent/ws/d.mpl","range":{"start":{"line":1,"character":8},"end":{"line":1,"character":9}}},{"uri":"file:///nonexistent/ws/d.mpl","range":{"start":{"line":5,"character":12},"end":{"line":5,"character":13}}}]}Content-Length: 208
+
+{"jsonrpc":"2.0","id":42,"result":[{"range":{"start":{"line":1,"character":8},"end":{"line":1,"character":9}},"kind":3},{"range":{"start":{"line":5,"character":12},"end":{"line":5,"character":13}},"kind":1}]}Content-Length: 149
 
 {"jsonrpc":"2.0","id":38,"result":{"uri":"file:///nonexistent/ws/t.mpl","range":{"start":{"line":2,"character":16},"end":{"line":2,"character":19}}}}Content-Length: 125
 

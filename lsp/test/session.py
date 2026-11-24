@@ -268,6 +268,13 @@ msgs = [
      "params": {"textDocument": {"uri": duri}, "position": u16(dtext, 8, "eq")}},
     {"id": 37, "method": "textDocument/definition",
      "params": {"textDocument": {"uri": duri}, "position": u16(dtext, 8, "eq")}},
+    # The block's references and highlights are where the source writes `w`: the expansion's
+    # own nodes naming it, at columns of the `$derive`, are left out (`spelt_at`).
+    {"id": 41, "method": "textDocument/references",
+     "params": {"textDocument": {"uri": duri}, "position": u16(dtext, 1, "w"),
+                "context": {"includeDeclaration": True}}},
+    {"id": 42, "method": "textDocument/documentHighlight",
+     "params": {"textDocument": {"uri": duri}, "position": u16(dtext, 1, "w")}},
     # ...and a hand-written one, off a top-level block, inside a template's body.
     {"id": 38, "method": "textDocument/definition",
      "params": {"textDocument": {"uri": turi}, "position": u16(ttext, 3, "get")}},
