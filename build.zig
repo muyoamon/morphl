@@ -793,6 +793,20 @@ pub fn build(b: *std.Build) void {
             .count = "errors: 1\n",
             .stage0 = null,
         },
+        // A module first reached by a `$prop` member's `$import` is loaded in the quiet pass
+        // over the block's props and never again, so it is typed aloud (`load_module`): its
+        // type error, and a module that cannot be read, were lost. Stage 0 checks no types
+        // and reaches the imports only when the members run.
+        .{
+            .src = "stage1/fixtures/prop_import.mpl",
+            .stage1 = &.{
+                "prop_import_util.mpl:3:9: no candidate of O<",
+                "prop_import.mpl:7:27: cannot read the file for $import \"./prop_import_none\"",
+                "prop_import.mpl:7:27: cannot project '.f' from !",
+            },
+            .count = "errors: 3\n",
+            .stage0 = null,
+        },
         // DERIVE.md: a field `equal` has no candidate for, a union and a function, is refused
         // at that field; stage 0 refuses `$derive` itself where it is evaluated.
         .{

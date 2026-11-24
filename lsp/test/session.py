@@ -245,8 +245,9 @@ msgs = [
      "params": {"textDocument": {"uri": curi}, "range": cdiag["range"],
                 "context": {"diagnostics": [dict(cdiag, message="cannot project")]}}},
     # A derived member (DERIVE.md): `eq` is the `$prop` the parser wrote, so hover gives its
-    # type. The workspace reaches no `std/`, so what the members read from it is ⊥, reported
-    # at the field each compares or writes, and the result `equal` would give is ⊥ too.
+    # type. The workspace reaches no `std/`, so the `$import`s the members make in place
+    # cannot be read, reported at the first field each member compares or writes, and what
+    # they read from them is ⊥.
     {"method": "textDocument/didOpen",
      "params": {"textDocument": {"uri": duri, "version": 1, "text": dtext}}},
     {"id": 36, "method": "textDocument/hover",

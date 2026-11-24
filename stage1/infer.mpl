@@ -794,6 +794,27 @@ $decl err $func ($decl cx proto_ctx, $decl m "", $decl x P.proto_span) {
   $decl ret   T.t_bot
 }.ret
 
+$decl diags_take $func ($decl xs Pa.diags.node, $decl k 0, $decl acc Pa.diags.node)
+  $if ($call lt (0, k)) ($match xs (
+      $case {$prop tag "cons"}
+        $call diags_take ($call Pa.diags.val (xs.tail), $call sub (k, 1),
+            $call Pa.diags.cons (xs.head, acc)),
+      $case xs ($call Pa.diags.reverse (acc, Pa.diags.nil))))
+      ($call Pa.diags.reverse (acc, Pa.diags.nil))
+$decl diags_cat $func ($decl xs Pa.diags.node, $decl ys Pa.diags.node)
+  $call Pa.diags.reverse ($call Pa.diags.reverse (xs, Pa.diags.nil), ys)
+// What `xs` gained over `x0`, newest first: every change to a diagnostics list in a load
+// conses on, or rolls back to a list the load began with or made.
+$decl diags_since $func ($decl xs Pa.diags.node, $decl x0 Pa.diags.node)
+  $call diags_take (xs, $call sub ($call Pa.diags.length (xs, 0), $call Pa.diags.length (x0, 0)),
+      Pa.diags.nil)
+
+// Back to `e0` after a typing whose diagnostics are not wanted, keeping what loading modules
+// reported since `k0` (`cx.kept`): a module that typing loaded is not loaded again, so its
+// errors are reported now or never.
+$decl errs_back $func ($decl cx proto_ctx, $decl e0 Pa.diags.node, $decl k0 Pa.diags.node)
+  $set cx.errs ($call diags_cat ($call diags_since ($call Pa.diags.val (cx.kept), k0), e0))
+
 // ------------------------------------------------------------------ the index
 //
 // A site is `<file>\t<line>\t<col>`. The mark is `$s:<name>`, a name no source can write
@@ -4365,9 +4386,10 @@ $decl bound_of $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl b Pa.proto_n
   $if ($call Pa.is_unit_node (b)) T.t_unit {
     $decl q0   $call bval (cx.quiet)
     $decl e0   $call Pa.diags.val (cx.errs)
+    $decl k0   $call Pa.diags.val (cx.kept)
     $decl hush $set cx.quiet true
     $decl bt   $call deref_ty ($call infer (cx, r.env, b))
-    $decl back $do ($set cx.quiet q0) ($set cx.errs e0)
+    $decl back $do ($set cx.quiet q0) ($call errs_back (cx, e0, k0))
     $decl ret  $if ($call has_free_var (bt)) T.t_bot bt
   }.ret
 $decl first_bound_of $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl bs Pa.nodes.node)
@@ -4895,21 +4917,6 @@ $decl skey_hit $func ($decl cx proto_ctx, $decl key "")
            $call strs.val (cx.ualloc)))) ())
 
 // The first `k` of `xs`, in order, and `xs` in front of `ys`.
-$decl diags_take $func ($decl xs Pa.diags.node, $decl k 0, $decl acc Pa.diags.node)
-  $if ($call lt (0, k)) ($match xs (
-      $case {$prop tag "cons"}
-        $call diags_take ($call Pa.diags.val (xs.tail), $call sub (k, 1),
-            $call Pa.diags.cons (xs.head, acc)),
-      $case xs ($call Pa.diags.reverse (acc, Pa.diags.nil))))
-      ($call Pa.diags.reverse (acc, Pa.diags.nil))
-$decl diags_cat $func ($decl xs Pa.diags.node, $decl ys Pa.diags.node)
-  $call Pa.diags.reverse ($call Pa.diags.reverse (xs, Pa.diags.nil), ys)
-// What `xs` gained over `x0`, newest first: every change to a diagnostics list in a load
-// conses on, or rolls back to a list the load began with or made.
-$decl diags_since $func ($decl xs Pa.diags.node, $decl x0 Pa.diags.node)
-  $call diags_take (xs, $call sub ($call Pa.diags.length (xs, 0), $call Pa.diags.length (x0, 0)),
-      Pa.diags.nil)
-
 $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
                            $decl args Pa.nodes.node, $decl ats T.tys.node,
                            $decl n Pa.proto_node) {
@@ -4951,6 +4958,7 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
               // A value, not the cell: `$decl` keeps a reference (§5.4), and
               // restoring the cell to itself would keep the first pass's errors.
               $decl e0   $call Pa.diags.val (cx.errs)
+              $decl k0   $call Pa.diags.val (cx.kept)
               $decl body $call subst_ct (r.body, r.generics, args, r.ctg)
               $decl ty0  $call infer (cx, benv, body)
               // §5.5 discharges the placeholder if the body reached back.
@@ -4966,7 +4974,7 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
               // pass speaks. One that did not reach itself is typed once.
               $decl again $call lt (r0, $call ival (cx.sreach))
               $decl ty $if again {
-                $decl back $set cx.errs e0
+                $decl back $call errs_back (cx, e0, k0)
                 $decl m2   $set cx.memo ($call memo_list.cons ($call memo_ent (key, ty1),
                                $call eval_memo (cx.memo)))
                 $decl ret4   $call infer (cx, benv, body)
@@ -5110,9 +5118,10 @@ $decl note_over $func ($decl cx proto_ctx, $decl n Pa.proto_node, $decl path "")
 $decl bounds_fit $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl ats T.tys.node,
                         $decl n Pa.proto_node) {
   $decl e0  $call Pa.diags.val (cx.errs)
+  $decl k0  $call Pa.diags.val (cx.kept)
   $decl ok  $call check_bounds (cx, $call bind_gens (cx, r, ats), r.generics,
                 r.bounds, ats, n)
-  $decl bk  $set cx.errs e0
+  $decl bk  $call errs_back (cx, e0, k0)
   $decl ret ok
 }.ret
 
@@ -5124,9 +5133,10 @@ $decl apply_fit $func ($decl cx proto_ctx, $decl e env.node, $decl id 0, $decl r
   $decl ret $if ($call not ($call is_form (r.body, "func"))) T.t_bot
       ($if ($call not ($call Pa.ctgs.is_nil (r.ctg))) T.t_bot {
         $decl e0   $call Pa.diags.val (cx.errs)
+        $decl k0   $call Pa.diags.val (cx.kept)
         $decl ats  $call app_tys (cx, $call Pa.app_sources (r.body, r.generics, Pa.app_srcs.nil),
                        rs, r.generics, n, T.tys.nil)
-        $decl bk   $set cx.errs e0
+        $decl bk   $call errs_back (cx, e0, k0)
         $decl ok   $if ($call has_bot (ats)) false ($call bounds_fit (cx, r, ats, n))
         $decl ft   $if ok ($call deref_ty ($call specialize_at (cx, e, id, Pa.nodes.nil, ats, n)))
                        T.t_bot
@@ -5635,12 +5645,21 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
 // began lost every error in such a module: beside `std/mem`, whose hint retypes its
 // importer, a module binding a name twice compiled without a word, exit 0. And the
 // specialisations it made (`cx.lmemo`), which that typing keeps too.
+//
+// Typed aloud, whatever the importer is in: §4.14 types a module on its own, once, so a
+// module first reached by a quiet typing — the provisional pass over a block's props, an
+// overload's candidate asked about — is never typed again by the one that reports. Loaded
+// quietly, a `$prop` member's `$import` of a module with a type error checked clean (and
+// stored its interface), and of one that could not be read said only "cannot project".
 $decl load_module $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.proto_node) {
   $decl e0  $call Pa.diags.val (cx.errs)
   $decl k0  $call Pa.diags.val (cx.kept)
   $decl m0  $call eval_memo (cx.memo)
   $decl l0  $call eval_memo (cx.lmemo)
+  $decl q0  $call bval (cx.quiet)
+  $decl lq  $set cx.quiet false
   $decl t   $call load_go (cx, key, nm, n)
+  $decl bq  $set cx.quiet q0
   $decl kp  $set cx.kept ($call diags_cat ($call diags_since ($call Pa.diags.val (cx.errs), e0),
                 k0))
   $decl lm  $set cx.lmemo ($call memo_since ($call eval_memo (cx.memo), m0, l0))
@@ -6529,12 +6548,13 @@ $decl recv_one $func ($decl cx proto_ctx, $decl pe env.node, $decl it Pa.proto_n
   $decl nm   $call name_of ($call op (it, 0))
   $decl init $call op (it, 1)
   $decl e0   $call Pa.diags.val (cx.errs)
+  $decl k0   $call Pa.diags.val (cx.kept)
   $decl dpe  $call bind (pe, rn, bt)
   $decl rpe  $call bind (pe, rn, $call T.t_ref ("const", bt))
   $decl ty0  $call infer_rec_func (cx, rpe, nm, init, dpe)
   $decl bad  $call lt ($call Pa.diags.length (e0, 0), $call Pa.diags.length (cx.errs, 0))
   $decl ty   $if ($call and (bad, mutok)) {
-    $decl back $set cx.errs e0
+    $decl back $call errs_back (cx, e0, k0)
     $decl mpe  $call bind (pe, rn, $call T.t_ref ("mut", bt))
     $decl tm   $call infer_rec_func (cx, mpe, nm, init, dpe)
     $decl ret2 $call T.with_rmut (tm)
@@ -6644,6 +6664,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   // with — so a prop written above the one it calls was refused (`prop_places.mpl`).
   $decl q0     $call bval (cx.quiet)
   $decl mm0    $call eval_memo (cx.memo)
+  $decl lq0    $call eval_memo (cx.lmemo)
   $decl pl0    $call strs.val (cx.placed)
   $decl sr0    $call strs.val (cx.slotref)
   $decl sc0    $call strs.val (cx.setchk)
@@ -6653,7 +6674,9 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl heard  $set cx.quiet q0
   $decl unpl   $do ($set cx.placed pl0) ($do ($set cx.slotref sr0)
                    ($do ($set cx.setchk sc0) ($set cx.settrait st0)))
-  $decl unmemo $set cx.memo ($if q0 ($call eval_memo (cx.memo)) mm0)
+  // What loading a module specialised stays: that was typed aloud (`load_module`).
+  $decl unmemo $set cx.memo ($if q0 ($call eval_memo (cx.memo))
+                                 ($call memo_since ($call eval_memo (cx.lmemo), lq0, mm0)))
   $decl pe     $call prop_pass (cx, pe0, items, peA, rn)
   $decl s      $call bst (pe)
   $decl walked $call infer_items (cx, s, pe, items, items)
