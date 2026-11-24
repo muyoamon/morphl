@@ -200,3 +200,83 @@ then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 
 | D7 | `show`'s format | `{x = 1, name = "ada"}`, a `Str` quoted, a nested block by its own `show` |
 | D8 | `lt` without `eq` | refused: `ord_proto` needs both, so `lt` alone conforms to nothing |
 | D9 | `hash` for `std/hashmap` | later, as the same expansion over a mix of the fields' hashes |
+
+## Addendum: unions
+
+Status: **proposed**. SPEC §11's first follow-up: `eq`, `lt` and `show` for a union, as a
+`$match` on both sides by member.
+
+### Where a union's members are
+
+A union has no props of its own; it gets members through `$impl` (STDLIB.md P15, SPEC
+§4.12), which makes a `with` laid out as the union and narrowed as it:
+
+```
+$decl shape $union ({ $prop tag "circle"  $decl r 0 }, { $prop tag "rect"  $decl w 0  $decl h 0 })
+$decl mk $func ($decl s shape) {
+  $decl u $impl s ($traitsof {}) {
+    $derive (eq, lt, show)
+  }
+  $decl ret u
+}.ret
+```
+
+The expansion is syntactic, and the `$impl`'s base is a value — here a parameter. So the
+parser **resolves it through the file's syntax**: a name to its binder in scope (a
+parameter, an earlier `$decl` of the enclosing blocks, or a top-level `$decl`), and the
+binder to its expression — a parameter's default or a `$decl`'s initializer — following
+names until it reaches a `$union`. That union's members are what the members match on. A
+base the parser cannot follow to a `$union` written in the file — an imported one, as
+`std/result`'s, or one reached through a call — is refused, and says the union must be
+written in this file. Making that type-directed would mean synthesising members in the
+checker and lowering them to agree, which is what this note avoided for blocks.
+
+Checked by hand first (`eq` and `show` written as the expansion would write them): `C.equal`
+and `F.render` take the result. **`other` is the bare union**, not the `with`: a trait whose
+member takes the `$impl`'s own name leaves it a placeholder the `$impl` does not tie
+(`… but the trait wants [v3641] -> …`), and the bare union is what both sides of `$match`
+need anyway — `with <: union`, so `eq_proto u` is met by contravariance. The default is
+written as the base's name, `$decl other s`: a type-only position (§5.7), typed as `s` is,
+which is the union however it was reached.
+
+### The members
+
+Each member of the union is a **block literal** — its props are its pattern, its `$decl`s
+its fields, as a derived block's — or **`none`**, the root's, with no fields. Any other
+member (a name, a call) is refused: its fields cannot be seen, and comparing it as if it had
+none would answer `true` for two values that differ.
+
+- **`eq`**: `$match u` by member, and in each arm `$match other`: the same member compares
+  its fields as a block's `eq` does; any other member is `false` (a catch-all arm, left out
+  when the union has one member, where it would be unreachable).
+- **`lt`**: members in the order they are written, then fields. In member `i`'s arm, a
+  member before it is `false`, member `i` compares fields lexicographically as a block's
+  `lt` does, and a member after it is `true` (a catch-all, left out for the last member).
+- **`show`**: a member's `tag` and then its fields, `rect {w = 2, h = 3}`, or the tag alone
+  with no fields, `none`. A member without a `Str` tag is refused for `show`.
+- **The trait**: written `$traitsof {}`, the expansion adds each derived member's prototype
+  to it (`$prop eq $func ($decl other s) $union (true, false)`, `show` taking
+  `std/fmt`'s `text`), since `$impl` refuses a member its trait does not name. A trait
+  written any other way is the author's, and must name them.
+
+Shadowing (D6), `lt` without `eq` (D8), a member the block has already, and the spans (each
+site its own column, as for blocks) are as for a block.
+
+### Decisions
+
+| | question | recommended |
+|---|---|---|
+| U1 | where the members come from | the `$impl`'s base, followed through the file's syntax to a `$union`; refused otherwise |
+| U2 | which members | block literals and `none`; anything else refused |
+| U3 | `other`'s type | the bare union, defaulted to the base's name |
+| U4 | `lt` across members | written order, then fields |
+| U5 | `show`'s format | `tag {x = 1}`, `tag` alone with no fields; a member without a `Str` tag refused |
+| U6 | the trait | `$traitsof {}` filled in by the expansion; any other trait left as written |
+| U7 | F-bounded traits in `$impl` | a separate fix, not needed here |
+
+### Plan
+
+1. The resolution and the three members in `parser.mpl`, with `parser_test`'s shapes and
+   refusals; regenerate.
+2. `std/derive_test.mpl`'s union cases (a union with `none`, `C.equal`, `C.less`, `Q.sort`,
+   `F.render`), a `test-reject` case for an imported union, SPEC §4.10a and §11.
