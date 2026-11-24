@@ -109,7 +109,11 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/d.mpl", "version": 1, "text": "$decl mk $func ($decl a 0) {\n  $decl w   {\n    $decl x a\n    $derive (eq, show)\n  }\n  $decl ret w\n}.ret\n$decl p $call mk (1)\n$decl t $call p.eq ($call mk (2))\n"}}}Content-Length: 171
 
-{"jsonrpc": "2.0", "id": 36, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///nonexistent/ws/d.mpl"}, "position": {"line": 8, "character": 16}}}Content-Length: 49
+{"jsonrpc": "2.0", "id": 36, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///nonexistent/ws/d.mpl"}, "position": {"line": 8, "character": 16}}}Content-Length: 176
+
+{"jsonrpc": "2.0", "id": 37, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/d.mpl"}, "position": {"line": 8, "character": 16}}}Content-Length: 176
+
+{"jsonrpc": "2.0", "id": 38, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/t.mpl"}, "position": {"line": 3, "character": 46}}}Content-Length: 49
 
 {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 36
 

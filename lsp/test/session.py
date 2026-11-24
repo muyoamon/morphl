@@ -245,13 +245,19 @@ msgs = [
      "params": {"textDocument": {"uri": curi}, "range": cdiag["range"],
                 "context": {"diagnostics": [dict(cdiag, message="cannot project")]}}},
     # A derived member (DERIVE.md): `eq` is the `$prop` the parser wrote, so hover gives its
-    # type. The workspace reaches no `std/`, so the `$import`s the members make in place
+    # type and definition the `$derive` that asked for it; a member off a value is found by
+    # its identity in the value's type (`prop_site`). The workspace reaches no `std/`, so the `$import`s the members make in place
     # cannot be read, reported at the first field each member compares or writes, and what
     # they read from them is ⊥.
     {"method": "textDocument/didOpen",
      "params": {"textDocument": {"uri": duri, "version": 1, "text": dtext}}},
     {"id": 36, "method": "textDocument/hover",
      "params": {"textDocument": {"uri": duri}, "position": u16(dtext, 8, "eq")}},
+    {"id": 37, "method": "textDocument/definition",
+     "params": {"textDocument": {"uri": duri}, "position": u16(dtext, 8, "eq")}},
+    # ...and a hand-written one, off a top-level block, inside a template's body.
+    {"id": 38, "method": "textDocument/definition",
+     "params": {"textDocument": {"uri": turi}, "position": u16(ttext, 3, "get")}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]

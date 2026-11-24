@@ -758,6 +758,9 @@ $decl ctx $func () {
   // Each file's top-level names' sites, as `<file>\t<name>\t<site>`, which a projection
   // onto a module reads (`note_field`).
   $decl msites   $mut $alloc strs.node
+  // Each prop's site by its identity (`const_of`'s `cv_opaque`), as `<id>\t<site>`, which a
+  // projection off a value reads (`note_field`): the type it is a member of names it by that.
+  $decl psites   $mut $alloc strs.node
   // The specialisations loading modules made (`load_module`), newest first: a file typed
   // again for §5.3a's hints keeps these in §4.9's memo and drops the ones its own first
   // typing made, which were typed before the hint and so are typed again.
@@ -952,6 +955,13 @@ $decl note_member $func ($decl cx proto_ctx, $decl nm "", $decl n Pa.proto_node)
   $if ($if ($call bval (cx.index)) ($call bval (cx.atfile)) false)
       ($do ($set cx.msites ($call strs.cons ($call concat ($call msite_key ($call sval (cx.file),
            nm), $call site_at (cx, n)), $call strs.val (cx.msites)))) ())
+      ()
+// A prop whose value is an identity in its block's type (`const_of`): where it is written.
+$decl psite_key $func ($decl id 0) $call concat ($call int_to_str (id), "\t")
+$decl note_psite $func ($decl cx proto_ctx, $decl id 0, $decl n Pa.proto_node)
+  $if ($call bval (cx.index))
+      ($do ($set cx.psites ($call strs.cons ($call concat ($call psite_key (id),
+           $call site_at (cx, n)), $call strs.val (cx.psites)))) ())
       ()
 $decl find_pre $func ($decl xs strs.node, $decl pre "") $match xs (
   $case {$prop tag "cons"}
@@ -1447,13 +1457,30 @@ $decl chain_end $func ($decl n Pa.proto_node) $match n (
   }.ret2,
   $case n -1
 )
+// The site of `t`'s prop `f`, off a value: a prop not written as a literal is an identity in
+// the type (`const_of`), and `psites` says where it is written. "" for anything else — a
+// field, a literal prop, a member of a union or a trait object.
+$decl prop_site $func ($decl cx proto_ctx, $decl t0 T.proto_ty, $decl f "") {
+  $decl t   $call T.unroll (t0)
+  $decl cv  $match t (
+      $case {$prop tag "block"} ($call T.find_prop (t.props, f)).value,
+      $case {$prop tag "with"}  ($call T.find_prop (t.props, f)).value,
+      $case t $call T.cv_opaque (-1))
+  $decl ret $match cv (
+      $case {$prop tag "copaque"}
+        $if ($call eq_int (cv.id, -1)) ""
+            ($call find_pre ($call strs.val (cx.psites), $call psite_key (cv.id))),
+      $case cv "")
+}.ret
+// `tt` is the target's type: a module's member is found by the module's path (`msites`),
+// anything else's by its type (`prop_site`).
 $decl note_field $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_projn,
-                       $decl t T.proto_ty) {
+                       $decl t T.proto_ty, $decl tt T.proto_ty) {
   $decl tg  n.target
   $decl ret $match tg (
       $case {$prop tag "name"} $if ($call wants (cx, tg.line)) {
         $decl path $call site_find (e, $call mod_pre (tg.text))
-        $decl site $if ($call eq_str (path, "")) ""
+        $decl site $if ($call eq_str (path, "")) ($call prop_site (cx, tt, n.field))
                        ($call find_pre ($call strs.val (cx.msites),
                            $call msite_key (path, n.field)))
         $decl ret2 $call note_lc (cx, tg.line,
@@ -1463,7 +1490,8 @@ $decl note_field $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_proj
         $if ($call P.and ($call bval (cx.ityped), $call wants (cx, n.line))) {
           $decl ce   $call chain_end (tg)
           $decl ret2 $if ($call lt (ce, 0)) ()
-                         ($call note_lc (cx, n.line, $call add (ce, 1), n.field, t, ""))
+                         ($call note_lc (cx, n.line, $call add (ce, 1), n.field, t,
+                              $call prop_site (cx, tt, n.field)))
         }.ret2 (),
       $case tg ()
     )
@@ -1542,7 +1570,7 @@ $decl infer_proj_rest $func ($decl cx proto_ctx, $decl e env.node, $decl n proto
                 $call concat (n.field, "'; it has alloc, free and defer_at (§7.6)")), n)))))
       ($call proj_one (cx, t, n.field, n))
   $decl ix  $if ($call bval (cx.index))
-                ($do ($call note_field (cx, e, n, ret))
+                ($do ($call note_field (cx, e, n, ret, t))
                      ($if ($if ($call eq_str (n.field, $call sval (cx.csent))) ($call comp_on (cx))
                                false)
                           ($call comp_members (cx, t)) ())) ()
@@ -5544,6 +5572,39 @@ $decl note_members_syn $func ($decl cx proto_ctx, $decl key "", $decl xs Pa.node
   $case xs ()
 )
 
+// And its props' sites by identity (`psites`), which typing would have noted: every `$prop`
+// not in a template's body, whose identity is its file and span alone (`ct_id`), and whose
+// initializer is not a literal, which `const_of` would make a value rather than an identity.
+$decl lit_node $func ($decl n Pa.proto_node) $match n (
+  $case {$prop tag "int"} true, $case {$prop tag "str"} true, $case {$prop tag "bool"} true,
+  $case {$prop tag "unit"} true, $case n false
+)
+$fwd psites_syn
+$decl psites_list $func ($decl cx proto_ctx, $decl xs Pa.nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call psites_syn (cx, xs.head)) ($call psites_list (cx, $call Pa.nodes.val (xs.tail))),
+  $case xs ()
+)
+$decl psites_syn $func ($decl cx proto_ctx, $decl n Pa.proto_node) $match n (
+  $case {$prop tag "form"}
+    $if ($call is_form (n, "template")) ()
+        ($do ($if ($if ($call is_form (n, "prop")) ($call not ($call lit_node ($call op (n, 1))))
+                       false)
+                  ($call note_psite (cx, $call ct_id (cx, 3, $call op (n, 1)), $call op (n, 0)))
+                  ())
+             ($call psites_list (cx, $call Pa.nodes.val (n.operands)))),
+  $case {$prop tag "group"}     $call psites_list (cx, $call Pa.nodes.val (n.items)),
+  $case {$prop tag "block"}     $call psites_list (cx, $call Pa.nodes.val (n.items)),
+  $case {$prop tag "proj_name"} $call psites_syn (cx, n.target),
+  $case n ()
+)
+$decl psites_of $func ($decl cx proto_ctx, $decl key "", $decl xs Pa.nodes.node) {
+  $decl f0  $call sval (cx.file)
+  $decl in  $set cx.file key
+  $decl w   $call psites_list (cx, xs)
+  $decl ret $do ($set cx.file f0) ()
+}.ret
+
 $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.proto_node) {
   $decl marked $set cx.mods
       ($call mod_list.cons ($call mod_ent (key, "loading", T.t_bot), $call eval_mods (cx.mods)))
@@ -5586,7 +5647,11 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
                         ($if ok ($set cx.nmiss ($call add ($call ival (cx.nmiss), 1))) 0)
           // A hit types nothing, so the index's sites for `M.f` are read off the syntax, and
           // the keys its typing gave lowering are replayed.
-          $decl syn $if got.hit ($call note_members_syn (cx, key, $call Pa.nodes.val (p.exprs))) ()
+          $decl syn $if got.hit
+                        ($do ($call note_members_syn (cx, key, $call Pa.nodes.val (p.exprs)))
+                             ($if ($call bval (cx.index))
+                                  ($call psites_of (cx, key, $call Pa.nodes.val (p.exprs))) ()))
+                        ()
           $decl rk  $if got.hit ($set cx.ualloc ($call keys_cat ($call strs.val (got.keys),
                         $call strs.val (cx.ualloc)))) ($call strs.val (cx.ualloc))
           $decl res $if got.hit got {
@@ -6385,6 +6450,8 @@ $decl infer_prop_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl pe env
                  $call ct_id (cx, 3, $call op (it, 1))), nm, $call op (it, 0)), nm))
   $decl noted $do ($call note_def (cx, $call op (it, 0), nm, f.ty))
                    ($call note_member (cx, nm, $call op (it, 0)))
+  $decl psite $match cv ($case {$prop tag "copaque"} $call note_psite (cx, cv.id, $call op (it, 0)),
+                         $case cv ())
 }
 
 // §4.11: reserves an ordered slot *at this position*. The type was decided by

@@ -4,7 +4,7 @@ A language server for morphl, over stdio (LSP 3.17). It reports **diagnostics**:
 document is opened, changed or saved, it is parsed and type-checked, and the checker's
 errors are published against it. It answers **hover** — a name's type — and
 **go-to-definition** — where a name was bound, or, for `M.f` with `M` an `$import`, where
-the module binds `f`. It **completes** a name: what is in scope at the cursor, or after a
+the module binds `f`, and for a member `p.f` of any other value, where its `$prop` is written. It **completes** a name: what is in scope at the cursor, or after a
 `.` what the target has, starting with the word typed so far. It finds a name's
 **references** in the document, and **highlights** them there, and lists the document's **symbols** — its top-level names,
 a block's members under it — and searches the **workspace's symbols**. It **renames** a name everywhere it is used, across files, or
@@ -225,11 +225,14 @@ resolver's. Types are rendered for a reader (`T.pretty`), not as the compiler ke
 valued prop as `name()`, an overload as its candidates joined by `or`, and `?` for a type
 still unsolved where it is read. At most ten members a block and three levels deep, so a
 module's record ends in `…` rather than in every member it has. A name the root block binds has
-a type and no definition. A field of a value
-(`x.f`) has a type and no definition, since a block's type does not say where its fields
-were written. After a longer chain (`M.t.f`, `a.b.c`) the field has a type and no
-definition, and only in this index: to rename's it is a projection off something other than
-a name, which it refuses rather than guess at.
+a type and no definition. A member of a value (`x.f`, `a.b.f`) whose `$prop` is not written
+as a literal — a method, a nested block, a template — is an identity in the value's type
+(`cv_opaque`), and the index keeps where each such prop is written by it (`psites`; for a
+module read from the interface cache, from its syntax, `psites_of`), so that is its
+definition. A `$decl` field, or a prop written as a literal, has a type and no definition,
+since a block's type does not say where those were written. After a longer chain the
+field is in this index only: to rename's it is a projection off something other than a
+name, which it refuses rather than guess at.
 
 **Completion** is a child of the same kind, `morphl-lsp --complete <buffer> <path> <out>
 <line> <col> [roots…]`. It replaces the word at the cursor with a name no program binds,

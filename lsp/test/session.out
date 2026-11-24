@@ -116,6 +116,10 @@ Content-Length: 772
 
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/d.mpl","diagnostics":[{"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":9}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"std/core\" (/nonexistent/ws/std/core.mpl)"},{"range":{"start":{"line":3,"character":7},"end":{"line":3,"character":11}},"severity":1,"source":"morphl","message":"cannot read the file for $import \"std/fmt\" (/nonexistent/ws/std/fmt.mpl)"},{"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":9}},"severity":1,"source":"morphl","message":"cannot project '.equal' from !"},{"range":{"start":{"line":3,"character":7},"end":{"line":3,"character":11}},"severity":1,"source":"morphl","message":"cannot project '.text' from !"},{"range":{"start":{"line":3,"character":8},"end":{"line":3,"character":11}},"severity":1,"source":"morphl","message":"cannot project '.write' from !"},{"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":9}},"severity":1,"source":"morphl","message":"cannot project '.write' from !"},{"range":{"start":{"line":2,"character":7},"end":{"line":2,"character":9}},"severity":1,"source":"morphl","message":"cannot project '.value' from !"},{"range":{"start":{"line":3,"character":9},"end":{"line":3,"character":11}},"severity":1,"source":"morphl","message":"cannot project '.write' from !"}]}}Content-Length: 205
 
-{"jsonrpc":"2.0","id":36,"result":{"contents":{"kind":"markdown","value":"```morphl\neq: ({x: Int, eq(), show()}) -> ⊥\n```"},"range":{"start":{"line":8,"character":16},"end":{"line":8,"character":18}}}}Content-Length: 38
+{"jsonrpc":"2.0","id":36,"result":{"contents":{"kind":"markdown","value":"```morphl\neq: ({x: Int, eq(), show()}) -> ⊥\n```"},"range":{"start":{"line":8,"character":16},"end":{"line":8,"character":18}}}}Content-Length: 147
+
+{"jsonrpc":"2.0","id":37,"result":{"uri":"file:///nonexistent/ws/d.mpl","range":{"start":{"line":3,"character":4},"end":{"line":3,"character":6}}}}Content-Length: 149
+
+{"jsonrpc":"2.0","id":38,"result":{"uri":"file:///nonexistent/ws/t.mpl","range":{"start":{"line":2,"character":16},"end":{"line":2,"character":19}}}}Content-Length: 38
 
 {"jsonrpc":"2.0","id":3,"result":null}
