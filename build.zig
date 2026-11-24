@@ -727,7 +727,8 @@ pub fn build(b: *std.Build) void {
     // direction is safe — the compiler is stricter, never more permissive.
     // `driver` is what stage 1 runs: `typecheck.mpl` stops after inference, so a refusal
     // only lowering makes needs `lower_dump.mpl`, which counts `check errors:`.
-    for ([_]struct { src: []const u8, stage1: []const []const u8, count: []const u8, stage0: ?[]const u8, driver: []const u8 = "stage1/typecheck.mpl" }{
+    // `args` follow the file, for a case that reaches `std/` through a root (`-L .`).
+    for ([_]struct { src: []const u8, stage1: []const []const u8, count: []const u8, stage0: ?[]const u8, driver: []const u8 = "stage1/typecheck.mpl", args: []const []const u8 = &.{} }{
         // §2.2 and §8: `$primitives` alone, and a name that is not one of its members.
         .{
             .src = "stage1/fixtures/primitives_bad.mpl",
@@ -791,6 +792,27 @@ pub fn build(b: *std.Build) void {
             },
             .count = "errors: 1\n",
             .stage0 = null,
+        },
+        // DERIVE.md: a field `equal` has no candidate for, a union and a function, is refused
+        // at that field; stage 0 refuses `$derive` itself where it is evaluated.
+        .{
+            .src = "stage1/fixtures/derive_bad.mpl",
+            .stage1 = &.{
+                "derive_bad.mpl:7:5: no candidate of O<",
+                "derive_bad.mpl:8:5: no candidate of O<",
+            },
+            .count = "errors: 2\n",
+            .stage0 = "$derive is outside the bootstrap subset",
+            .args = &.{ "-L", "." },
+        },
+        // ...and so is a derived `eq` in a block that reads §8's, which it would shadow.
+        .{
+            .src = "stage1/fixtures/derive_shadow.mpl",
+            .stage1 = &.{
+                "derive_shadow.mpl:7:5: $derive (eq) would shadow §8's 'eq' in a block that reads it",
+            },
+            .count = "errors: 1\n",
+            .stage0 = "$derive is outside the bootstrap subset",
         },
         // A field read from its own name is `μX.X`, which unrolls to itself: projecting
         // through it looped for ever (`T.unroll_struct`), where it must be reported.
@@ -1047,6 +1069,7 @@ pub fn build(b: *std.Build) void {
     }) |bad| {
         const s1 = b.addRunArtifact(runner);
         s1.addArgs(&.{ "--run", bad.driver, bad.src });
+        s1.addArgs(bad.args);
         s1.setCwd(b.path("."));
         s1.has_side_effects = true;
         for (bad.stage1) |m| s1.expectStdOutMatch(m);
@@ -1411,10 +1434,10 @@ pub fn build(b: *std.Build) void {
             // The runtime never frees (BOOTSTRAP §3), so leak reports are noise.
             if (asan) r.setEnvironmentVariable("ASAN_OPTIONS", "detect_leaks=0:detect_stack_use_after_return=1");
             r.has_side_effects = true;
-            // build, core, fmt, fs, hashmap, io, json, list, map, mem, os, proc, rand, result,
-            // seq, str, vec.
-            r.addCheck(.{ .expect_stdout_exact = "7\n17\n37\n18\n17\n31\n20\n29\n22\n13\n22\n21\n15\n10\n40\n49\n32\n" });
-            r.addCheck(.{ .expect_stderr_match = "mplc test: 17 passed, 0 failed\n" });
+            // build, core, derive, fmt, fs, hashmap, io, json, list, map, mem, os, proc, rand,
+            // result, seq, str, vec.
+            r.addCheck(.{ .expect_stdout_exact = "7\n17\n11\n37\n18\n17\n31\n20\n29\n22\n13\n22\n21\n15\n10\n40\n49\n32\n" });
+            r.addCheck(.{ .expect_stderr_match = "mplc test: 18 passed, 0 failed\n" });
             r.addCheck(.{ .expect_term = .{ .exited = 0 } });
             r.step.dependOn(prev);
             prev = &r.step;

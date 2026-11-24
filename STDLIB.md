@@ -385,9 +385,11 @@ block — it cannot see the fields. So:
   application has nothing to read a generic from; they live in `ord_list E`, specialised
   beside `list E` (`$decl ord $specialize L.ord_list p`), whose bound is checked there.
 - **Writing them by hand** is the first version, and costs a few lines per type.
-- **Generating them at build time** is §9's answer to reflection — "reflection lives in the
-  compiler library at build time": a build program walks the AST and writes the members. That
-  is later work, once a build program exists.
+- **`$derive (eq, lt, show)` writes them** (SPEC §4.10a, DERIVE.md): the parser expands it into
+  the members above, field by field through `equal`, `less` and `std/fmt`'s `value`, in any
+  block a `$decl` or `$prop` names. Not a build-time pass after all: a pass runs after `check`
+  has typed the calls the members answer, and one before it would need a hook in module
+  loading and a key in every cache. `std/derive_test.mpl` is the test.
 - **Not chosen:** extending the `eq` intrinsic to compare blocks field by field. It would be
   convenient, and §8 rules it out by saying structural equality on blocks is a trait.
   Equality on a type is the type's decision, not the compiler's, and §8's own `Float` caveat

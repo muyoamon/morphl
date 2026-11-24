@@ -57,6 +57,17 @@ ctext = "$decl main $func () $call HM.str_hash (\"a\")\n"
 cdiag = {"range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}},
          "severity": 1, "message": "unknown name 'HM'"}
 
+duri = "file:///nonexistent/ws/d.mpl"
+dtext = ("$decl mk $func ($decl a 0) {\n"
+         "  $decl w   {\n"
+         "    $decl x a\n"
+         "    $derive (eq, show)\n"
+         "  }\n"
+         "  $decl ret w\n"
+         "}.ret\n"
+         "$decl p $call mk (1)\n"
+         "$decl t $call p.eq ($call mk (2))\n")
+
 iuri = "file:///nonexistent/ws/i.mpl"
 itext = "$decl a 1\n$decl s \"é😀\"  $decl b 2\n"
 
@@ -233,6 +244,13 @@ msgs = [
     {"id": 35, "method": "textDocument/codeAction",
      "params": {"textDocument": {"uri": curi}, "range": cdiag["range"],
                 "context": {"diagnostics": [dict(cdiag, message="cannot project")]}}},
+    # A derived member (DERIVE.md): `eq` is the `$prop` the parser wrote, so hover gives its
+    # type. The workspace reaches no `std/`, so what the members read from it is ⊥, reported
+    # at the field each compares or writes, and the result `equal` would give is ⊥ too.
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": duri, "version": 1, "text": dtext}}},
+    {"id": 36, "method": "textDocument/hover",
+     "params": {"textDocument": {"uri": duri}, "position": u16(dtext, 8, "eq")}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]

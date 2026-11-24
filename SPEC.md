@@ -47,6 +47,7 @@ Newlines are whitespace. The language does not dictate formatting.
 | `$decl name e` | 2 | name, expression |
 | `$prop name e` | 2 | name, compile-time expression |
 | `$fwd name` | 1 | name |
+| `$derive names` | 1 | name or group of names from `eq`, `lt`, `show`; a block item only (§4.10a) |
 | `$new e` | 1 | expression |
 | `$alloc e` | 1 | expression |
 | `$mut e` / `$const e` | 1 | reference-typed expression |
@@ -349,6 +350,16 @@ So `$specialize P.list proto_ty` is constant whatever `proto_ty` is bound to, be
 - **The receiver.** Inside a `$func` that is a prop's value, the name of the `$decl` whose initializer is the prop's block — directly, or through `$new`, `$alloc`, `$mut`, `$const` or `$impl` (§4.12), or as the body of a constructor (§5.3a), a `$func` whose body is the block's `$new` — denotes the **receiver**: the value the member was reached through. For a constructor that is the storage the call built, wherever its caller put it: inside the block's members its name is the receiver and not the function, so a member that calls the constructor names it through another binding. `$call rect.area ()` passes `rect`; a call through a trait object passes its referent (§6). The receiver is a reference with the qualifier of what the block was declared as — read-only for a value, mutable for `$mut` storage — and a member that writes through its receiver needs a mutable one, which is part of the member's type. A block that no `$decl` binds, such as an anonymous literal or a template's body, has no receiver. In a type-only position (§5.7) the declaring name is the block's complete type, so a member takes another value of its own type as `$prop same_w $func ($decl other rect) …`.
 - **A member taken as a value**, `$decl f rect.area`, is a closure over its receiver (§7.3), frame-bound when the receiver is (§5.3a).
 - Access is uniform: `p.len` and `point.len` both work.
+
+### 4.10a `$derive names`
+
+Asks for a block's structural members, which the **parser** writes: `$derive (eq, lt, show)` is replaced by one `$prop` per name, and the block is exactly the block with those props written by hand. It needs no reflection because it is syntactic, so nothing after parsing knows it was there. The members are what `std/core`'s `eq_proto` and `ord_proto` and `std/fmt`'s `show_proto` ask for.
+
+- It is a block item, allowed only in a block that a `$decl` or `$prop` initializes. That name is the members' receiver (§4.10) and, in their parameter's default — a type-only position (§5.7) — the block's type: `$prop eq $func ($decl other w) …`. Anywhere else nothing names the block's type, and it is an error.
+- The **fields** are the block's `$decl` items in order; props are part of the type and cannot make two values of it differ.
+- **`eq`** compares each field with `std/core`'s `equal`, the first difference stopping it; with no fields it is `true`. **`lt`** is lexicographic in field order through `less`; with no fields it is `false`. **`show`** writes `{x = 1, name = "ada"}` through `std/fmt`'s `value`, a `Str` quoted. The modules are reached through `$import` written in place (§4.14), so nothing the file binds can capture the names, and the program's roots must reach `std/`.
+- The expansion knows the fields' names, not their types: the overloads choose by type (§4.8), and a field they have no candidate for — a union, a function, a trait object — is reported **at that field**, as the same call written by hand would be. Storage is compared and written by what it holds (§5.4); a field whose block derives its own members is compared through them.
+- It is an error to ask for a name other than those three, for `lt` without `eq` (`ord_proto` has both), for a member the block already has, and for `eq` or `lt` in a block that reads that name unqualified: the member would shadow §8's intrinsic for the whole block (§4.1) where nothing in the source shows it. Alias the intrinsic outside the block first, `$decl ieq eq`.
 
 ### 4.11 `$fwd name`
 
@@ -1217,7 +1228,7 @@ These follow from stated rules and are accepted by design:
 - `$fwd (name, example)` — optional type operand, must be a group.
 - `static` — per-type mutable storage, deliberately distinct from `$prop`.
 - Specializing with an overload argument producing an overloaded result (currently an error).
-- Structural `eq` and `show` derived for a block. Today a type writes its own members, conforming to `std/core`'s `eq_proto`/`ord_proto` or `std/fmt`'s `show_proto`; generating them — at build time (§9), since there is no in-language reflection — is open.
+- `$derive` (§4.10a) for a union, as a `$match` on both sides by member; for a constructor, whose name is its block's receiver and whose parameter defaulted to it would be storage; and a derived `hash` for `std/hashmap`, a mix of the fields' hashes.
 
 ---
 

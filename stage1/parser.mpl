@@ -507,7 +507,15 @@ $decl binds_any $func ($decl xs nodes.node, $decl s "") $match xs (
   $case xs false
 )
 
-// The nodes the expansion writes, each at the span `x` of what it stands for.
+// The nodes the expansion writes, each at the span `x` of what it stands for. Positions are
+// identities (§4.8's choice of a candidate is kept by call site, a `$func` literal's lifted
+// function and a prop's identity by span), so no two generated sites may share one: a member
+// sits columns into the `$derive` keyword (eq 0, lt 1, show 3 and its braces' writes 4 and 5),
+// a field's calls into the field's `$decl` (eq 0, lt 1 and 2, show 3 and 4): `g_at`.
+$decl g_at $func ($decl x P.proto_span, $decl k 0) {
+  $decl line x.line
+  $decl col  $call add (x.col, k)
+}
 $decl g_name $func ($decl s "", $decl x P.proto_span) $call n_name (s, x.line, x.col)
 $decl g_form $func ($decl k "", $decl ops nodes.node, $decl x P.proto_span)
   $call n_form (k, ops, x.line, x.col)
@@ -535,9 +543,10 @@ $decl g_member $func ($decl name "", $decl par "", $decl dflt proto_node, $decl 
   $call g_form ("prop", $call g_two ($call g_name (name, x),
       $call g_form ("func", $call g_two ($call g_form ("decl", $call g_two ($call g_name (par, x),
           dflt), x), body), x)), x)
-// `lib.f (r.field, o.field)` at the field's `$decl`.
-$decl g_cmp $func ($decl f "", $decl r "", $decl o "", $decl fd proto_node, $decl swap P.boolean) {
-  $decl x   $call P.span_of (fd)
+// `lib.f (r.field, o.field)` at the field's `$decl`, `k` columns in.
+$decl g_cmp $func ($decl f "", $decl r "", $decl o "", $decl fd proto_node, $decl swap P.boolean,
+                   $decl k 0) {
+  $decl x   $call P.span_of ($call g_at ($call P.span_of (fd), k))
   $decl a   $call g_proj ($call g_name (r, x), $call binder_name (fd), x)
   $decl b   $call g_proj ($call g_name (o, x), $call binder_name (fd), x)
   $decl ret $call g_call ($call g_lib ("std/core", f, x), $if swap ($call g_two (b, a))
@@ -549,8 +558,8 @@ $decl eq_body $func ($decl fs nodes.node, $decl r "", $decl o "", $decl x P.prot
     $match fs (
   $case {$prop tag "cons"}
     $if ($call nodes.is_nil ($call nodes.val (fs.tail)))
-        ($call g_cmp ("equal", r, o, fs.head, false))
-        ($call g_if ($call g_cmp ("equal", r, o, fs.head, false),
+        ($call g_cmp ("equal", r, o, fs.head, false, 0))
+        ($call g_if ($call g_cmp ("equal", r, o, fs.head, false, 0),
                      $call eq_body ($call nodes.val (fs.tail), r, o, x),
                      $call n_bool (false, x.line, x.col), x)),
   $case fs $call n_bool (true, x.line, x.col)
@@ -560,9 +569,10 @@ $decl lt_body $func ($decl fs nodes.node, $decl r "", $decl o "", $decl x P.prot
     $match fs (
   $case {$prop tag "cons"}
     $if ($call nodes.is_nil ($call nodes.val (fs.tail)))
-        ($call g_cmp ("less", r, o, fs.head, false))
-        ($call g_if ($call g_cmp ("less", r, o, fs.head, false), $call n_bool (true, x.line, x.col),
-             $call g_if ($call g_cmp ("less", r, o, fs.head, true),
+        ($call g_cmp ("less", r, o, fs.head, false, 1))
+        ($call g_if ($call g_cmp ("less", r, o, fs.head, false, 1),
+                     $call n_bool (true, x.line, x.col),
+             $call g_if ($call g_cmp ("less", r, o, fs.head, true, 2),
                  $call n_bool (false, x.line, x.col),
                  $call lt_body ($call nodes.val (fs.tail), r, o, x), x), x)),
   $case fs $call n_bool (false, x.line, x.col)
@@ -574,16 +584,17 @@ $decl g_write $func ($decl b "", $decl s "", $decl x P.proto_span)
 $decl show_body $func ($decl fs nodes.node, $decl r "", $decl b "", $decl sep "",
                        $decl x P.proto_span) $match fs (
   $case {$prop tag "cons"} {
-    $decl fx   $call P.span_of (fs.head)
+    $decl fx   $call P.span_of ($call g_at ($call P.span_of (fs.head), 3))
+    $decl wx   $call P.span_of ($call g_at ($call P.span_of (fs.head), 4))
     $decl nm   $call binder_name (fs.head)
     $decl val  $call g_call ($call g_lib ("std/fmt", "value", fx),
                    $call g_two ($call g_name (b, fx),
                                 $call g_proj ($call g_name (r, fx), nm, fx)), fx)
-    $decl ret2 $call g_do ($call g_write (b, $call concat (sep, $call concat (nm, " = ")), fx),
+    $decl ret2 $call g_do ($call g_write (b, $call concat (sep, $call concat (nm, " = ")), wx),
                    $call g_do (val, $call show_body ($call nodes.val (fs.tail), r, b, ", ", x),
                                fx), fx)
   }.ret2,
-  $case fs $call g_write (b, "}", x)
+  $case fs $call g_write (b, "}", $call P.span_of ($call g_at (x, 2)))
 )
 
 // The fields: the `$decl` items, in order.
@@ -617,16 +628,20 @@ $decl derive_ok $func ($decl ps proto_parser, $decl s "", $decl xs nodes.node, $
                     $call cat3 (" ", s, ") and read that")))), x.line, x.col)) false)
        true)
 
-$decl derive_member $func ($decl s "", $decl fs nodes.node, $decl r "", $decl x P.proto_span)
-  $if ($call eq_str (s, "eq"))
+$decl derive_member $func ($decl s "", $decl fs nodes.node, $decl r "", $decl x0 P.proto_span) {
+  $decl x   $call P.span_of ($call g_at (x0, $if ($call eq_str (s, "eq")) 0
+                                            ($if ($call eq_str (s, "lt")) 1 3)))
+  $decl ret $if ($call eq_str (s, "eq"))
       ($call g_member ("eq", $call par_name ("other", r), $call g_name (r, x),
           $call eq_body (fs, r, $call par_name ("other", r), x), x))
   ($if ($call eq_str (s, "lt"))
       ($call g_member ("lt", $call par_name ("other", r), $call g_name (r, x),
           $call lt_body (fs, r, $call par_name ("other", r), x), x))
       ($call g_member ("show", $call par_name ("out", r), $call g_lib ("std/fmt", "text", x),
-          $call g_do ($call g_write ($call par_name ("out", r), "{", x),
+          $call g_do ($call g_write ($call par_name ("out", r), "{",
+                                    $call P.span_of ($call g_at (x, 1))),
               $call show_body (fs, r, $call par_name ("out", r), "", x), x), x)))
+}.ret
 
 // The members, in `eq`, `lt`, `show` order, in front of `acc` (newest first).
 $decl derive_add $func ($decl ps proto_parser, $decl names P.strs.node, $decl order P.strs.node,

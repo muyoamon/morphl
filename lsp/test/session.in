@@ -105,7 +105,11 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "id": 34, "method": "textDocument/codeAction", "params": {"textDocument": {"uri": "file:///nonexistent/ws/c.mpl"}, "range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "context": {"diagnostics": [{"range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "severity": 1, "message": "unknown name 'HM'"}]}}}Content-Length: 384
 
-{"jsonrpc": "2.0", "id": 35, "method": "textDocument/codeAction", "params": {"textDocument": {"uri": "file:///nonexistent/ws/c.mpl"}, "range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "context": {"diagnostics": [{"range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "severity": 1, "message": "cannot project"}]}}}Content-Length: 49
+{"jsonrpc": "2.0", "id": 35, "method": "textDocument/codeAction", "params": {"textDocument": {"uri": "file:///nonexistent/ws/c.mpl"}, "range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "context": {"diagnostics": [{"range": {"start": {"line": 0, "character": 26}, "end": {"line": 0, "character": 28}}, "severity": 1, "message": "cannot project"}]}}}Content-Length: 315
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/d.mpl", "version": 1, "text": "$decl mk $func ($decl a 0) {\n  $decl w   {\n    $decl x a\n    $derive (eq, show)\n  }\n  $decl ret w\n}.ret\n$decl p $call mk (1)\n$decl t $call p.eq ($call mk (2))\n"}}}Content-Length: 171
+
+{"jsonrpc": "2.0", "id": 36, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///nonexistent/ws/d.mpl"}, "position": {"line": 8, "character": 16}}}Content-Length: 49
 
 {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 36
 

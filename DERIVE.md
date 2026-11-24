@@ -3,8 +3,8 @@
 How a block gets `eq`, `lt` and `show` without writing them: SPEC §11's open item, "Structural
 `eq` and `show` derived for a block … generating them — at build time (§9), since there is no
 in-language reflection — is open". Status: **accepted**, the decisions taken as
-recommended; **steps 1–3 are in** (`std/fmt`'s `value`; the keyword in both tables; the
-expansion in `parser.mpl`).
+recommended; **all four steps are in** (`std/fmt`'s `value`; the keyword in both tables; the
+expansion in `parser.mpl`; the tests and SPEC §4.10a).
 
 ## Why
 
@@ -156,7 +156,7 @@ for example `$decl ieq eq` outside the block.
 | `stage1/parser.mpl` | the keyword (arity 1) and the expansion, at block parsing |
 | stage 0 | the keyword in its table, refused when evaluated, as `$extern` is (BOOTSTRAP §1.2) |
 | `std/fmt` | `value`, the writers' overload `show` needs, with `quoted` for `Str` (in) |
-| the language server | nothing: hover and definition on `p.eq` reach the `$derive` form's span |
+| the language server | nothing: hover on `p.eq` gives the derived member's type (definition does not answer a member reached through a value, derived or not) |
 
 A keyword is two ordinary regenerations (CLAUDE.md): the support lands with nothing using it,
 then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 never runs one.
@@ -180,7 +180,12 @@ then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 
 3. The expansion and the refusals in `parser.mpl`, with `parser_test`; regenerate. **Done**
    (`t55`–`t64`). The regeneration needed the compiler's walks over program-sized lists made
    tail calls first: the new members pushed self-compilation past an 8 MB stack.
-4. The fixture and the `test-reject` cases; SPEC, STDLIB.md and CLAUDE.md.
+4. The fixture and the `test-reject` cases; SPEC, STDLIB.md and CLAUDE.md. **Done**: the
+   compiled test is `std/derive_test.mpl` (11 checks), since a fixture cannot reach `std/`;
+   `derive_bad.mpl` and `derive_shadow.mpl` are the `test-reject` cases; SPEC §4.10a. The test
+   found that generated sites shared spans, which are identities (an overload's choice is kept by
+   call site): a member now sits in its own column of `$derive`, a field's call for it in its own
+   column of the field's `$decl`.
 
 ## Decisions
 
