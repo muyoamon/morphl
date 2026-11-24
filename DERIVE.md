@@ -232,12 +232,11 @@ written in this file. Making that type-directed would mean synthesising members 
 checker and lowering them to agree, which is what this note avoided for blocks.
 
 Checked by hand first (`eq` and `show` written as the expansion would write them): `C.equal`
-and `F.render` take the result. **`other` is the bare union**, not the `with`: a trait whose
-member takes the `$impl`'s own name leaves it a placeholder the `$impl` does not tie
-(`… but the trait wants [v3641] -> …`), and the bare union is what both sides of `$match`
-need anyway — `with <: union`, so `eq_proto u` is met by contravariance. The default is
-written as the base's name, `$decl other s`: a type-only position (§5.7), typed as `s` is,
-which is the union however it was reached.
+and `F.render` take the result. **`other` is the `$impl`'s own type**, `$decl other u`, as a
+derived block's is the block's: in a default — a type-only position (§5.7) — the receiver's
+name is the whole type, the union with these members. It was first the bare union, the base's
+name, because a trait whose member took `u` left it a placeholder the `$impl` did not tie
+(`… but the trait wants [v3641] -> …`); SPEC §4.12 ties it now (U7, `impl_fbound.mpl`).
 
 ### The members
 
@@ -281,7 +280,7 @@ site its own column, as for blocks) are as for a block.
 |---|---|---|
 | U1 | where the members come from | the `$impl`'s base, followed through the file's syntax to a `$union`; refused otherwise |
 | U2 | which members | block literals, names the file follows to one, and the root's `none` and `err`; anything else refused |
-| U3 | `other`'s type | the bare union, defaulted to the base's name |
+| U3 | `other`'s type | the `$impl`'s own type, defaulted to the receiver's name (first the bare union, until U7) |
 | U4 | `lt` across members | written order, then fields |
 | U5 | `show`'s format | `tag {x = 1}`, `tag` alone with no fields; a member without a `Str` tag refused |
 | U6 | the trait | `$traitsof {}` filled in by the expansion; any other trait left as written |

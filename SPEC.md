@@ -365,7 +365,7 @@ Asks for a block's structural members, which the **parser** writes: `$derive (eq
 
 - A member is a **block literal** (its props are its pattern, its `$decl`s its fields), a **name the file follows to one** (the name is its pattern), or the root's **`none`** or **`err`**, props-only, where the file does not bind the name. Any other member is an error: its fields cannot be seen, and comparing it as if it had none would equate values that differ.
 - **`eq`** matches the receiver and the other value by member, the same member comparing fields as a block's `eq` does and different members unequal. **`lt`** orders members as they are written, then fields. **`show`** writes the member's `tag` and its fields, `rect {w = 2, h = 3}`, or the tag alone, `none`; a member without a `Str` tag is an error for `show`.
-- The members take the **bare union**, `$decl other s`, the base's name in a type-only position: it is the union however the base was reached, and `with <: union` (§4.12), so the result conforms to `eq_proto` and `ord_proto` of itself.
+- The members take another value of the `$impl`'s own type, `$decl other u`, the receiver's name in a type-only position, as a block's take the block's (§4.10); the trait may name it (§4.12), so the result conforms to `eq_proto` and `ord_proto` of itself.
 - A trait written `$traitsof {}` has the derived members' prototypes added, since an `$impl` names only members its trait has; any other trait is as written, and must name them.
 
 ### 4.11 `$fwd name`

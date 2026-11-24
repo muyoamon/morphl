@@ -787,10 +787,6 @@ $decl g_case  $func ($decl p proto_node, $decl b proto_node, $decl x P.proto_spa
 $decl g_match $func ($decl s "", $decl arms nodes.node, $decl x P.proto_span)
   $call g_form ("match", $call g_two ($call g_name (s, x), $call g_arms (arms, x)), x)
 $decl g_bool  $func ($decl v P.boolean, $decl x P.proto_span) $call n_bool (v, x.line, x.col)
-// A parameter's name: neither the receiver's nor the base's, which its default names.
-$decl par_name2 $func ($decl want "", $decl r "", $decl b "")
-  $if ($call or ($call eq_str (want, r), $call eq_str (want, b)))
-      ($call par_name2 ($call concat (want, "_"), r, b)) want
 
 // `eq`: the receiver's member, then the other's; the same member by its fields.
 $decl ueq_arm $func ($decl m proto_umem, $decl n 0, $decl r "", $decl o "", $decl x P.proto_span) {
@@ -845,33 +841,32 @@ $decl ushow_arms $func ($decl ms umems.node, $decl r "", $decl b "", $decl x P.p
 )
 
 // A member `s` (in `derive_member`'s columns of the `$derive`), its parameter defaulted to the
-// base's name `bn`: the union however it was reached, and not the `with` the `$impl` makes,
-// whose own name a trait cannot use yet (U3).
-$decl umember $func ($decl s "", $decl ms umems.node, $decl r "", $decl bn "",
-                     $decl x0 P.proto_span) {
+// receiver's name `r`: in a default the `$impl`'s whole type, the union with these members, so
+// the other value answers them too (U3). The trait may name it (SPEC §4.12).
+$decl umember $func ($decl s "", $decl ms umems.node, $decl r "", $decl x0 P.proto_span) {
   $decl x   $call P.span_of ($call g_at (x0, $if ($call eq_str (s, "eq")) 0
                                             ($if ($call eq_str (s, "lt")) 1 3)))
-  $decl o   $call par_name2 ("other", r, bn)
-  $decl out $call par_name2 ("out", r, bn)
+  $decl o   $call par_name ("other", r)
+  $decl out $call par_name ("out", r)
   $decl n   $call umems.length (ms, 0)
   $decl ret $if ($call eq_str (s, "eq"))
-      ($call g_member ("eq", o, $call g_name (bn, x),
+      ($call g_member ("eq", o, $call g_name (r, x),
           $call g_match (r, $call ueq_arms (ms, n, r, o, x, nodes.nil), x), x))
   ($if ($call eq_str (s, "lt"))
-      ($call g_member ("lt", o, $call g_name (bn, x),
+      ($call g_member ("lt", o, $call g_name (r, x),
           $call g_match (r, $call ult_arms (ms, ms, 0, n, r, o, x, nodes.nil), x), x))
       ($call g_member ("show", out, $call g_lib ("std/fmt", "text", x),
           $call g_match (r, $call ushow_arms (ms, r, out, x, nodes.nil), x), x)))
 }.ret
 // Its prototype in the trait (U6), seven columns further in, since a prop's value is an
 // identity by where it is written.
-$decl uproto $func ($decl s "", $decl r "", $decl bn "", $decl x0 P.proto_span) {
+$decl uproto $func ($decl s "", $decl r "", $decl x0 P.proto_span) {
   $decl x   $call P.span_of ($call g_at (x0, $if ($call eq_str (s, "eq")) 7
                                             ($if ($call eq_str (s, "lt")) 8 9)))
   $decl ret $if ($call eq_str (s, "show"))
-      ($call g_member ("show", $call par_name2 ("out", r, bn), $call g_lib ("std/fmt", "text", x),
+      ($call g_member ("show", $call par_name ("out", r), $call g_lib ("std/fmt", "text", x),
           $call n_unit (x.line, x.col), x))
-      ($call g_member (s, $call par_name2 ("other", r, bn), $call g_name (bn, x),
+      ($call g_member (s, $call par_name ("other", r), $call g_name (r, x),
           $call g_form ("union", $call g_one ($call n_group ($call g_two ($call g_bool (true, x),
               $call g_bool (false, x)), x.line, x.col)), x), x))
 }.ret
@@ -887,17 +882,17 @@ $decl derive_made $func ($decl ps proto_parser, $decl names P.strs.node, $decl o
             ($call P.strs.cons (order.head, acc)) acc),
   $case order ($call P.strs.reverse (acc, P.strs.nil))
 )
-$decl umembers $func ($decl made P.strs.node, $decl ms umems.node, $decl r "", $decl bn "",
+$decl umembers $func ($decl made P.strs.node, $decl ms umems.node, $decl r "",
                       $decl x P.proto_span, $decl acc nodes.node) $match made (
   $case {$prop tag "cons"}
-    $call umembers (made.tail, ms, r, bn, x,
-        $call nodes.cons ($call umember (made.head, ms, r, bn, x), acc)),
+    $call umembers (made.tail, ms, r, x,
+        $call nodes.cons ($call umember (made.head, ms, r, x), acc)),
   $case made acc
 )
-$decl uprotos $func ($decl made P.strs.node, $decl r "", $decl bn "", $decl x P.proto_span,
+$decl uprotos $func ($decl made P.strs.node, $decl r "", $decl x P.proto_span,
                      $decl acc nodes.node) $match made (
   $case {$prop tag "cons"}
-    $call uprotos (made.tail, r, bn, x, $call nodes.cons ($call uproto (made.head, r, bn, x), acc)),
+    $call uprotos (made.tail, r, x, $call nodes.cons ($call uproto (made.head, r, x), acc)),
   $case made acc
 )
 // `$traitsof {…}` with the prototypes added; any other trait as it is written.
@@ -953,8 +948,8 @@ $decl uexpand $func ($decl ps proto_parser, $decl sc nodes.node, $decl kw "", $d
                        ($do ($call note_at (ps, "$derive (lt) needs eq beside it: ord_proto has both",
                                 x.line, x.col)) false)) ok3
   $decl made  $if ok4 ($call derive_made (ps, asked, derive_order, kept, x, P.strs.nil)) P.strs.nil
-  $decl items $call umembers (made, ms, r, bn, x, kept)
-  $decl t2    $call ufill_trait (trait, $call uprotos (made, r, bn, x, nodes.nil))
+  $decl items $call umembers (made, ms, r, x, kept)
+  $decl t2    $call ufill_trait (trait, $call uprotos (made, r, x, nodes.nil))
   $decl imp2  $call n_form ("impl", $call nodes.cons (base, $call g_two (t2,
                   $call n_block ($call nodes.reverse (items, nodes.nil), bx.line, bx.col))),
                   ($call P.span_of (imp)).line, ($call P.span_of (imp)).col)
