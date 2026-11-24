@@ -5,6 +5,11 @@
 //   $decl m $call ages.new (HM.str_hash, C.str_eq)
 //   $call m.put ("ada", 36)          $call m.get ("ada")      // some 36
 //
+// A key with a `hash` member — `$derive (eq, hash)` writes one (DERIVE.md) — is hashed by it:
+//
+//   $call pts.new ($func ($decl k pt) $call k.hash (),
+//                  $func ($decl a pt, $decl b pt) $call a.eq (b))
+//
 // `put`, `get`, `has` and `remove` take O(1) expected, where `std/map`'s tree takes O(log n)
 // for each; the price is that the entries are in no order a reader can
 // rely on — use `std/map` for one. `khash` may be any function of the key that keys `keq` calls
@@ -46,6 +51,17 @@ $decl str_hash_at $func ($decl s "", $decl i 0, $decl h 0)
 $decl str_hash $func ($decl s "") $call str_hash_at (s, 0, -3750763034362895579)
 // An `Int` as its own hash: the mix does the spreading.
 $decl int_hash $func ($decl n 0) n
+$decl bool_hash $func ($decl b C.bool) $if b 1 0
+
+// A value's hash, as a derived `hash` takes each field's (DERIVE.md): an `Int`, a `Str` or a
+// `Bool` by the functions above, and anything with a `hash` member — derived or written —
+// by that, chosen at compile time like `std/core`'s `equal`. Not a `Float`: `eq` calls `0.0`
+// and `-0.0` equal and NaN unequal to itself, which no hash of the bits agrees with.
+$decl hash_proto  { $prop hash $func () 0 }
+$decl member_hash $template ($decl X $traitsof hash_proto) $func ($decl x X) $call x.hash ()
+$decl hash        $overload (int_hash, str_hash, bool_hash, member_hash)
+// Two hashes into one, in order: `hash_mix (hash_mix (s, a), b)` is not `… (s, b), a)`.
+$decl hash_mix $func ($decl h 0, $decl x 0) $call mix ($call add_wrap ($call mul_wrap (h, 31), x))
 
 // --------------------------------------------------------------------- map
 

@@ -227,7 +227,7 @@ $decl t60 $call check_str ("$derive in a block nothing names is refused",
   $call first_err ("$decl f $func () { $derive eq }"),
   "$derive belongs in a block a $decl or $prop names, which its members take as their type, or in such an $impl over a union (DERIVE.md)")
 $decl t61 $call check_str ("...a name it cannot make",
-  $call first_err ("$decl w { $derive (eq, hash) }"), "$derive makes eq, lt and show, not 'hash'")
+  $call first_err ("$decl w { $derive (eq, ord) }"), "$derive makes eq, lt, show and hash, not 'ord'")
 $decl t62 $call check_str ("...lt without eq",
   $call first_err ("$decl w { $derive lt }"), "$derive (lt) needs eq beside it: ord_proto has both")
 $decl t63 $call check_str ("...a member the block has already",
@@ -258,6 +258,18 @@ $decl t69 $call check_str ("...none where the file binds the name to something e
 $decl t70 $call check_str ("...and show for a member without a Str tag",
   $call first_err ("$decl f $func ($decl s $union ({ $prop k 1 }, { $prop tag \"b\" })) { $decl u $impl s ($traitsof {}) { $derive (eq, show) } }"),
   "$derive (show) needs each member of the union to have a Str tag")
+
+// `hash` (DERIVE.md's D9): the fields' hashes mixed in order through `std/hashmap`'s `hash`
+// and `hash_mix`, from 0 for a block and from a member's index for a union's.
+$decl t71 $call check_str ("$derive (hash): each field's hash, mixed in order",
+  $call dump1 ("$decl w { $decl x 0  $decl y \"\"  $derive (eq, hash) }"),
+  "($decl w (block ($decl x 0) ($decl y \"\") ($prop eq ($func ($decl other w) ($if ($call (. ($import \"std/core\") equal) (group (. w x) (. other x))) ($call (. ($import \"std/core\") equal) (group (. w y) (. other y))) false))) ($prop hash ($func () ($call (. ($import \"std/hashmap\") hash_mix) (group ($call (. ($import \"std/hashmap\") hash_mix) (group 0 ($call (. ($import \"std/hashmap\") hash) (. w x)))) ($call (. ($import \"std/hashmap\") hash) (. w y))))))))")
+$decl t72 $call check_str ("...over a union, from each member's index",
+  $call dump_at ("$decl f $func ($decl s $union (none, { $prop tag \"some\"  $decl v 0 })) { $decl u $impl s ($traitsof {}) { $derive (eq, hash) } }", 0),
+  "($decl f ($func ($decl s ($union (group none (block ($prop tag \"some\") ($decl v 0))))) (block ($decl u ($impl s ($traitsof (block ($prop eq ($func ($decl other u) ($union (group true false)))) ($prop hash ($func () 0)))) (block ($prop eq ($func ($decl other u) ($match u (group ($case none ($match other (group ($case none true) ($case other false)))) ($case (block ($prop tag \"some\")) ($match other (group ($case (block ($prop tag \"some\")) ($call (. ($import \"std/core\") equal) (group (. u v) (. other v)))) ($case other false)))))))) ($prop hash ($func () ($match u (group ($case none 0) ($case (block ($prop tag \"some\")) ($call (. ($import \"std/hashmap\") hash_mix) (group 1 ($call (. ($import \"std/hashmap\") hash) (. u v)))))))))))))))")
+$decl t73 $call check_str ("...and only beside eq",
+  $call first_err ("$decl w { $decl x 0  $derive hash }"),
+  "$derive (hash) needs eq beside it: values it calls equal must hash alike")
 
 $decl self_p $call Pa.parse ($call load ("stage1/parser.mpl"))
 $decl n_top  $call Pa.nodes.length (self_p.exprs, 0)

@@ -199,7 +199,21 @@ then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 
 | D6 | the hidden shadow of `eq`/`lt` | refused when the block calls the name unqualified |
 | D7 | `show`'s format | `{x = 1, name = "ada"}`, a `Str` quoted, a nested block by its own `show` |
 | D8 | `lt` without `eq` | refused: `ord_proto` needs both, so `lt` alone conforms to nothing |
-| D9 | `hash` for `std/hashmap` | later, as the same expansion over a mix of the fields' hashes |
+| D9 | `hash` for `std/hashmap` | the same expansion over a mix of the fields' hashes (since made: `$derive (eq, hash)`, below) |
+
+## Addendum: `hash`
+
+`$derive (hash)` makes `$prop hash $func () Int`, the key `std/hashmap`'s map hashes by
+(`ages.new ($func ($decl k pt) $call k.hash (), …)`). Each field's hash comes from
+`std/hashmap`'s `hash`, an overload as `equal` is — `int_hash`, `str_hash`, `bool_hash`, and
+any `hash` member through `hash_proto` — and they are folded in field order by `hash_mix`
+(SplitMix64's finaliser over `h · 31 + x`), from 0 for a block and from the member's index for
+a union, so members holding equal fields hash apart. A `Float` field has no candidate: `eq`
+calls `0.0` and `-0.0` equal and NaN unequal to itself, which no hash of the bits agrees
+with. **`hash` needs `eq` beside it**, as `lt` does: a hash must agree with the equality the
+map uses, and only a derived `eq` is known to compare what the hash mixes. Its member sits
+six columns into the `$derive`, its calls five and six into each field's `$decl`, and a
+union's trait prototype ten into the `$derive`.
 
 ## Addendum: unions
 

@@ -458,14 +458,15 @@ $decl mem_s $func ($decl xs P.strs.node, $decl x "") $match xs (
 // The names asked for, by every `$derive` among the items; one that is not `eq`, `lt` or
 // `show` is noted where it stands.
 $decl derivable $func ($decl s "")
-  $call or ($call eq_str (s, "eq"), $call or ($call eq_str (s, "lt"), $call eq_str (s, "show")))
+  $call or ($call eq_str (s, "eq"), $call or ($call eq_str (s, "lt"),
+      $call or ($call eq_str (s, "show"), $call eq_str (s, "hash"))))
 $decl derive_one $func ($decl ps proto_parser, $decl n proto_node, $decl acc P.strs.node)
     $match n (
   $case {$prop tag "name"}
     $if ($call derivable (n.text)) ($call P.strs.cons (n.text, acc))
-        ($do ($call note_at_span (ps, $call concat ("$derive makes eq, lt and show, not '",
+        ($do ($call note_at_span (ps, $call concat ("$derive makes eq, lt, show and hash, not '",
                                       $call concat (n.text, "'")), n)) acc),
-  $case n ($do ($call note_at_span (ps, "$derive takes names: eq, lt, show", n)) acc)
+  $case n ($do ($call note_at_span (ps, "$derive takes names: eq, lt, show, hash", n)) acc)
 )
 $decl derive_ops $func ($decl ps proto_parser, $decl xs nodes.node, $decl acc P.strs.node)
     $match xs (
@@ -597,6 +598,26 @@ $decl show_body $func ($decl fs nodes.node, $decl r "", $decl b "", $decl sep ""
   $case fs $call g_write (b, "}", $call P.span_of ($call g_at (x, 2)))
 )
 
+// `hash`: the fields' hashes mixed in order through `std/hashmap`'s `hash` and `hash_mix`, from
+// `acc`, the seed — each field's call five and six columns into its `$decl`.
+$decl hash_body $func ($decl fs nodes.node, $decl r "", $decl acc proto_node) $match fs (
+  $case {$prop tag "cons"} {
+    $decl x    $call P.span_of ($call g_at ($call P.span_of (fs.head), 5))
+    $decl mx   $call P.span_of ($call g_at ($call P.span_of (fs.head), 6))
+    $decl h    $call g_call ($call g_lib ("std/hashmap", "hash", x),
+                   $call g_one ($call g_proj ($call g_name (r, x), $call binder_name (fs.head), x)),
+                   x)
+    $decl ret2 $call hash_body ($call nodes.val (fs.tail), r,
+                   $call g_call ($call g_lib ("std/hashmap", "hash_mix", mx), $call g_two (acc, h),
+                       mx))
+  }.ret2,
+  $case fs acc
+)
+// A member taking nothing: `$prop name $func () body`.
+$decl g_member0 $func ($decl name "", $decl body proto_node, $decl x P.proto_span)
+  $call g_form ("prop", $call g_two ($call g_name (name, x),
+      $call g_form ("func", $call g_two ($call n_unit (x.line, x.col), body), x)), x)
+
 // The fields: the `$decl` items, in order.
 $decl derive_fields $func ($decl xs nodes.node, $decl acc nodes.node) $match xs (
   $case {$prop tag "cons"}
@@ -622,25 +643,30 @@ $decl derive_ok $func ($decl ps proto_parser, $decl s "", $decl xs nodes.node, $
   $if ($call binds_any (xs, s))
       ($do ($call note_at (ps, $call cat3 ("$derive (", s,
                 $call cat3 (") in a block that has its own '", s, "'")), x.line, x.col)) false)
-  ($if ($if ($call eq_str (s, "show")) false ($call mentions_list (xs, s)))
+  ($if ($if ($call or ($call eq_str (s, "show"), $call eq_str (s, "hash"))) false
+           ($call mentions_list (xs, s)))
        ($do ($call note_at (ps, $call cat3 ("$derive (", s, $call cat3 (") would shadow §8's '", s,
                 $call cat3 ("' in a block that reads it: alias it outside the block ($decl i", s,
                     $call cat3 (" ", s, ") and read that")))), x.line, x.col)) false)
        true)
 
+// A member's column in the `$derive`: eq 0, lt 1, show 3 (its braces' writes 4 and 5), hash 6.
+$decl member_col $func ($decl s "")
+  $if ($call eq_str (s, "eq")) 0 ($if ($call eq_str (s, "lt")) 1 ($if ($call eq_str (s, "show")) 3 6))
 $decl derive_member $func ($decl s "", $decl fs nodes.node, $decl r "", $decl x0 P.proto_span) {
-  $decl x   $call P.span_of ($call g_at (x0, $if ($call eq_str (s, "eq")) 0
-                                            ($if ($call eq_str (s, "lt")) 1 3)))
+  $decl x   $call P.span_of ($call g_at (x0, $call member_col (s)))
   $decl ret $if ($call eq_str (s, "eq"))
       ($call g_member ("eq", $call par_name ("other", r), $call g_name (r, x),
           $call eq_body (fs, r, $call par_name ("other", r), x), x))
   ($if ($call eq_str (s, "lt"))
       ($call g_member ("lt", $call par_name ("other", r), $call g_name (r, x),
           $call lt_body (fs, r, $call par_name ("other", r), x), x))
+  ($if ($call eq_str (s, "show"))
       ($call g_member ("show", $call par_name ("out", r), $call g_lib ("std/fmt", "text", x),
           $call g_do ($call g_write ($call par_name ("out", r), "{",
                                     $call P.span_of ($call g_at (x, 1))),
-              $call show_body (fs, r, $call par_name ("out", r), "", x), x), x)))
+              $call show_body (fs, r, $call par_name ("out", r), "", x), x), x))
+      ($call g_member0 ("hash", $call hash_body (fs, r, $call n_int (0, x.line, x.col)), x))))
 }.ret
 
 // The members, in `eq`, `lt`, `show` order, in front of `acc` (newest first).
@@ -655,7 +681,19 @@ $decl derive_add $func ($decl ps proto_parser, $decl names P.strs.node, $decl or
   $case order acc
 )
 $decl derive_order $call P.strs.cons ("eq", $call P.strs.cons ("lt", $call P.strs.cons ("show",
-    P.strs.nil)))
+    $call P.strs.cons ("hash", P.strs.nil))))
+
+// `lt` and `hash`, when asked for, need `eq` beside them: `ord_proto` has both, and values
+// `eq` calls equal must hash alike.
+$decl with_eq $func ($decl ps proto_parser, $decl asked P.strs.node, $decl s "", $decl why "",
+                     $decl x P.proto_span)
+  $if ($call mem_s (asked, s))
+      ($if ($call mem_s (asked, "eq")) true
+           ($do ($call note_at (ps, $call cat3 ("$derive (", s, $call cat3 (") needs eq beside it: ",
+                    why, "")), x.line, x.col)) false)) true
+$decl eq_beside $func ($decl ps proto_parser, $decl asked P.strs.node, $decl x P.proto_span)
+  $call and ($call with_eq (ps, asked, "lt", "ord_proto has both", x),
+             $call with_eq (ps, asked, "hash", "values it calls equal must hash alike", x))
 
 // The block `b`, which the `$decl` or `$prop` binding `nm` initialises, with its `$derive`s
 // made into members; any other initializer as it is.
@@ -666,10 +704,7 @@ $decl expand_derive $func ($decl ps proto_parser, $decl nm proto_node, $decl b p
       $decl xs   $call nodes.val (b.items)
       $decl x    $call P.span_of ($call first_derive (xs))
       $decl asked $call derive_asked (ps, xs, P.strs.nil)
-      $decl lt_ok $if ($call mem_s (asked, "lt"))
-                      ($if ($call mem_s (asked, "eq")) true
-                           ($do ($call note_at (ps, "$derive (lt) needs eq beside it: ord_proto has both",
-                                    x.line, x.col)) false)) true
+      $decl lt_ok $call eq_beside (ps, asked, x)
       $decl kept $call drop_derives (xs, nodes.nil)
       $decl fs   $call derive_fields ($call nodes.reverse (kept, nodes.nil), nodes.nil)
       // Asked of the other items: the `$derive` forms themselves name `eq` and `lt`.
@@ -840,12 +875,21 @@ $decl ushow_arms $func ($decl ms umems.node, $decl r "", $decl b "", $decl x P.p
   $case ms ($call nodes.reverse (acc, nodes.nil))
 )
 
+// `hash`: a member's fields from its index in the union, so members that hold equal fields
+// differ.
+$decl uhash_arms $func ($decl ms umems.node, $decl i 0, $decl r "", $decl x P.proto_span,
+                        $decl acc nodes.node) $match ms (
+  $case {$prop tag "cons"}
+    $call uhash_arms (ms.tail, $call add (i, 1), r, x,
+        $call nodes.cons ($call g_case (ms.head.pat,
+            $call hash_body (ms.head.fs, r, $call n_int (i, x.line, x.col)), x), acc)),
+  $case ms ($call nodes.reverse (acc, nodes.nil))
+)
 // A member `s` (in `derive_member`'s columns of the `$derive`), its parameter defaulted to the
 // receiver's name `r`: in a default the `$impl`'s whole type, the union with these members, so
 // the other value answers them too (U3). The trait may name it (SPEC §4.12).
 $decl umember $func ($decl s "", $decl ms umems.node, $decl r "", $decl x0 P.proto_span) {
-  $decl x   $call P.span_of ($call g_at (x0, $if ($call eq_str (s, "eq")) 0
-                                            ($if ($call eq_str (s, "lt")) 1 3)))
+  $decl x   $call P.span_of ($call g_at (x0, $call member_col (s)))
   $decl o   $call par_name ("other", r)
   $decl out $call par_name ("out", r)
   $decl n   $call umems.length (ms, 0)
@@ -855,20 +899,25 @@ $decl umember $func ($decl s "", $decl ms umems.node, $decl r "", $decl x0 P.pro
   ($if ($call eq_str (s, "lt"))
       ($call g_member ("lt", o, $call g_name (r, x),
           $call g_match (r, $call ult_arms (ms, ms, 0, n, r, o, x, nodes.nil), x), x))
+  ($if ($call eq_str (s, "show"))
       ($call g_member ("show", out, $call g_lib ("std/fmt", "text", x),
-          $call g_match (r, $call ushow_arms (ms, r, out, x, nodes.nil), x), x)))
+          $call g_match (r, $call ushow_arms (ms, r, out, x, nodes.nil), x), x))
+      ($call g_member0 ("hash", $call g_match (r, $call uhash_arms (ms, 0, r, x, nodes.nil), x), x))))
 }.ret
 // Its prototype in the trait (U6), seven columns further in, since a prop's value is an
 // identity by where it is written.
 $decl uproto $func ($decl s "", $decl r "", $decl x0 P.proto_span) {
   $decl x   $call P.span_of ($call g_at (x0, $if ($call eq_str (s, "eq")) 7
-                                            ($if ($call eq_str (s, "lt")) 8 9)))
-  $decl ret $if ($call eq_str (s, "show"))
+                                            ($if ($call eq_str (s, "lt")) 8
+                                                 ($if ($call eq_str (s, "show")) 9 10))))
+  $decl ret $if ($call eq_str (s, "hash"))
+      ($call g_member0 ("hash", $call n_int (0, x.line, x.col), x))
+  ($if ($call eq_str (s, "show"))
       ($call g_member ("show", $call par_name ("out", r), $call g_lib ("std/fmt", "text", x),
           $call n_unit (x.line, x.col), x))
       ($call g_member (s, $call par_name ("other", r), $call g_name (r, x),
           $call g_form ("union", $call g_one ($call n_group ($call g_two ($call g_bool (true, x),
-              $call g_bool (false, x)), x.line, x.col)), x), x))
+              $call g_bool (false, x)), x.line, x.col)), x), x)))
 }.ret
 
 // The names made: asked for, in `eq`, `lt`, `show` order, and allowed (`derive_ok`).
@@ -943,10 +992,7 @@ $decl uexpand $func ($decl ps proto_parser, $decl sc nodes.node, $decl kw "", $d
                   ($if ($call umems_untagged (ms))
                        ($do ($call note_at (ps, "$derive (show) needs each member of the union to have a Str tag",
                                 x.line, x.col)) false) true) ok2
-  $decl ok4   $if ($if ok3 ($call mem_s (asked, "lt")) false)
-                  ($if ($call mem_s (asked, "eq")) true
-                       ($do ($call note_at (ps, "$derive (lt) needs eq beside it: ord_proto has both",
-                                x.line, x.col)) false)) ok3
+  $decl ok4   $if ok3 ($call eq_beside (ps, asked, x)) false
   $decl made  $if ok4 ($call derive_made (ps, asked, derive_order, kept, x, P.strs.nil)) P.strs.nil
   $decl items $call umembers (made, ms, r, x, kept)
   $decl t2    $call ufill_trait (trait, $call uprotos (made, r, x, nodes.nil))

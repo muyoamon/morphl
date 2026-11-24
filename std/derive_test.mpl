@@ -5,6 +5,7 @@
 
 $decl C $import "std/core"
 $decl F $import "std/fmt"
+$decl HM $import "std/hashmap"
 $decl L $import "std/list"
 $decl Q $import "std/seq"
 $decl T $import "std/test"
@@ -15,7 +16,7 @@ $decl mk $func ($decl a 0, $decl b "") {
   $decl w   {
     $decl x    a
     $decl name b
-    $derive (eq, lt, show)
+    $derive (eq, lt, show, hash)
   }
   $decl ret w
 }.ret
@@ -56,7 +57,7 @@ $decl circle { $prop tag "circle"  $decl r 0 }
 $decl shape  $union (none, circle, { $prop tag "rect"  $decl w 0  $decl h 0 })
 $decl sh $func ($decl s shape) {
   $decl u   $impl s ($traitsof {}) {
-    $derive (eq, lt, show)
+    $derive (eq, lt, show, hash)
   }
   $decl ret u
 }.ret
@@ -67,6 +68,13 @@ $decl drawn $func ($decl xs ($call shs.empty ()))
   $call Q.fold (xs, "", $func ($decl acc "", $decl x ($call sh (none)))
       $call concat ($if ($call eq ($call len (acc), 0)) acc ($call concat (acc, ", ")),
                     $call F.render (x)))
+
+// Keys of `std/hashmap`'s map by their derived members.
+$decl by_name $specialize HM.map (ada, 0)
+$decl nothing_sh $call sh (none)
+$decl by_shape $specialize HM.map (nothing_sh, "")
+$decl or_m1 $func ($decl o $union (none, { $prop tag "some"  $decl v 0 })) $call C.or_else (o, -1)
+$decl or_no $func ($decl o $union (none, { $prop tag "some"  $decl v "" })) $call C.or_else (o, "-")
 
 $decl ws    $specialize L.list ada
 $decl names $func ($decl xs ($call ws.empty ()))
@@ -137,5 +145,30 @@ $decl main $func () {
   $decl c15 $call T.expect (r, "...and written by its tag and fields, the tag alone with none",
                 $call C.and ($call eq ($call F.render ($call sh (none)), "none"),
                              $call eq ($call F.render ($call circ (4)), "circle {r = 4}")))
+  $decl c16 $call T.expect (r, "hash: equal values alike, the fields in order",
+                $call C.and ($call eq ($call ada.hash (), $call ($call mk (1, "ada")).hash ()),
+                    $call C.and ($call C.not ($call eq ($call ada.hash (), $call bob.hash ())),
+                                 $call C.not ($call eq ($call ($call mk (1, "")).hash (),
+                                                       $call ($call mk (0, "")).hash ())))))
+  $decl m   $call by_name.new ($func ($decl k ada) $call k.hash (),
+                $func ($decl a ada, $decl b ada) $call a.eq (b))
+  $decl p1  $call m.put (ada, 36)
+  $decl p2  $call m.put (bob, 7)
+  $decl p3  $call m.put ($call mk (1, "ada"), 37)
+  $decl c17 $call T.expect (r, "...which keys a hash map",
+                $call C.and ($call eq ($call m.length (), 2),
+                    $call C.and ($call eq ($call or_m1 ($call m.get ($call mk (1, "ada"))), 37),
+                        $call C.and ($call eq ($call or_m1 ($call m.get (bob)), 7),
+                                     $call eq ($call or_m1 ($call m.get (zed)), -1)))))
+  $decl n   $call by_shape.new ($func ($decl k ($call sh (none))) $call k.hash (),
+                $func ($decl a ($call sh (none)), $decl b ($call sh (none))) $call a.eq (b))
+  $decl q1  $call n.put ($call sh (none), "none")
+  $decl q2  $call n.put ($call circ (0), "circle")
+  $decl q3  $call n.put ($call rect (0, 0), "rect")
+  $decl c18 $call T.expect (r, "...and a union's, from its member: no two members alike",
+                $call C.and ($call eq ($call n.length (), 3),
+                    $call C.and ($call eq ($call or_no ($call n.get ($call circ (0))), "circle"),
+                        $call C.and ($call eq ($call or_no ($call n.get ($call sh (none))), "none"),
+                                     $call eq ($call or_no ($call n.get ($call circ (1))), "-")))))
   $decl ret $call T.finish (r)
 }.ret
