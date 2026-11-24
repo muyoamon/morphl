@@ -865,6 +865,9 @@ $decl lstate $func () {
   // generic inferred by application has a type and no value (`tyhole`), so reading one
   // anywhere else is reported.
   $decl tonly  $mut $alloc 0
+  // How many of §8's examples enclose what is being lowered (`example_ty`): read for their
+  // type, so a generic may stand there (`gen_value`).
+  $decl exonly $mut $alloc 0
   // A `$func` literal a block's `$decl` binds (`lower_item`): its name, handed to the
   // literal's lowering, and then, while that body is lowered, the function it names —
   // its lifted index, its type, and its captures' types — so naming it inside its own
@@ -1839,11 +1842,14 @@ $decl fresh_mod_ic $func ($decl st proto_lst, $decl ps mprops.node, $decl en ben
 // sees the generics — with them in scope, `$specialize P.list T` written inside a
 // template whose own generic is also `T` lowered the argument `T` as the very prop
 // it is the source of, and derived a μ with no layout.
+//
+// `bs` is "$gen" for a body whose instances share one value (props only, or a `$func`), whose
+// generics may be read only as types (`gen_value`); an instance's is "".
 $decl fresh_mod_gen $func ($decl st proto_lst, $decl ps mprops.node, $decl en benv.node,
-                           $decl pt "", $decl fl "") {
+                           $decl pt "", $decl fl "", $decl bs "") {
   $decl i $call P.ival (st.nmods)
   $decl n $set st.nmods ($call add (i, 1))
-  $decl me $call mod_ent_g (i, ps, mdones.nil, en, "", pt, $call with_index (en), fl, no_mrec,
+  $decl me $call mod_ent_g (i, ps, mdones.nil, en, bs, pt, $call with_index (en), fl, no_mrec,
                $call P.sval (st.isctx), dx_empty, $call P.sval (st.bfile),
                $call shadows_of (st, ps), $call mix_of (ps))
   $decl m   $set st.mods ($call mods_list.cons (me, $call eval_mods (st.mods)))
@@ -2310,7 +2316,9 @@ $decl type_only $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_n
 $decl example_ty $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node) {
   $decl keep $call take_slots (st)
   $decl odf  $call dfr_list.val (st.defers)
+  $decl xin  $set st.exonly ($call add ($call P.ival (st.exonly), 1))
   $decl v    $call lval ($call lower (st, e, n, false))
+  $decl xout $set st.exonly ($call sub ($call P.ival (st.exonly), 1))
   $decl back $call restore_slots (st, keep)
   $decl rdf  $set st.defers odf
   $decl ret  v
@@ -2870,6 +2878,29 @@ $decl cap_ty $func ($decl b proto_pbind)
 $decl prim_name $func ($decl k "", $decl nm "")
   $if ($if ($call lt (5, $call len (k))) ($call eq_str ($call slice (k, 0, 5), "prim:")) false)
       ($call slice (k, 5, $call len (k))) ($call Pa.ov_plain (nm))
+// §4.9: a body whose instances share one value — props only, or a `$func` — cannot read a
+// generic's value, which is a site's argument: lowered there it was the argument's source
+// again at every use, its effects repeated and a call in it named from the template's output.
+// A type-only position (`tonly`) and §8's example (`exonly`) read only its type, and a
+// generic whose argument is a template (`r.tmpl`) is compile-time, keyed by its identity
+// (`spec_gen_prop.mpl`'s `$specialize B …`). `r` is the read, lowered.
+$decl gen_value $func ($decl st proto_lst, $decl mid 0, $decl nm "", $decl n Pa.proto_node,
+                       $decl r proto_lres) {
+  $decl ms  $if ($call lt (-1, mid)) ($call find_mod_st (st, mid)) mods_list.nil
+  $decl gen $match ms (
+      $case {$prop tag "cons"}
+        $call and ($call eq_int (ms.head.id, mid), $call eq_str (ms.head.base, "$gen")),
+      $case ms false)
+  $decl ok  $call P.or ($call P.or ($call lt (0, $call P.ival (st.tonly)),
+                                    $call lt (0, $call P.ival (st.exonly))),
+                         $call lt (-1, r.tmpl))
+  $decl ret $if ($if gen ($call not (ok)) false)
+      ($do ($call err (st, $call concat ("'", $call concat (nm,
+           "' is a generic of a template whose instances share one value (a body of props, or a $func), so it is read only as a type — a parameter's default, a bound, an example (§4.9)")),
+           n)) r)
+      r
+}.ret
+
 $decl lower_name $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node) {
   $decl nm $call name_of (n)
   $decl f  $call lookup (e, nm)
@@ -2903,8 +2934,9 @@ $decl lower_name $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_
       // §4.10: a prop is compile-time, so naming one is not reading a slot —
       // it is asking the module what that prop's value lowered to.
       // A name an `$override` renamed (`Pa.ov_rename`) is the prop's own name there.
-      ($call bare_recv (st, $call lower_prop (st, f.bnd.mod, $call Pa.ov_plain (nm), n),
-          $call Pa.ov_plain (nm), n)) {
+      ($call gen_value (st, f.bnd.mod, nm, n,
+           $call bare_recv (st, $call lower_prop (st, f.bnd.mod, $call Pa.ov_plain (nm), n),
+               $call Pa.ov_plain (nm), n))) {
         $decl bt $call T.tval (f.bnd.ty)
         $decl id $call mod_ty_id (st, f.bnd.mod, bt)
         $decl ir $if ($call eq_str (f.bnd.kind, "local"))   ($call IR.e_local (id, f.bnd.slot))
@@ -4005,7 +4037,7 @@ $decl spec_build_props $func ($decl st proto_lst, $decl e benv.node, $decl r pro
   // member of it is lowered — and `mod_name` is the identity on anything not ending
   // `.mpl`, so the members come out named from the specialisation.
   $decl gm $call fresh_mod_gen (st, $call gen_props (r.generics, args, mprops.nil), e,
-               sk, r.file)
+               sk, r.file, "$gen")
   $decl be $call with_gens (r.env, $call strs.val (r.generics), gm)
   // Entered around the body, not only around each member: the body is a block with
   // props, and `const_of` gives each one its compile-time identity from the module
@@ -4454,7 +4486,7 @@ $decl spec_fn_frame $func ($decl st proto_lst, $decl e benv.node, $decl r proto_
                            $decl args Pa.nodes.node, $decl keys IR.ints.node) {
   $decl sk  $call spec_key (st, r, keys)
   $decl gm  $call fresh_mod_gen (st, $call gen_props (r.generics, args, mprops.nil), e,
-                sk, r.file)
+                sk, r.file, "$gen")
   $decl be  $call with_gens ($call tmpl_env (st, r), $call strs.val (r.generics), gm)
   $decl ms  $call enter_mod_in (st, sk, r.file, $call spec_ictx (st, r, keys), r.bfile)
   $decl ts  $set st.tfself ($call tf_self (st, r, keys))

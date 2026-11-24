@@ -813,6 +813,19 @@ pub fn build(b: *std.Build) void {
             .count = "errors: 3\n",
             .stage0 = null,
         },
+        // §4.9: a template whose instances share one value cannot read a generic's value,
+        // which is one site's argument; a type use and a template argument are fine. Stage 0
+        // binds the argument once per `$specialize` and runs it.
+        .{
+            .src = "stage1/fixtures/gen_value.mpl",
+            .stage1 = &.{
+                "gen_value.mpl:10:22: 'T' is a generic of a template whose instances share one value",
+                "gen_value.mpl:13:42: 'T' is a generic of a template whose instances share one value",
+            },
+            .count = "check errors: 2\n",
+            .stage0 = null,
+            .driver = "stage1/lower_dump.mpl",
+        },
         // DERIVE.md: a field `equal` has no candidate for, a union and a function, is refused
         // at that field; stage 0 refuses `$derive` itself where it is evaluated.
         .{
