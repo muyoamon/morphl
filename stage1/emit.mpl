@@ -2150,13 +2150,17 @@ $decl is_alias $func ($decl a proto_fnal)
       ($if ($call not ($call eq_str (a.prim, ""))) true
            ($call not ($call eq_str (a.xsym, ""))))
 
+// Each entry apart, so the walk over the function table is a tail call (§7.7): inside its
+// block, the compiler's 3,400 functions held 3,400 frames.
+$decl alias_one $func ($decl f IR.proto_fn, $decl i 0, $decl acc fnals.node) {
+  $decl a   $if f.thunk ($call alias_of_body (i, $call IR.eval (f.body)))
+                ($call fnal (i, -1, "", ""))
+  $decl ret $if ($call is_alias (a)) ($call fnals.cons (a, acc)) acc
+}.ret
 $decl collect_aliases $func ($decl fs IR.fns.node, $decl i 0, $decl acc fnals.node) $match fs (
-  $case {$prop tag "cons"} {
-    $decl a $if fs.head.thunk ($call alias_of_body (i, $call IR.eval (fs.head.body)))
-                              ($call fnal (i, -1, "", ""))
-    $decl ret $call collect_aliases ($call IR.fns.val (fs.tail), $call add (i, 1),
-                $if ($call is_alias (a)) ($call fnals.cons (a, acc)) acc)
-  }.ret,
+  $case {$prop tag "cons"}
+    $call collect_aliases ($call IR.fns.val (fs.tail), $call add (i, 1),
+                           $call alias_one (fs.head, i, acc)),
   $case fs acc
 )
 
@@ -3074,20 +3078,26 @@ $decl effect_fns $func ($decl xs IR.effects.node, $decl acc IR.ints.node) $match
   $case xs acc
 )
 
+// Whether function `i` reports, apart from `reporter_step` so that the walk over the table is
+// a tail call (§7.7): inside its block, the compiler's 3,400 functions held 3,400 frames.
+$decl reports_at $func ($decl st proto_est, $decl ts T.tys.node, $decl f IR.proto_fn,
+                        $decl gs IR.groups.node, $decl efs IR.ints.node,
+                        $decl reps IR.ints.node, $decl i 0) {
+  $decl own $if ($call in_a_group (gs, i)) false
+                ($if f.thunk false ($call not ($call mem_int (efs, i))))
+  $decl ret $if own
+                ($if ($call indirect_tails (st, f.body)) true
+                     ($call up_tails (st, ts, reps, i, f.result, f.body)))
+                false
+}.ret
 $decl reporter_step $func ($decl st proto_est, $decl ts T.tys.node, $decl fs IR.fns.node,
                            $decl gs IR.groups.node, $decl efs IR.ints.node,
                            $decl reps IR.ints.node, $decl i 0, $decl acc IR.ints.node)
     $match fs (
-  $case {$prop tag "cons"} {
-    $decl own $if ($call in_a_group (gs, i)) false
-                  ($if fs.head.thunk false ($call not ($call mem_int (efs, i))))
-    $decl rep $if own
-                  ($if ($call indirect_tails (st, fs.head.body)) true
-                       ($call up_tails (st, ts, reps, i, fs.head.result, fs.head.body)))
-                  false
-    $decl ret $call reporter_step (st, ts, $call IR.fns.val (fs.tail), gs, efs, reps,
-                $call add (i, 1), $if rep ($call IR.ints.cons (i, acc)) acc)
-  }.ret,
+  $case {$prop tag "cons"}
+    $call reporter_step (st, ts, $call IR.fns.val (fs.tail), gs, efs, reps, $call add (i, 1),
+        $if ($call reports_at (st, ts, fs.head, gs, efs, reps, i)) ($call IR.ints.cons (i, acc))
+            acc),
   $case fs acc
 )
 
@@ -3971,17 +3981,22 @@ $decl env_fields $func ($decl st proto_est, $decl ts T.tys.node, $decl xs IR.int
 
 // One per capturing function: the body names it to read a capture, and the
 // closure names it to fill one in (§7.3).
+// Each entry apart, so the walk over the function table is a tail call (§7.7): inside its
+// block, the compiler's 3,400 functions held 3,400 frames.
+$decl emit_env_one $func ($decl st proto_est, $decl f IR.proto_fn, $decl ts T.tys.node,
+                          $decl i 0) {
+  $decl ev  $call IR.ints.val (f.env)
+  $decl ret $if ($call IR.ints.is_nil (ev)) ()
+      ($do ($call say (st, $call concat ("typedef struct {",
+          $call concat ($call env_fields (st, ts, ev, 0, ""),
+          $call concat (" } ", $call concat ($call env_name (st, i), ";\n"))))))
+          ($call mark (st, "e", $call env_name (st, i))))
+}.ret
 $decl emit_envs $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
                        $decl i 0) $match fs (
-  $case {$prop tag "cons"} {
-    $decl ev $call IR.ints.val (fs.head.env)
-    $decl d  $if ($call IR.ints.is_nil (ev)) ()
-        ($do ($call say (st, $call concat ("typedef struct {",
-            $call concat ($call env_fields (st, ts, ev, 0, ""),
-            $call concat (" } ", $call concat ($call env_name (st, i), ";\n"))))))
-            ($call mark (st, "e", $call env_name (st, i))))
-    $decl ret $call emit_envs (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1))
-  }.ret,
+  $case {$prop tag "cons"}
+    $do ($call emit_env_one (st, fs.head, ts, i))
+        ($call emit_envs (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1))),
   $case fs ()
 )
 
@@ -4996,22 +5011,26 @@ $decl emit_groups $func ($decl st proto_est, $decl fs IR.fns.node, $decl gs IR.g
 // with no `static` because they must be reachable from another translation unit; a
 // module's own output declares the rest `static`, because a `static` declaration in the
 // header would be a promise every *other* file could not keep.
+// Each entry apart, so the walk over the function table is a tail call (§7.7): inside its
+// block, the compiler's 3,400 functions held 3,400 frames.
+$decl emit_proto $func ($decl st proto_est, $decl f IR.proto_fn, $decl ts T.tys.node,
+                        $decl i 0, $decl md "", $decl pub P.boolean) {
+  $decl ex   $call ext_fn (st, f)
+  $decl mine $if pub ex ($if ex false ($call eq_str (f.mod, md)))
+  $decl h0 $if ($call not (mine)) ()
+      ($call say (st, $call concat ($if pub "" "static ",
+          $call concat ($call c_type (st, ts, f.result),
+          $call concat (" ", $call concat ($call fn_name (st, i), "(void *env"))))))
+  $decl h1 $if mine ($call emit_params (st, f.params, ts, 0, false)) ()
+  $decl h2 $if mine ($call say (st, ");\n")) ()
+  // The shared prototypes are each a declaration an output takes only if it names it.
+  $decl ret $if ($call and (mine, pub)) ($call mark (st, "p", $call fn_name (st, i))) ()
+}.ret
 $decl emit_protos $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
                          $decl i 0, $decl md "", $decl pub P.boolean) $match fs (
-  $case {$prop tag "cons"} {
-    $decl ex   $call ext_fn (st, fs.head)
-    $decl mine $if pub ex ($if ex false ($call eq_str (fs.head.mod, md)))
-    $decl h0 $if ($call not (mine)) ()
-        ($call say (st, $call concat ($if pub "" "static ",
-            $call concat ($call c_type (st, ts, fs.head.result),
-            $call concat (" ", $call concat ($call fn_name (st, i), "(void *env"))))))
-    $decl h1 $if mine ($call emit_params (st, fs.head.params, ts, 0, false)) ()
-    $decl h2 $if mine ($call say (st, ");\n")) ()
-    // The shared prototypes are each a declaration an output takes only if it names it.
-    $decl h3 $if ($call and (mine, pub)) ($call mark (st, "p", $call fn_name (st, i))) ()
-    $decl ret  $call emit_protos (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1),
-                 md, pub)
-  }.ret,
+  $case {$prop tag "cons"}
+    $do ($call emit_proto (st, fs.head, ts, i, md, pub))
+        ($call emit_protos (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1), md, pub)),
   $case fs ()
 )
 
@@ -5024,19 +5043,23 @@ $decl emit_protos $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.ty
 // every other module read a zero. Defining them all in one place also keeps `mpl_init`
 // whole — a `static` global could only be assigned from its own file, which is what would
 // force an `mpl_init` per module.
+// Each entry apart, so the walk over the function table is a tail call (§7.7): inside its
+// block, the compiler's 3,400 functions held 3,400 frames.
+$decl emit_global $func ($decl st proto_est, $decl f IR.proto_fn, $decl ts T.tys.node,
+                         $decl i 0, $decl decl_only P.boolean) {
+  $decl d   $if f.thunk
+      ($call say (st, $call concat ($if decl_only "extern " "",
+          $call concat ($call c_type (st, ts, f.result),
+          $call concat (" ", $call concat ($call gbl_name (st, i),
+          $call concat (";  /* ", $call concat (f.name, " */\n")))))))) ()
+  $decl ret $if ($call and (f.thunk, decl_only)) ($call mark (st, "g", $call gbl_name (st, i)))
+                ()
+}.ret
 $decl emit_globals $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
                           $decl i 0, $decl decl_only P.boolean) $match fs (
-  $case {$prop tag "cons"} {
-    $decl d $if fs.head.thunk
-        ($call say (st, $call concat ($if decl_only "extern " "",
-            $call concat ($call c_type (st, ts, fs.head.result),
-            $call concat (" ", $call concat ($call gbl_name (st, i),
-            $call concat (";  /* ", $call concat (fs.head.name, " */\n")))))))) ()
-    $decl m $if ($call and (fs.head.thunk, decl_only)) ($call mark (st, "g", $call gbl_name (st, i)))
-                ()
-    $decl ret $call emit_globals (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1),
-                decl_only)
-  }.ret,
+  $case {$prop tag "cons"}
+    $do ($call emit_global (st, fs.head, ts, i, decl_only))
+        ($call emit_globals (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1), decl_only)),
   $case fs ()
 )
 
@@ -5110,19 +5133,25 @@ $decl emit_effects $func ($decl st proto_est, $decl all IR.fns.node,
 // already been got wrong once silently (`stage1/fixtures/init_order.mpl`, answer 106).
 // Adding a filter beside them changes which entries a pass acts on and nothing about the
 // order it acts in.
+// Each entry apart, so the walk over the function table is a tail call (§7.7): inside its
+// block, the compiler's 3,400 functions held 3,400 frames.
+$decl emit_init $func ($decl st proto_est, $decl all IR.fns.node, $decl f IR.proto_fn,
+                       $decl es IR.effects.node, $decl i 0, $decl glo 0, $decl ghi 0,
+                       $decl inmod P.boolean, $decl md "") {
+  $decl e    $call emit_effects (st, all, es, i, inmod, md)
+  $decl w    $if ($call lt (i, glo)) false ($call lt (i, ghi))
+  $decl mine $call eq_str (f.mod, md)
+  $decl ret  $if ($call and (w, $call and (mine, f.thunk)))
+      ($call assign (st, $call gbl_name (st, i), $call concat ($call fn_name (st, i), "(NULL)"))) ()
+}.ret
 $decl emit_inits $func ($decl st proto_est, $decl all IR.fns.node, $decl fs IR.fns.node,
                         $decl es IR.effects.node,
                         $decl i  0, $decl glo 0, $decl ghi 0, $decl inmod P.boolean,
                         $decl md "") $match fs (
-  $case {$prop tag "cons"} {
-    $decl e    $call emit_effects (st, all, es, i, inmod, md)
-    $decl w    $if ($call lt (i, glo)) false ($call lt (i, ghi))
-    $decl mine $call eq_str (fs.head.mod, md)
-    $decl d $if ($call and (w, $call and (mine, fs.head.thunk)))
-        ($call assign (st, $call gbl_name (st, i), $call concat ($call fn_name (st, i), "(NULL)"))) ()
-    $decl ret $call emit_inits (st, all, $call IR.fns.val (fs.tail), es, $call add (i, 1),
-                glo, ghi, inmod, md)
-  }.ret,
+  $case {$prop tag "cons"}
+    $do ($call emit_init (st, all, fs.head, es, i, glo, ghi, inmod, md))
+        ($call emit_inits (st, all, $call IR.fns.val (fs.tail), es, $call add (i, 1),
+                           glo, ghi, inmod, md)),
   $case fs ($call emit_effects (st, all, es, i, inmod, md))
 )
 
@@ -5159,15 +5188,19 @@ $decl ient_insert $func ($decl x proto_ient, $decl xs ients.node) $match xs (
   $case xs ($call ients.cons (x, ients.nil))
 )
 
+// Each entry apart, so the walk over the function table is a tail call (§7.7): inside its
+// block, the compiler's 3,400 functions held 3,400 frames.
+$decl init_thunk $func ($decl f IR.proto_fn, $decl i 0, $decl md "", $decl ranked P.boolean,
+                        $decl acc ients.node) {
+  $decl ok  $if ($call and (f.thunk, $call eq_str (f.mod, md)))
+                ($if ranked f.pub ($call not (f.pub))) false
+  $decl ret $if ok ($call ient_insert ($call ient ($if ranked f.rank i, false, i), acc)) acc
+}.ret
 $decl init_thunks $func ($decl fs IR.fns.node, $decl i 0, $decl md "", $decl ranked P.boolean,
                          $decl acc ients.node) $match fs (
-  $case {$prop tag "cons"} {
-    $decl f  fs.head
-    $decl ok $if ($call and (f.thunk, $call eq_str (f.mod,
-        md))) ($if ranked f.pub ($call not (f.pub))) false
-    $decl a   $if ok ($call ient_insert ($call ient ($if ranked f.rank i, false, i), acc)) acc
-    $decl ret $call init_thunks ($call IR.fns.val (fs.tail), $call add (i, 1), md, ranked, a)
-  }.ret,
+  $case {$prop tag "cons"}
+    $call init_thunks ($call IR.fns.val (fs.tail), $call add (i, 1), md, ranked,
+                       $call init_thunk (fs.head, i, md, ranked, acc)),
   $case fs acc
 )
 
@@ -5203,12 +5236,10 @@ $decl emit_mod_init $func ($decl st proto_est, $decl all IR.fns.node, $decl es I
 // because a name comes from `st.fnames` by index and every file must agree on it.
 $decl emit_fns $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys.node,
                       $decl i 0, $decl gs IR.groups.node, $decl md "") $match fs (
-  $case {$prop tag "cons"} {
-    $decl mine $call eq_str (fs.head.mod, md)
-    $decl d $if ($call not (mine)) ()
-        ($if ($call in_a_group (gs, i)) () ($call emit_fn (st, i, fs.head, ts)))
-    $decl ret $call emit_fns (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1), gs, md)
-  }.ret,
+  $case {$prop tag "cons"}
+    $do ($if ($call eq_str (fs.head.mod, md))
+             ($if ($call in_a_group (gs, i)) () ($call emit_fn (st, i, fs.head, ts))) ())
+        ($call emit_fns (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1), gs, md)),
   $case fs ()
 )
 
@@ -5224,13 +5255,14 @@ $decl append_ofiles $func ($decl xs IR.ofiles.node, $decl ys IR.ofiles.node) $ma
 // The modules this program is made of, in the order they first appear, with the entry
 // file's own ("") left out — it is emitted last, because it is the one that holds
 // `mpl_init` and `main`.
+// Each entry apart, so the walk over the function table is a tail call (§7.7): inside its
+// block, the compiler's 3,400 functions held 3,400 frames.
+$decl mod_add $func ($decl m "", $decl acc strs.node)
+  $if ($call eq_str (m, "")) acc
+      ($if ($call has_str ($call strs.val (acc), m)) acc ($call strs.cons (m, acc)))
 $decl mods_of $func ($decl fs IR.fns.node, $decl acc strs.node) $match fs (
-  $case {$prop tag "cons"} {
-    $decl m fs.head.mod
-    $decl a $if ($call eq_str (m, "")) acc
-                ($if ($call has_str ($call strs.val (acc), m)) acc ($call strs.cons (m, acc)))
-    $decl ret $call mods_of ($call IR.fns.val (fs.tail), a)
-  }.ret,
+  $case {$prop tag "cons"}
+    $call mods_of ($call IR.fns.val (fs.tail), $call mod_add (fs.head.mod, acc)),
   $case fs ($call strs.reverse (acc, strs.nil))
 )
 
@@ -5634,14 +5666,16 @@ $decl build_store $func ($decl tr fl_empty, $decl cs chunks.node, $decl k 0, $de
 // The C symbols `$extern`s declare: each `x_` chunk's first name (`emit_xts`).
 $decl is_xkey $func ($decl k "")
   $if ($call lt (1, $call len (k))) ($call eq_str ($call slice (k, 0, 2), "x_")) false
+// One chunk apart, so the walk over every chunk of the program is a tail call (§7.7).
+$decl xsym_add $func ($decl c proto_chunk, $decl acc dtrie) {
+  $decl ns  $call strs.val (c.names)
+  $decl ret $if ($call is_xkey (c.key))
+                ($match ns ($case {$prop tag "cons"} ($call nm_add (acc, ns.head, 0)), $case ns acc))
+                acc
+}.ret
 $decl xsyms_of $func ($decl cs chunks.node, $decl acc dtrie) $match cs (
-  $case {$prop tag "cons"} {
-    $decl ns  $call strs.val (cs.head.names)
-    $decl ret $call xsyms_of ($call chunks.val (cs.tail),
-        $if ($call is_xkey (cs.head.key))
-            ($match ns ($case {$prop tag "cons"} ($call nm_add (acc, ns.head, 0)), $case ns acc))
-            acc)
-  }.ret,
+  $case {$prop tag "cons"}
+    $call xsyms_of ($call chunks.val (cs.tail), $call xsym_add (cs.head, acc)),
   $case cs acc
 )
 $decl has_xchunk $func ($decl cs chunks.node) $match cs (

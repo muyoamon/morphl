@@ -6333,19 +6333,22 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
 // resolve it — the first computes types with placeholders, the second retypes
 // with the first pass's answers in scope. Each prop is still typed with its own
 // name bound to its placeholder, so self-recursion still closes with μ (§5.5).
+// One item's binding, apart from `prop_pass` so that the walk over a block's items is a tail
+// call (§7.7): inside its block, every item of a file held a frame.
+$decl prop_step $func ($decl cx proto_ctx, $decl pe0 env.node, $decl it Pa.proto_node,
+    $decl acc env.node, $decl rn "") {
+  $decl nm  $call name_of ($call op (it, 0))
+  $decl ret $if ($call is_form (it, "prop"))
+      ($call bind_prop ($call site_bind (cx, $call bind_dfr ($call bind_def (acc, nm,
+          $call prop_ty (cx, $call bind_def (acc, nm, ($call lookup (pe0, nm)).ty), nm, it,
+              rn)), nm, $call is_form ($call op (it, 1), "func"),
+          $call ct_id (cx, 3, $call op (it, 1))), nm, $call op (it, 0)), nm))
+      acc
+}.ret
 $decl prop_pass $func ($decl cx proto_ctx, $decl pe0 env.node, $decl items Pa.nodes.node,
     $decl acc env.node, $decl rn "") $match items (
-  $case {$prop tag "cons"} {
-    $decl it items.head
-    $decl nm $call name_of ($call op (it, 0))
-    $decl e2 $if ($call is_form (it, "prop"))
-        ($call bind_prop ($call site_bind (cx, $call bind_dfr ($call bind_def (acc, nm,
-            $call prop_ty (cx, $call bind_def (acc, nm, ($call lookup (pe0, nm)).ty), nm, it,
-                rn)), nm, $call is_form ($call op (it, 1), "func"),
-            $call ct_id (cx, 3, $call op (it, 1))), nm, $call op (it, 0)), nm))
-        acc
-    $decl ret $call prop_pass (cx, pe0, items.tail, e2, rn)
-  }.ret,
+  $case {$prop tag "cons"}
+    $call prop_pass (cx, pe0, items.tail, $call prop_step (cx, pe0, items.head, acc, rn), rn),
   $case items acc
 )
 

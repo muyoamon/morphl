@@ -625,13 +625,17 @@ $decl osum_of $func ($decl cx proto_vcx, $decl e IR.proto_expr, $decl a proto_os
   $case e a
 )
 
+// Function `i`'s summary, apart from `summarise` so that the walk over the table is a tail
+// call (§7.7): inside its block, the compiler's 3,000 functions held 3,000 frames.
+$decl ofo_of $func ($decl cx proto_vcx, $decl f IR.proto_fn, $decl i 0) {
+  $decl s   $call osum_of (cx, $call IR.eval (f.body), proto_osum)
+  $decl ret $call ofo (i, s.reads, s.calls)
+}.ret
 $decl summarise $func ($decl cx proto_vcx, $decl fs IR.fns.node, $decl i 0,
     $decl acc ofos.node) $match fs (
-  $case {$prop tag "cons"} {
-    $decl s $call osum_of (cx, $call IR.eval (fs.head.body), proto_osum)
-    $decl ret $call summarise (cx, $call IR.fns.val (fs.tail), $call add (i, 1),
-                $call ofos.cons ($call ofo (i, s.reads, s.calls), acc))
-  }.ret,
+  $case {$prop tag "cons"}
+    $call summarise (cx, $call IR.fns.val (fs.tail), $call add (i, 1),
+        $call ofos.cons ($call ofo_of (cx, fs.head, i), acc)),
   $case fs acc
 )
 

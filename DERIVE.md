@@ -3,7 +3,8 @@
 How a block gets `eq`, `lt` and `show` without writing them: SPEC §11's open item, "Structural
 `eq` and `show` derived for a block … generating them — at build time (§9), since there is no
 in-language reflection — is open". Status: **accepted**, the decisions taken as
-recommended; **steps 1 and 2 are in** (`std/fmt`'s `value`; the keyword in both tables).
+recommended; **steps 1–3 are in** (`std/fmt`'s `value`; the keyword in both tables; the
+expansion in `parser.mpl`).
 
 ## Why
 
@@ -176,7 +177,9 @@ then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 
    `c37`).
 2. The keyword in stage 0's and stage 1's tables, no expansion yet; regenerate. **Done**
    (`parser_test`'s `t53`, `t54`; stage 0 refuses it).
-3. The expansion and the refusals in `parser.mpl`, with `parser_test`; regenerate.
+3. The expansion and the refusals in `parser.mpl`, with `parser_test`; regenerate. **Done**
+   (`t55`–`t64`). The regeneration needed the compiler's walks over program-sized lists made
+   tail calls first: the new members pushed self-compilation past an 8 MB stack.
 4. The fixture and the `test-reject` cases; SPEC, STDLIB.md and CLAUDE.md.
 
 ## Decisions

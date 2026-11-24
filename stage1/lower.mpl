@@ -4936,11 +4936,12 @@ $decl member_ty $func ($decl md proto_mod, $decl nm "") {
 // The first build: everything interned, and whether every member had settled — a
 // member still holding §5.5's placeholder (a cycle, which inference reports) is not
 // a layout, so that build is used once and not remembered.
-$decl rec_build $func ($decl st proto_lst, $decl md proto_mod, $decl xs mprops.node,
-                       $decl a proto_racc) $match xs (
-  $case {$prop tag "cons"} {
-    $decl m  xs.head
-    $decl a2 $if ($call eq_str (m.kind, "decl")) {
+// One member taken into the record, apart from `rec_build` so that the walk over a module's
+// members is a tail call (§7.7): inside its block, every member of the compiler's largest
+// module held a frame.
+$decl rec_step $func ($decl st proto_lst, $decl md proto_mod, $decl m proto_mprop,
+                      $decl a proto_racc) {
+    $decl ret $if ($call eq_str (m.kind, "decl")) {
       $decl t  $call member_ty (md, m.name)
       $decl ok $call not ($call T.has_var (t, 0))
       $decl ti $if ok ($call intern (st, t)) ($call intern (st, T.t_unit))
@@ -4962,8 +4963,11 @@ $decl rec_build $func ($decl st proto_lst, $decl md proto_mod, $decl xs mprops.n
                                       $call T.props.val (a.prps)),
                   $call IR.ints.val (a.fids), a.settled))
              a)
-    $decl ret  $call rec_build (st, md, $call mprops.val (xs.tail), a2)
-  }.ret,
+}.ret
+$decl rec_build $func ($decl st proto_lst, $decl md proto_mod, $decl xs mprops.node,
+                       $decl a proto_racc) $match xs (
+  $case {$prop tag "cons"}
+    $call rec_build (st, md, $call mprops.val (xs.tail), $call rec_step (st, md, xs.head, a)),
   $case xs a
 )
 
@@ -9981,9 +9985,15 @@ $decl later_roots $func ($decl st proto_lst, $decl fs T.fields.node, $decl e ben
   $case fs e
 )
 
-$decl lower_top $func ($decl st proto_lst, $decl e benv.node, $decl items Pa.nodes.node,
-                       $decl fts  T.fields.node, $decl acc IR.fns.node,
-                       $decl effi eff_items.node, $decl k 0)
+// One top-level item lowered: the environment the next sees, its function, and the effects
+// left. Apart from `lower_top`, so that the recursion over the items is a tail call (§7.7):
+// with this in the same block, an entry file of 900 items held 900 large frames, and lowering
+// `lower.mpl` came within a few frames of an 8 MB stack.
+$decl top_r $func ($decl e benv.node, $decl f IR.proto_fn, $decl x eff_items.node)
+  { $decl env e  $decl fn f  $decl rest x }
+$decl lower_top_one $func ($decl st proto_lst, $decl e benv.node, $decl items Pa.nodes.node,
+                           $decl fts T.fields.node, $decl acc IR.fns.node,
+                           $decl effi eff_items.node, $decl k 0)
   $match fts (
   $case {$prop tag "cons"} {
     // §4.10: whatever stands before this field in source order runs before it,
@@ -10047,10 +10057,22 @@ $decl lower_top $func ($decl st proto_lst, $decl e benv.node, $decl items Pa.nod
     $decl e2   $if ($call and ($call lt (fm.mod, 0), $call lt (fm.tmpl, 0))) e
                    ($call benv.cons ($call bind_ent6 (nm, "global", idx,
                         $call ty_at (st, f.result), fm.mod, fm.tmpl), e))
-    $decl ret    $call lower_top (st, e2, items, $call T.fields.val (fts.tail),
-                   $call IR.fns.cons (f, acc), $call eff_items.val (sp),
-                   $call add (k, 1))
+    $decl ret  $call top_r (e2, f, $call eff_items.val (sp))
   }.ret,
+  $case fts $call top_r (e, IR.proto_fn, effi)
+  )
+$fwd lower_top
+$decl lower_top_next $func ($decl r ($call top_r (benv.nil, IR.proto_fn, eff_items.nil)),
+                            $decl st proto_lst, $decl items Pa.nodes.node,
+                            $decl fts T.fields.node, $decl acc IR.fns.node, $decl k 0)
+  $call lower_top (st, r.env, items, fts, $call IR.fns.cons (r.fn, acc), r.rest, $call add (k, 1))
+$decl lower_top $func ($decl st proto_lst, $decl e benv.node, $decl items Pa.nodes.node,
+                       $decl fts  T.fields.node, $decl acc IR.fns.node,
+                       $decl effi eff_items.node, $decl k 0)
+  $match fts (
+  $case {$prop tag "cons"}
+    $call lower_top_next ($call lower_top_one (st, e, items, fts, acc, effi, k), st, items,
+                          $call T.fields.val (fts.tail), acc, k),
   // Anything after the last `$decl` still runs (§3.3), so the tail consumes
   // what is left rather than dropping it.
   $case fts {

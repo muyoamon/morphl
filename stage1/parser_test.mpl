@@ -196,12 +196,40 @@ $decl t51 $call check ("it parses the lexer with no errors",
 $decl t52 $call check ("it parses its own source with no errors",
   $call eq_int ($call parse_clean ("stage1/parser.mpl"), 0))
 
-// DERIVE.md: `$derive` takes a name or a group of them, as a template's generics are written.
-// The parser expands it in a block (step 3); here it is the keyword alone.
+// DERIVE.md: `$derive` takes a name or a group of them, as a template's generics are written,
+// and in a block a `$decl` or `$prop` names it becomes the members it stands for.
 $decl t53 $call check_str ("$derive takes one name",
   $call dump1 ("$derive eq"), "($derive eq)")
 $decl t54 $call check_str ("...or a group of them",
   $call dump1 ("$derive (eq, show)"), "($derive (group eq show))")
+$decl t55 $call check_str ("$derive (eq): each field equal, the first difference stopping it",
+  $call dump1 ("$decl w { $decl x 0  $decl y 0  $derive eq }"),
+  "($decl w (block ($decl x 0) ($decl y 0) ($prop eq ($func ($decl other w) ($if ($call (. ($import \"std/core\") equal) (group (. w x) (. other x))) ($call (. ($import \"std/core\") equal) (group (. w y) (. other y))) false)))))")
+$decl t56 $call check_str ("$derive (lt): lexicographic, by field order",
+  $call dump1 ("$prop w { $decl x 0  $decl y 0  $derive (eq, lt) }"),
+  "($prop w (block ($decl x 0) ($decl y 0) ($prop eq ($func ($decl other w) ($if ($call (. ($import \"std/core\") equal) (group (. w x) (. other x))) ($call (. ($import \"std/core\") equal) (group (. w y) (. other y))) false))) ($prop lt ($func ($decl other w) ($if ($call (. ($import \"std/core\") less) (group (. w x) (. other x))) true ($if ($call (. ($import \"std/core\") less) (group (. other x) (. w x))) false ($call (. ($import \"std/core\") less) (group (. w y) (. other y)))))))))")
+$decl t57 $call check_str ("$derive (show): each field through std/fmt's value",
+  $call dump1 ("$decl w { $decl x 0  $derive show }"),
+  "($decl w (block ($decl x 0) ($prop show ($func ($decl out (. ($import \"std/fmt\") text)) ($do ($call (. out write) \"{\") ($do ($call (. out write) \"x = \") ($do ($call (. ($import \"std/fmt\") value) (group out (. w x))) ($call (. out write) \"}\"))))))))")
+$decl t58 $call check_str ("no fields: eq is true, lt false",
+  $call dump1 ("$decl w { $derive (eq, lt) }"),
+  "($decl w (block ($prop eq ($func ($decl other w) true)) ($prop lt ($func ($decl other w) false))))")
+$decl t59 $call check_str ("a parameter is never the block's own name",
+  $call dump1 ("$decl other { $derive eq }"),
+  "($decl other (block ($prop eq ($func ($decl other_ other) true))))")
+$decl t60 $call check_str ("$derive in a block nothing names is refused",
+  $call first_err ("$decl f $func () { $derive eq }"),
+  "$derive belongs in a block a $decl or $prop names, which its members take as their type (DERIVE.md)")
+$decl t61 $call check_str ("...a name it cannot make",
+  $call first_err ("$decl w { $derive (eq, hash) }"), "$derive makes eq, lt and show, not 'hash'")
+$decl t62 $call check_str ("...lt without eq",
+  $call first_err ("$decl w { $derive lt }"), "$derive (lt) needs eq beside it: ord_proto has both")
+$decl t63 $call check_str ("...a member the block has already",
+  $call first_err ("$decl w { $prop show 1  $derive show }"),
+  "$derive (show) in a block that has its own 'show'")
+$decl t64 $call check_str ("...and eq in a block that reads eq, which it would shadow",
+  $call first_err ("$decl w { $decl n 0  $prop z $func () $call eq (w.n, 0)  $derive eq }"),
+  "$derive (eq) would shadow §8's 'eq' in a block that reads it: alias it outside the block ($decl ieq eq) and read that")
 
 $decl self_p $call Pa.parse ($call load ("stage1/parser.mpl"))
 $decl n_top  $call Pa.nodes.length (self_p.exprs, 0)
