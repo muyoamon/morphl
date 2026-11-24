@@ -40,6 +40,12 @@ $decl dump1 $func ($decl src "") {
   $decl ret $call Pa.dump ($call Pa.nodes.nth (p.exprs, 0))
 }.ret
 
+// The `i`th item, from 0.
+$decl dump_at $func ($decl src "", $decl i 0) {
+  $decl p   $call Pa.parse (src)
+  $decl ret $call Pa.dump ($call Pa.nodes.nth (p.exprs, i))
+}.ret
+
 // The whole file, newline separated, as `parse_dump.mpl` prints it.
 $decl dump_all $func ($decl src "") {
   $decl p   $call Pa.parse (src)
@@ -219,7 +225,7 @@ $decl t59 $call check_str ("a parameter is never the block's own name",
   "($decl other (block ($prop eq ($func ($decl other_ other) true))))")
 $decl t60 $call check_str ("$derive in a block nothing names is refused",
   $call first_err ("$decl f $func () { $derive eq }"),
-  "$derive belongs in a block a $decl or $prop names, which its members take as their type (DERIVE.md)")
+  "$derive belongs in a block a $decl or $prop names, which its members take as their type, or in such an $impl over a union (DERIVE.md)")
 $decl t61 $call check_str ("...a name it cannot make",
   $call first_err ("$decl w { $derive (eq, hash) }"), "$derive makes eq, lt and show, not 'hash'")
 $decl t62 $call check_str ("...lt without eq",
@@ -230,6 +236,28 @@ $decl t63 $call check_str ("...a member the block has already",
 $decl t64 $call check_str ("...and eq in a block that reads eq, which it would shadow",
   $call first_err ("$decl w { $decl n 0  $prop z $func () $call eq (w.n, 0)  $derive eq }"),
   "$derive (eq) would shadow §8's 'eq' in a block that reads it: alias it outside the block ($decl ieq eq) and read that")
+
+// DERIVE.md's unions: in an `$impl`'s override, the base followed through the file's syntax —
+// here through a parameter's default to a top-level `$decl` — to a `$union` whose members are
+// matched on both sides; one member has no catch-all arm, the trait `{}` is filled in.
+$decl t65 $call check_str ("$derive over a union: eq and show, one member",
+  $call dump_at ("$decl one $union ({ $prop tag \"one\"  $decl n 0 })  $decl f $func ($decl s one) { $decl u $impl s ($traitsof {}) { $derive (eq, show) } }", 1),
+  "($decl f ($func ($decl s one) (block ($decl u ($impl s ($traitsof (block ($prop eq ($func ($decl other s) ($union (group true false)))) ($prop show ($func ($decl out (. ($import \"std/fmt\") text)) ())))) (block ($prop eq ($func ($decl other s) ($match u ($case (block ($prop tag \"one\")) ($match other ($case (block ($prop tag \"one\")) ($call (. ($import \"std/core\") equal) (group (. u n) (. other n))))))))) ($prop show ($func ($decl out (. ($import \"std/fmt\") text)) ($match u ($case (block ($prop tag \"one\")) ($do ($call (. out write) \"one {\") ($do ($call (. out write) \"n = \") ($do ($call (. ($import \"std/fmt\") value) (group out (. u n))) ($call (. out write) \"}\"))))))))))))))")
+$decl t66 $call check_str ("...lt by written order, the root's none a member without fields",
+  $call dump_at ("$decl f $func ($decl s $union (none, { $prop tag \"some\"  $decl v 0 })) { $decl u $impl s ($traitsof {}) { $derive (eq, lt) } }", 0),
+  "($decl f ($func ($decl s ($union (group none (block ($prop tag \"some\") ($decl v 0))))) (block ($decl u ($impl s ($traitsof (block ($prop eq ($func ($decl other s) ($union (group true false)))) ($prop lt ($func ($decl other s) ($union (group true false)))))) (block ($prop eq ($func ($decl other s) ($match u (group ($case none ($match other (group ($case none true) ($case other false)))) ($case (block ($prop tag \"some\")) ($match other (group ($case (block ($prop tag \"some\")) ($call (. ($import \"std/core\") equal) (group (. u v) (. other v)))) ($case other false)))))))) ($prop lt ($func ($decl other s) ($match u (group ($case none ($match other (group ($case none false) ($case other true)))) ($case (block ($prop tag \"some\")) ($match other (group ($case none false) ($case (block ($prop tag \"some\")) ($call (. ($import \"std/core\") less) (group (. u v) (. other v)))))))))))))))))")
+$decl t67 $call check_str ("...refused for a base the file does not follow to a $union",
+  $call first_err ("$decl f $func ($decl s M.opt) { $decl u $impl s ($traitsof {}) { $derive eq } }"),
+  "$derive in an $impl needs its base to be a name this file follows to a $union (DERIVE.md)")
+$decl t68 $call check_str ("...a member whose fields cannot be seen",
+  $call first_err ("$decl f $func ($decl s $union (none, M.ok)) { $decl u $impl s ($traitsof {}) { $derive eq } }"),
+  "$derive cannot see this member's fields: write it as a block literal, or a name this file binds to one (DERIVE.md)")
+$decl t69 $call check_str ("...none where the file binds the name to something else",
+  $call first_err ("$decl none 5  $decl f $func ($decl s $union (none, { $prop tag \"b\" })) { $decl u $impl s ($traitsof {}) { $derive eq } }"),
+  "$derive cannot see this member's fields: write it as a block literal, or a name this file binds to one (DERIVE.md)")
+$decl t70 $call check_str ("...and show for a member without a Str tag",
+  $call first_err ("$decl f $func ($decl s $union ({ $prop k 1 }, { $prop tag \"b\" })) { $decl u $impl s ($traitsof {}) { $derive (eq, show) } }"),
+  "$derive (show) needs each member of the union to have a Str tag")
 
 $decl self_p $call Pa.parse ($call load ("stage1/parser.mpl"))
 $decl n_top  $call Pa.nodes.length (self_p.exprs, 0)

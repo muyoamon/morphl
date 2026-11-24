@@ -203,7 +203,7 @@ then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 
 
 ## Addendum: unions
 
-Status: **proposed**. SPEC §11's first follow-up: `eq`, `lt` and `show` for a union, as a
+Status: **accepted**, step 1 in. SPEC §11's first follow-up: `eq`, `lt` and `show` for a union, as a
 `$match` on both sides by member.
 
 ### Where a union's members are
@@ -290,6 +290,8 @@ site its own column, as for blocks) are as for a block.
 ### Plan
 
 1. The resolution and the three members in `parser.mpl`, with `parser_test`'s shapes and
-   refusals; regenerate.
+   refusals; regenerate. **Done** (`t65`–`t70`): a pass over the finished tree (`ud_items`),
+   run only for a file with a `$derive` token the block expansion left, carries the binders in
+   scope by syntax and rewrites each `$decl`/`$prop` whose `$impl` override derives.
 2. `std/derive_test.mpl`'s union cases (a union with `none`, `C.equal`, `C.less`, `Q.sort`,
    `F.render`), a `test-reject` case for an imported union, SPEC §4.10a and §11.

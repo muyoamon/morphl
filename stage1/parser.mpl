@@ -680,6 +680,354 @@ $decl expand_derive $func ($decl ps proto_parser, $decl nm proto_node, $decl b p
   $case b b
 )
 
+// ------------------------------------------------------- $derive over a union
+//
+// DERIVE.md's addendum: `$derive` in the override of an `$impl` a `$decl` or `$prop` names,
+// whose base the file's syntax follows to a `$union`. A union's members are a fact about
+// types, and the base is a value — a parameter, usually — so this is a pass over the finished
+// tree, which carries what is in scope by syntax (`sc`, the binder items, innermost first): a
+// name to its binder, a binder to its parameter default or initializer, until something is
+// not a name. It runs only for a file with a `$derive` left after parsing (`derive_left`).
+
+$decl is_unit_n $func ($decl n proto_node) $match n ($case {$prop tag "unit"} true, $case n false)
+$decl str_of_n  $func ($decl n proto_node) $match n ($case {$prop tag "str"} n.text, $case n "")
+$decl sc_find $func ($decl sc nodes.node, $decl s "") $match sc (
+  $case {$prop tag "cons"}
+    $if ($call eq_str ($call binder_name (sc.head), s)) sc.head ($call sc_find (sc.tail, s)),
+  $case sc ($call n_unit (0, 0))
+)
+// `n` followed through the names `sc` binds to what is not one: at most 16 steps, since
+// nothing stops `$decl a b  $decl b a`. A name nothing follows (unbound, a `$fwd`) is itself.
+$decl sc_follow $func ($decl sc nodes.node, $decl n proto_node, $decl k 0) $match n (
+  $case {$prop tag "name"} {
+    $decl b    $call sc_find (sc, n.text)
+    $decl ok   $if ($call lt (k, 16)) ($call or ($call is_kw_n (b, "decl"), $call is_kw_n (b, "prop")))
+                   false
+    $decl ret2 $if ok
+                   ($call sc_follow (sc, $call nodes.nth ($call ops_of (b), 1), $call add (k, 1))) n
+  }.ret2,
+  $case n n
+)
+
+// A member of the union: its pattern, its fields, its `tag` ("" without a `Str` one), whether
+// its fields can be seen (`vis`), and where it is written.
+$decl umem $func ($decl p proto_node, $decl f nodes.node, $decl t "", $decl v P.boolean,
+                  $decl l 0, $decl c 0) {
+  $decl pat p  $decl fs f  $decl tag t  $decl vis v  $decl line l  $decl col c
+}
+$decl proto_umem $call umem ($call n_unit (0, 0), nodes.nil, "", true, 0, 0)
+$decl umems $specialize P.list proto_umem
+
+$decl props_only $func ($decl xs nodes.node, $decl acc nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $call props_only (xs.tail, $if ($call is_kw_n (xs.head, "prop")) ($call nodes.cons (xs.head, acc))
+                                   acc),
+  $case xs ($call nodes.reverse (acc, nodes.nil))
+)
+$decl tag_of $func ($decl xs nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($if ($call is_kw_n (xs.head, "prop")) ($call eq_str ($call binder_name (xs.head), "tag"))
+             false)
+        ($call str_of_n ($call nodes.nth ($call ops_of (xs.head), 1)))
+        ($call tag_of (xs.tail)),
+  $case xs ""
+)
+// A block literal, its props the pattern; a name the file follows to one, the name the
+// pattern; the root's props-only `none` or `err` where nothing in scope binds the name; and
+// anything else, whose fields cannot be seen (U2).
+$decl umem_of $func ($decl sc nodes.node, $decl m proto_node) {
+  $decl b   $call sc_follow (sc, m, 0)
+  $decl x   $call P.span_of (m)
+  $decl ret $match b (
+    $case {$prop tag "block"} {
+      $decl xs   $call nodes.val (b.items)
+      $decl pat  $match m (
+                     $case {$prop tag "name"} m,
+                     $case m ($call n_block ($call props_only (xs, nodes.nil), b.line, b.col)))
+      $decl ret2 $call umem (pat, $call derive_fields (xs, nodes.nil), $call tag_of (xs), true,
+                     x.line, x.col)
+    }.ret2,
+    $case {$prop tag "name"}
+      $if ($if ($call or ($call eq_str (b.text, "none"), $call eq_str (b.text, "err")))
+               ($call is_unit_n ($call sc_find (sc, b.text))) false)
+          ($call umem (b, nodes.nil, b.text, true, x.line, x.col))
+          ($call umem (b, nodes.nil, "", false, x.line, x.col)),
+    $case b $call umem (b, nodes.nil, "", false, x.line, x.col))
+}.ret
+$decl umems_of $func ($decl sc nodes.node, $decl xs nodes.node, $decl acc umems.node) $match xs (
+  $case {$prop tag "cons"}
+    $call umems_of (sc, xs.tail, $call umems.cons ($call umem_of (sc, xs.head), acc)),
+  $case xs ($call umems.reverse (acc, umems.nil))
+)
+// Each member whose fields cannot be seen, noted where it is written; whether there was one.
+$decl umems_hidden $func ($decl ps proto_parser, $decl ms umems.node, $decl any P.boolean)
+    $match ms (
+  $case {$prop tag "cons"}
+    $call umems_hidden (ps, ms.tail, $if ms.head.vis any
+        ($do ($call note_at (ps,
+                 "$derive cannot see this member's fields: write it as a block literal, or a name this file binds to one (DERIVE.md)",
+                 ms.head.line, ms.head.col)) true)),
+  $case ms any
+)
+$decl umems_untagged $func ($decl ms umems.node) $match ms (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (ms.head.tag, "")) true ($call umems_untagged (ms.tail)),
+  $case ms false
+)
+
+// The nodes of a `$match`: one arm alone is the arm, as `(e)` is `e` (§2.3).
+$decl g_arms $func ($decl xs nodes.node, $decl x P.proto_span) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call nodes.is_nil ($call nodes.val (xs.tail))) xs.head
+        ($call n_group (xs, x.line, x.col)),
+  $case xs $call n_unit (x.line, x.col)
+)
+$decl g_case  $func ($decl p proto_node, $decl b proto_node, $decl x P.proto_span)
+  $call g_form ("case", $call g_two (p, b), x)
+$decl g_match $func ($decl s "", $decl arms nodes.node, $decl x P.proto_span)
+  $call g_form ("match", $call g_two ($call g_name (s, x), $call g_arms (arms, x)), x)
+$decl g_bool  $func ($decl v P.boolean, $decl x P.proto_span) $call n_bool (v, x.line, x.col)
+// A parameter's name: neither the receiver's nor the base's, which its default names.
+$decl par_name2 $func ($decl want "", $decl r "", $decl b "")
+  $if ($call or ($call eq_str (want, r), $call eq_str (want, b)))
+      ($call par_name2 ($call concat (want, "_"), r, b)) want
+
+// `eq`: the receiver's member, then the other's; the same member by its fields.
+$decl ueq_arm $func ($decl m proto_umem, $decl n 0, $decl r "", $decl o "", $decl x P.proto_span) {
+  $decl same $call g_case (m.pat, $call eq_body (m.fs, r, o, x), x)
+  $decl rest $if ($call lt (1, n))
+                 ($call g_one ($call g_case ($call g_name (o, x), $call g_bool (false, x), x)))
+                 nodes.nil
+  $decl ret  $call g_case (m.pat, $call g_match (o, $call nodes.cons (same, rest), x), x)
+}.ret
+$decl ueq_arms $func ($decl ms umems.node, $decl n 0, $decl r "", $decl o "", $decl x P.proto_span,
+                      $decl acc nodes.node) $match ms (
+  $case {$prop tag "cons"}
+    $call ueq_arms (ms.tail, n, r, o, x,
+        $call nodes.cons ($call ueq_arm (ms.head, n, r, o, x), acc)),
+  $case ms ($call nodes.reverse (acc, nodes.nil))
+)
+// `lt`: by written order, then fields — a member before the receiver's is `false`, its own
+// compares fields, one after it is `true`.
+$decl ult_before $func ($decl ms umems.node, $decl k 0, $decl x P.proto_span, $decl acc nodes.node)
+  $if ($call lt (0, k)) ($match ms (
+      $case {$prop tag "cons"}
+        $call ult_before (ms.tail, $call sub (k, 1), x,
+            $call nodes.cons ($call g_case (ms.head.pat, $call g_bool (false, x), x), acc)),
+      $case ms acc)) acc
+$decl ult_arm $func ($decl all umems.node, $decl m proto_umem, $decl i 0, $decl n 0, $decl r "",
+                    $decl o "", $decl x P.proto_span) {
+  $decl own  $call g_case (m.pat, $call lt_body (m.fs, r, o, x), x)
+  $decl tail $if ($call lt (i, $call sub (n, 1)))
+                 ($call nodes.cons (own, $call g_one ($call g_case ($call g_name (o, x),
+                      $call g_bool (true, x), x))))
+                 ($call g_one (own))
+  $decl arms $call nodes.reverse ($call ult_before (all, i, x, nodes.nil), tail)
+  $decl ret  $call g_case (m.pat, $call g_match (o, arms, x), x)
+}.ret
+$decl ult_arms $func ($decl all umems.node, $decl ms umems.node, $decl i 0, $decl n 0, $decl r "",
+                      $decl o "", $decl x P.proto_span, $decl acc nodes.node) $match ms (
+  $case {$prop tag "cons"}
+    $call ult_arms (all, ms.tail, $call add (i, 1), n, r, o, x,
+        $call nodes.cons ($call ult_arm (all, ms.head, i, n, r, o, x), acc)),
+  $case ms ($call nodes.reverse (acc, nodes.nil))
+)
+// `show`: the tag, and the fields as a block's `show` writes them.
+$decl ushow_arm $func ($decl m proto_umem, $decl r "", $decl b "", $decl x P.proto_span)
+  $call g_case (m.pat, $if ($call nodes.is_nil (m.fs)) ($call g_write (b, m.tag, x))
+      ($call g_do ($call g_write (b, $call concat (m.tag, " {"), x),
+                   $call show_body (m.fs, r, b, "", x), x)), x)
+$decl ushow_arms $func ($decl ms umems.node, $decl r "", $decl b "", $decl x P.proto_span,
+                        $decl acc nodes.node) $match ms (
+  $case {$prop tag "cons"}
+    $call ushow_arms (ms.tail, r, b, x, $call nodes.cons ($call ushow_arm (ms.head, r, b, x), acc)),
+  $case ms ($call nodes.reverse (acc, nodes.nil))
+)
+
+// A member `s` (in `derive_member`'s columns of the `$derive`), its parameter defaulted to the
+// base's name `bn`: the union however it was reached, and not the `with` the `$impl` makes,
+// whose own name a trait cannot use yet (U3).
+$decl umember $func ($decl s "", $decl ms umems.node, $decl r "", $decl bn "",
+                     $decl x0 P.proto_span) {
+  $decl x   $call P.span_of ($call g_at (x0, $if ($call eq_str (s, "eq")) 0
+                                            ($if ($call eq_str (s, "lt")) 1 3)))
+  $decl o   $call par_name2 ("other", r, bn)
+  $decl out $call par_name2 ("out", r, bn)
+  $decl n   $call umems.length (ms, 0)
+  $decl ret $if ($call eq_str (s, "eq"))
+      ($call g_member ("eq", o, $call g_name (bn, x),
+          $call g_match (r, $call ueq_arms (ms, n, r, o, x, nodes.nil), x), x))
+  ($if ($call eq_str (s, "lt"))
+      ($call g_member ("lt", o, $call g_name (bn, x),
+          $call g_match (r, $call ult_arms (ms, ms, 0, n, r, o, x, nodes.nil), x), x))
+      ($call g_member ("show", out, $call g_lib ("std/fmt", "text", x),
+          $call g_match (r, $call ushow_arms (ms, r, out, x, nodes.nil), x), x)))
+}.ret
+// Its prototype in the trait (U6), seven columns further in, since a prop's value is an
+// identity by where it is written.
+$decl uproto $func ($decl s "", $decl r "", $decl bn "", $decl x0 P.proto_span) {
+  $decl x   $call P.span_of ($call g_at (x0, $if ($call eq_str (s, "eq")) 7
+                                            ($if ($call eq_str (s, "lt")) 8 9)))
+  $decl ret $if ($call eq_str (s, "show"))
+      ($call g_member ("show", $call par_name2 ("out", r, bn), $call g_lib ("std/fmt", "text", x),
+          $call n_unit (x.line, x.col), x))
+      ($call g_member (s, $call par_name2 ("other", r, bn), $call g_name (bn, x),
+          $call g_form ("union", $call g_one ($call n_group ($call g_two ($call g_bool (true, x),
+              $call g_bool (false, x)), x.line, x.col)), x), x))
+}.ret
+
+// The names made: asked for, in `eq`, `lt`, `show` order, and allowed (`derive_ok`).
+$decl derive_made $func ($decl ps proto_parser, $decl names P.strs.node, $decl order P.strs.node,
+                         $decl items nodes.node, $decl x P.proto_span, $decl acc P.strs.node)
+    $match order (
+  $case {$prop tag "cons"}
+    $call derive_made (ps, names, order.tail, items, x,
+        $if ($if ($call mem_s (names, order.head)) ($call derive_ok (ps, order.head, items, x))
+                 false)
+            ($call P.strs.cons (order.head, acc)) acc),
+  $case order ($call P.strs.reverse (acc, P.strs.nil))
+)
+$decl umembers $func ($decl made P.strs.node, $decl ms umems.node, $decl r "", $decl bn "",
+                      $decl x P.proto_span, $decl acc nodes.node) $match made (
+  $case {$prop tag "cons"}
+    $call umembers (made.tail, ms, r, bn, x,
+        $call nodes.cons ($call umember (made.head, ms, r, bn, x), acc)),
+  $case made acc
+)
+$decl uprotos $func ($decl made P.strs.node, $decl r "", $decl bn "", $decl x P.proto_span,
+                     $decl acc nodes.node) $match made (
+  $case {$prop tag "cons"}
+    $call uprotos (made.tail, r, bn, x, $call nodes.cons ($call uproto (made.head, r, bn, x), acc)),
+  $case made acc
+)
+// `$traitsof {…}` with the prototypes added; any other trait as it is written.
+$decl ufill_block $func ($decl t proto_node, $decl b proto_node, $decl protos nodes.node)
+    $match b (
+  $case {$prop tag "block"} {
+    $decl x    $call P.span_of (t)
+    $decl ret2 $call n_form ("traitsof", $call g_one ($call n_block ($call nodes.reverse (
+                   $call nodes.reverse ($call nodes.val (b.items), nodes.nil),
+                   $call nodes.reverse (protos, nodes.nil)), b.line, b.col)), x.line, x.col)
+  }.ret2,
+  $case b t
+)
+$decl ufill_trait $func ($decl t proto_node, $decl protos nodes.node)
+  $if ($call is_kw_n (t, "traitsof")) ($call ufill_block (t, $call nodes.nth ($call ops_of (t), 0),
+      protos)) t
+
+// `$decl nm $impl base trait { … $derive … }` with the members made, or with the `$derive`s
+// dropped and the reason noted.
+$decl ops_items $func ($decl n proto_node)
+  $match n ($case {$prop tag "block"} $call nodes.val (n.items), $case n nodes.nil)
+$decl union_members $func ($decl u proto_node) {
+  $decl m   $call nodes.nth ($call ops_of (u), 0)
+  $decl ret $match m ($case {$prop tag "group"} $call nodes.val (m.items), $case m $call g_one (m))
+}.ret
+$decl uexpand $func ($decl ps proto_parser, $decl sc nodes.node, $decl kw "", $decl nmn proto_node,
+                     $decl dx P.proto_span, $decl imp proto_node) {
+  $decl ops   $call ops_of (imp)
+  $decl base  $call nodes.nth (ops, 0)
+  $decl trait $call nodes.nth (ops, 1)
+  $decl blk   $call nodes.nth (ops, 2)
+  $decl bx    $call P.span_of (blk)
+  $decl xs    $call ops_items (blk)
+  $decl x     $call P.span_of ($call first_derive (xs))
+  $decl r     $call name_of_n (nmn)
+  $decl bn    $call name_of_n (base)
+  $decl kept  $call drop_derives (xs, nodes.nil)
+  $decl u     $call sc_follow (sc, base, 0)
+  $decl isu   $if ($call eq_str (bn, "")) false ($call is_kw_n (u, "union"))
+  $decl ms    $if isu ($call umems_of (sc, $call union_members (u), umems.nil)) umems.nil
+  $decl asked $call derive_asked (ps, xs, P.strs.nil)
+  $decl ok1   $if isu true
+                  ($do ($call note_at_span (ps,
+                           "$derive in an $impl needs its base to be a name this file follows to a $union (DERIVE.md)",
+                           base)) false)
+  $decl ok2   $if ok1 ($call not ($call umems_hidden (ps, ms, false))) false
+  $decl ok3   $if ($if ok2 ($call mem_s (asked, "show")) false)
+                  ($if ($call umems_untagged (ms))
+                       ($do ($call note_at (ps, "$derive (show) needs each member of the union to have a Str tag",
+                                x.line, x.col)) false) true) ok2
+  $decl ok4   $if ($if ok3 ($call mem_s (asked, "lt")) false)
+                  ($if ($call mem_s (asked, "eq")) true
+                       ($do ($call note_at (ps, "$derive (lt) needs eq beside it: ord_proto has both",
+                                x.line, x.col)) false)) ok3
+  $decl made  $if ok4 ($call derive_made (ps, asked, derive_order, kept, x, P.strs.nil)) P.strs.nil
+  $decl items $call umembers (made, ms, r, bn, x, kept)
+  $decl t2    $call ufill_trait (trait, $call uprotos (made, r, bn, x, nodes.nil))
+  $decl imp2  $call n_form ("impl", $call nodes.cons (base, $call g_two (t2,
+                  $call n_block ($call nodes.reverse (items, nodes.nil), bx.line, bx.col))),
+                  ($call P.span_of (imp)).line, ($call P.span_of (imp)).col)
+  $decl ret   $call n_form (kw, $call g_two (nmn, imp2), dx.line, dx.col)
+}.ret
+
+// The pass: every node rebuilt, each block's items seeing the binders before them and a
+// function's body its parameters, and a binder whose initializer is such an `$impl` expanded.
+$fwd ud_node
+$decl ud_list $func ($decl ps proto_parser, $decl sc nodes.node, $decl xs nodes.node,
+                     $decl acc nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $call ud_list (ps, sc, xs.tail, $call nodes.cons ($call ud_node (ps, sc, xs.head), acc)),
+  $case xs ($call nodes.reverse (acc, nodes.nil))
+)
+// Kept out of `ud_items`'s block so the walk over a file's items is a tail call (CLAUDE.md).
+$fwd ud_items
+$decl ud_next $func ($decl ps proto_parser, $decl sc nodes.node, $decl xs nodes.node,
+                     $decl acc nodes.node, $decl y proto_node)
+  $call ud_items (ps, $if ($call eq_str ($call binder_name (y), "")) sc ($call nodes.cons (y, sc)),
+                  xs, $call nodes.cons (y, acc))
+$decl ud_items $func ($decl ps proto_parser, $decl sc nodes.node, $decl xs nodes.node,
+                      $decl acc nodes.node) $match xs (
+  $case {$prop tag "cons"} $call ud_next (ps, sc, xs.tail, acc, $call ud_node (ps, sc, xs.head)),
+  $case xs ($call nodes.reverse (acc, nodes.nil))
+)
+$decl sc_params $func ($decl p proto_node, $decl sc nodes.node) $match p (
+  $case {$prop tag "group"} $call nodes.reverse ($call nodes.val (p.items), sc),
+  $case p $if ($call is_kw_n (p, "decl")) ($call nodes.cons (p, sc)) sc
+)
+$decl ud_func $func ($decl ps proto_parser, $decl sc nodes.node, $decl n proto_node) {
+  $decl ops $call ops_of (n)
+  $decl p   $call ud_node (ps, sc, $call nodes.nth (ops, 0))
+  $decl b   $call ud_node (ps, $call sc_params (p, sc), $call nodes.nth (ops, 1))
+  $decl x   $call P.span_of (n)
+  $decl ret $call n_form ("func", $call g_two (p, b), x.line, x.col)
+}.ret
+$decl ud_binder $func ($decl ps proto_parser, $decl sc nodes.node, $decl kw "",
+                       $decl n proto_node) {
+  $decl ops  $call ops_of (n)
+  $decl nmn  $call nodes.nth (ops, 0)
+  $decl init $call ud_node (ps, sc, $call nodes.nth (ops, 1))
+  $decl x    $call P.span_of (n)
+  // Asked only of an `$impl`, which has its three operands: `nth` past the end panics.
+  $decl ret  $if ($if ($call is_kw_n (init, "impl"))
+                      ($call any_derive ($call ops_items ($call nodes.nth ($call ops_of (init),
+                           2)))) false)
+                 ($call uexpand (ps, sc, kw, nmn, x, init))
+                 ($call n_form (kw, $call g_two (nmn, init), x.line, x.col))
+}.ret
+$decl ud_node $func ($decl ps proto_parser, $decl sc nodes.node, $decl n proto_node) $match n (
+  $case {$prop tag "form"}
+    $if ($call or ($call eq_str (n.keyword, "decl"), $call eq_str (n.keyword, "prop")))
+        ($call ud_binder (ps, sc, n.keyword, n))
+        ($if ($call eq_str (n.keyword, "func")) ($call ud_func (ps, sc, n))
+             ($call n_form (n.keyword,
+                  $call ud_list (ps, sc, $call nodes.val (n.operands), nodes.nil), n.line, n.col))),
+  $case {$prop tag "group"} $call n_group ($call ud_list (ps, sc, $call nodes.val (n.items), nodes.nil),
+                                           n.line, n.col),
+  $case {$prop tag "block"} $call n_block ($call ud_items (ps, sc, $call nodes.val (n.items), nodes.nil),
+                                           n.line, n.col),
+  $case {$prop tag "proj_name"}  $call n_projn ($call ud_node (ps, sc, n.target), n.field, n.line, n.col),
+  $case {$prop tag "proj_index"} $call n_proji ($call ud_node (ps, sc, n.target), n.index, n.line, n.col),
+  $case n n
+)
+// Whether the file has a `$derive` the parser has not expanded (a block's is gone by now).
+$decl derive_left $func ($decl ts L.toks.node) $match ts (
+  $case {$prop tag "cons"}
+    $if ($if ($call eq_str (ts.head.kind, "keyword")) ($call eq_str (ts.head.text, "derive")) false)
+        true ($call derive_left (ts.tail)),
+  $case ts false
+)
+
 // A keyword form reads exactly its own operands — no precedence, no
 // associativity, no separators (§2.2).
 $decl parse_form $func ($decl ps proto_parser) {
@@ -803,7 +1151,7 @@ $decl validate $func ($decl n proto_node, $decl ps proto_parser) $match n (
         // One the parser expanded is gone; what is left stands where nothing names a block.
         ($if ($call eq_str (n.keyword, "derive"))
              ($call note_at_span (ps,
-                 "$derive belongs in a block a $decl or $prop names, which its members take as their type (DERIVE.md)",
+                 "$derive belongs in a block a $decl or $prop names, which its members take as their type, or in such an $impl over a union (DERIVE.md)",
                  n))
              ($call validate_list (n.operands, ps)))),
   $case {$prop tag "group"}      $call validate_list (n.items, ps),
@@ -864,7 +1212,9 @@ $decl parse_tokens $func ($decl ts L.toks.node) {
   // Not `$decl exprs`: the field below would then read the slot it is
   // itself initializing, which §4.1 forbids — a name is readable from
   // inside its own initializer only from within a `$func` body.
-  $decl es      $call nodes.reverse (rev, nodes.nil)
+  $decl es0     $call nodes.reverse (rev, nodes.nil)
+  // DERIVE.md's unions: a pass over the finished tree, only when a `$derive` is left.
+  $decl es      $if ($call derive_left (ts)) ($call ud_items (ps, nodes.nil, es0, nodes.nil)) es0
   $decl checked $call validate_list (es, ps)
   $decl ret  {
     $decl exprs es
