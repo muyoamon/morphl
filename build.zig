@@ -403,6 +403,9 @@ pub fn build(b: *std.Build) void {
         // §4.12's `$impl` over a union: methods on a result type that `$match` and `$try` see as
         // the union (STDLIB.md P15).
         .{ .src = "stage1/fixtures/with_union.mpl", .want = "91147\n" },
+        // §4.12: a trait naming the `$decl` in progress, F-bounded, checked with the `$impl`'s
+        // own type in the placeholder's place.
+        .{ .src = "stage1/fixtures/impl_fbound.mpl", .want = "1111\n" },
         // §4.12a's `$override`, on a value and on a template (STDLIB.md, P8). Stage 0 leaves
         // it out of the bootstrap subset.
         .{ .src = "stage1/fixtures/override.mpl", .want = "4 33 30 4 4 2 7 1400 1010 101 101\n", .stage0 = false },

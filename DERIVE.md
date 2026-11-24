@@ -285,7 +285,7 @@ site its own column, as for blocks) are as for a block.
 | U4 | `lt` across members | written order, then fields |
 | U5 | `show`'s format | `tag {x = 1}`, `tag` alone with no fields; a member without a `Str` tag refused |
 | U6 | the trait | `$traitsof {}` filled in by the expansion; any other trait left as written |
-| U7 | F-bounded traits in `$impl` | a separate fix, not needed here |
+| U7 | F-bounded traits in `$impl` | a separate fix, not needed here (since made: SPEC §4.12, `impl_fbound.mpl`) |
 
 ### Plan
 

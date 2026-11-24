@@ -1786,11 +1786,22 @@ $decl impl_extras $func ($decl cx proto_ctx, $decl ps T.props.node, $decl ms T.f
 // §4.12: `$impl x trait override` is `x`'s value at `x`'s type with `override`'s props
 // added. `trait` is type-only (§5.7). The override's receiver is the result, which is why
 // its block is told the base before it is typed.
+//
+// The trait may name the `$decl` in progress, F-bounded — `$prop eq $func ($decl o u)` in
+// `$decl u $impl s ($traitsof { … }) { … }` — and there the name is still §5.5's placeholder,
+// which nothing else solves before the members are checked against it. Its answer is the
+// `$impl`'s own type, so the trait is checked with that in its place (`self_ph`).
 $decl infer_impl $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form) {
-  $decl bt  $call deref_ty ($call infer (cx, e, $call op (n, 0)))
-  $decl tr  $call T.tval ($call infer (cx, e, $call op (n, 1)))
   $decl ov  $call op (n, 2)
   $decl sp  $call P.span_of (ov)
+  // Read first: typing the base or the trait may claim a receiver of its own.
+  $decl mine $call P.and ($call P.not ($call eq_str ($call sval (cx.rname), "")),
+                 $call P.and ($call eq_int ($call ival (cx.rline), sp.line),
+                             $call eq_int ($call ival (cx.rcol), sp.col)))
+  $decl self_ph $if mine
+                    ($call var_id ($call T.tval (($call lookup (e, $call sval (cx.rname))).ty))) -1
+  $decl bt  $call deref_ty ($call infer (cx, e, $call op (n, 0)))
+  $decl tr0 $call T.tval ($call infer (cx, e, $call op (n, 1)))
   $decl sb  $do ($set cx.rbase bt) ($do ($set cx.rbline sp.line)
                 ($do ($set cx.rbcol sp.col) ($set cx.rbov false)))
   $decl ot  $call T.tval ($call infer (cx, e, ov))
@@ -1802,6 +1813,7 @@ $decl infer_impl $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form
     )
   $decl ps  $match ot ($case {$prop tag "block"} ($call T.props.val (ot.props)), $case ot T.props.nil)
   $decl rt  $call T.impl_ty (bt, ps)
+  $decl tr  $if ($call lt (-1, self_ph)) ($call T.subst (tr0, self_ph, rt)) tr0
   $decl ret $if ($call not (ok))
       ($call err (cx, "an $impl's override is a block of props only (§4.12)", n))
       ($match tr (

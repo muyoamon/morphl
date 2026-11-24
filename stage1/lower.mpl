@@ -6268,15 +6268,23 @@ $decl lower_form $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
     // trait is type-only (§5.7). The override is lowered as a block so its props register
     // under its span the way any block literal's do, and told the base first, because
     // its receiver is the result (`lower_block`).
+    // The trait may name the `$decl` in progress (inference's `infer_impl`), so it is typed
+    // once the result is known, with that name bound to it as a member's defaults see the
+    // receiver (`lower_prop_func`); nothing reads its type here.
     ($if ($call eq_str (k, "impl")) {
-      $decl bx   $call as_value (st, $call lower (st, e, $call op (n, 0), false))
-      $decl tro  $call type_only (st, e, $call op (n, 1))
       $decl ov   $call op (n, 2)
       $decl sp   $call P.span_of (ov)
+      $decl rn   $call P.sval (st.rname)
+      $decl mine $call and ($call not ($call eq_str (rn, "")),
+                     $call and ($call eq_int ($call P.ival (st.rline), sp.line),
+                               $call eq_int ($call P.ival (st.rcol), sp.col)))
+      $decl bx   $call as_value (st, $call lower (st, e, $call op (n, 0), false))
       $decl sb   $do ($set st.rbase bx.ty) ($do ($set st.rbline sp.line)
                      ($do ($set st.rbcol sp.col) ($set st.rbov false)))
       $decl ovr  $call lval ($call lower (st, e, ov, false))
       $decl rt   $call T.impl_ty (bx.ty, $call own_props (ovr.ty))
+      $decl tro  $call type_only (st, $if mine ($call benv.cons ($call bind_ent (rn, "capture", 0, rt),
+                     e)) e, $call op (n, 1))
       $decl ir   $if ($call T.same (rt, bx.ty)) bx.ir
                      ($call IR.e_copy ($call intern (st, rt), bx.ir))
       $decl ret2 $call lres3 (ir, rt, ovr.mod)
