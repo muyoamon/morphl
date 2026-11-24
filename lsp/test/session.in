@@ -113,7 +113,15 @@ Content-Length: 263
 
 {"jsonrpc": "2.0", "id": 37, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/d.mpl"}, "position": {"line": 8, "character": 16}}}Content-Length: 176
 
-{"jsonrpc": "2.0", "id": 38, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/t.mpl"}, "position": {"line": 3, "character": 46}}}Content-Length: 49
+{"jsonrpc": "2.0", "id": 38, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nonexistent/ws/t.mpl"}, "position": {"line": 3, "character": 46}}}Content-Length: 336
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/m.mpl", "version": 1, "text": "$decl mk $func ($decl a 0) {\n  $decl w   {\n    $decl x a\n    $prop get $func () w.x\n  }\n  $decl ret w\n}.ret\n$decl p $call mk (1)\n$decl t $call add ($call p.get (), $call p.get ())\n"}}}Content-Length: 192
+
+{"jsonrpc": "2.0", "id": 39, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/m.mpl"}, "position": {"line": 8, "character": 27}, "newName": "value"}}Content-Length: 373
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nonexistent/ws/n.mpl", "version": 1, "text": "$decl mk $func ($decl a 0) {\n  $decl w   {\n    $decl x a\n    $prop get $func () w.x\n  }\n  $decl ret w\n}.ret\n$decl p $call mk (1)\n$decl t $call add ($call p.get (), $call p.get ())\n$decl u $call ($call mk (2)).get ()\n"}}}Content-Length: 192
+
+{"jsonrpc": "2.0", "id": 40, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nonexistent/ws/n.mpl"}, "position": {"line": 8, "character": 27}, "newName": "value"}}Content-Length: 49
 
 {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 36
 

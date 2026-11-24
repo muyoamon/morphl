@@ -68,6 +68,19 @@ dtext = ("$decl mk $func ($decl a 0) {\n"
          "$decl p $call mk (1)\n"
          "$decl t $call p.eq ($call mk (2))\n")
 
+muri = "file:///nonexistent/ws/m.mpl"
+mtext = ("$decl mk $func ($decl a 0) {\n"
+         "  $decl w   {\n"
+         "    $decl x a\n"
+         "    $prop get $func () w.x\n"
+         "  }\n"
+         "  $decl ret w\n"
+         "}.ret\n"
+         "$decl p $call mk (1)\n"
+         "$decl t $call add ($call p.get (), $call p.get ())\n")
+nuri = "file:///nonexistent/ws/n.mpl"
+ntext = mtext + "$decl u $call ($call mk (2)).get ()\n"
+
 iuri = "file:///nonexistent/ws/i.mpl"
 itext = "$decl a 1\n$decl s \"é😀\"  $decl b 2\n"
 
@@ -258,6 +271,19 @@ msgs = [
     # ...and a hand-written one, off a top-level block, inside a template's body.
     {"id": 38, "method": "textDocument/definition",
      "params": {"textDocument": {"uri": turi}, "position": u16(ttext, 3, "get")}},
+    # Rename of a member used through a value: its `$prop` and each `p.get`, found by the
+    # identity `get` has in `p`'s type; and refused where one is called off a call's result,
+    # a projection off something other than a name.
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": muri, "version": 1, "text": mtext}}},
+    {"id": 39, "method": "textDocument/rename",
+     "params": {"textDocument": {"uri": muri}, "position": u16(mtext, 8, "get"),
+                "newName": "value"}},
+    {"method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": nuri, "version": 1, "text": ntext}}},
+    {"id": 40, "method": "textDocument/rename",
+     "params": {"textDocument": {"uri": nuri}, "position": u16(ntext, 8, "get"),
+                "newName": "value"}},
     {"id": 3, "method": "shutdown"},
     {"method": "exit"},
 ]

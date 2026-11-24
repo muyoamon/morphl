@@ -120,6 +120,14 @@ Content-Length: 772
 
 {"jsonrpc":"2.0","id":37,"result":{"uri":"file:///nonexistent/ws/d.mpl","range":{"start":{"line":3,"character":4},"end":{"line":3,"character":6}}}}Content-Length: 149
 
-{"jsonrpc":"2.0","id":38,"result":{"uri":"file:///nonexistent/ws/t.mpl","range":{"start":{"line":2,"character":16},"end":{"line":2,"character":19}}}}Content-Length: 38
+{"jsonrpc":"2.0","id":38,"result":{"uri":"file:///nonexistent/ws/t.mpl","range":{"start":{"line":2,"character":16},"end":{"line":2,"character":19}}}}Content-Length: 125
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/m.mpl","diagnostics":[]}}Content-Length: 369
+
+{"jsonrpc":"2.0","id":39,"result":{"changes":{"file:///nonexistent/ws/m.mpl":[{"range":{"start":{"line":3,"character":10},"end":{"line":3,"character":13}},"newText":"value"},{"range":{"start":{"line":8,"character":27},"end":{"line":8,"character":30}},"newText":"value"},{"range":{"start":{"line":8,"character":43},"end":{"line":8,"character":46}},"newText":"value"}]}}}Content-Length: 125
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nonexistent/ws/n.mpl","diagnostics":[]}}Content-Length: 177
+
+{"jsonrpc":"2.0","id":40,"error":{"code":-32803,"message":"cannot rename 'get': at /nonexistent/ws/n.mpl:10:30 the checker resolves it to no definition, so it may be this one"}}Content-Length: 38
 
 {"jsonrpc":"2.0","id":3,"result":null}
