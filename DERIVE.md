@@ -241,10 +241,23 @@ which is the union however it was reached.
 
 ### The members
 
-Each member of the union is a **block literal** — its props are its pattern, its `$decl`s
-its fields, as a derived block's — or **`none`**, the root's, with no fields. Any other
-member (a name, a call) is refused: its fields cannot be seen, and comparing it as if it had
-none would answer `true` for two values that differ.
+The expansion needs two things of each member: a pattern to `$match` on, which any name or
+block literal is (a type-only position, §5.7), and its fields' names, which only syntax can
+give. So a member is:
+
+- a **block literal** — its props are its pattern, its `$decl`s its fields, as a derived
+  block's;
+- a **name the file's syntax follows to one**, by the base's resolution (U1) — the name is
+  the pattern, the literal's `$decl`s the fields: `$union (circle, { … })` beside
+  `$decl circle { $prop tag "circle"  $decl r 0 }`;
+- or the root's **`none`** or **`err`**, props-only and so without fields, where the file does
+  not bind the name itself.
+
+Anything else — an imported name (`C.ok`), a call, a `$specialize`, a name rebound in the
+file — is refused: its fields cannot be seen, and comparing it as if it had none would answer
+`true` for two values that differ. (A member with an `eq` of its own could be compared
+through it instead; that needs the narrowed member to call its own `eq` rather than the
+union's, and is left out.)
 
 - **`eq`**: `$match u` by member, and in each arm `$match other`: the same member compares
   its fields as a block's `eq` does; any other member is `false` (a catch-all arm, left out
@@ -267,7 +280,7 @@ site its own column, as for blocks) are as for a block.
 | | question | recommended |
 |---|---|---|
 | U1 | where the members come from | the `$impl`'s base, followed through the file's syntax to a `$union`; refused otherwise |
-| U2 | which members | block literals and `none`; anything else refused |
+| U2 | which members | block literals, names the file follows to one, and the root's `none` and `err`; anything else refused |
 | U3 | `other`'s type | the bare union, defaulted to the base's name |
 | U4 | `lt` across members | written order, then fields |
 | U5 | `show`'s format | `tag {x = 1}`, `tag` alone with no fields; a member without a `Str` tag refused |
