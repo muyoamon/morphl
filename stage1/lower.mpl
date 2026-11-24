@@ -2303,6 +2303,18 @@ $decl type_only $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_n
   $decl rdf  $set st.defers odf
   $decl ret  v
 }.ret
+// The same for §8's example (`ex_arg`), lowered as the value it used to be — a block literal's
+// props eagerly, as `lower_block` does outside a type-only position, which a module's lowering
+// record relies on (under `tonly` a list cell reached through `std/vec`'s `size_of (T)` was a
+// module no record held) — and its code thrown away with the frame and deferrals it touched.
+$decl example_ty $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node) {
+  $decl keep $call take_slots (st)
+  $decl odf  $call dfr_list.val (st.defers)
+  $decl v    $call lval ($call lower (st, e, n, false))
+  $decl back $call restore_slots (st, keep)
+  $decl rdf  $set st.defers odf
+  $decl ret  v
+}.ret
 
 // A `$func` literal is lowered by the same code as a top-level one, and needs
 // its type back to build the closure — both sit below, in the same knot (§5.5).
@@ -5731,13 +5743,48 @@ $decl elem_of $func ($decl t0 T.proto_ty) {
   $decl ret $match t ($case {$prop tag "array"} ($call T.tval (t.elem)), $case t T.t_bot)
 }.ret
 
+// `lower_args`, but the argument at `k` is §8's example, a type-only position (§5.7): its type
+// is read, as a value, and nothing is evaluated — a unit node at that type stands in its
+// place, which emit zeroes and never reads. Evaluated, a template's generic used as an
+// example (`std/vec`'s `size_of (T)`) re-lowered its argument's source in every member, so the
+// argument's effects ran at each use and an entry-file function it called was named from the
+// template's output, where nothing declares it.
+$fwd lower_args_ex
+$decl ex_arg $func ($decl st proto_lst, $decl e benv.node, $decl h Pa.proto_node,
+                    $decl tl Pa.nodes.node, $decl ps T.tys.node, $decl k 0) {
+  $decl tv  $call example_ty (st, e, h)
+  $decl ty  $call deref_ty (tv.ty)
+  $decl rs  $call args_val ($call lower_args_ex (st, e, tl, $call ps_tail (ps), $call sub (k, 1)))
+  $decl ret $call args_res ($call IR.exprs.cons ($call IR.e_unit ($call intern (st, ty)), rs.irs),
+                $call T.tys.cons (ty, rs.tys))
+}.ret
+$decl norm_arg $func ($decl st proto_lst, $decl e benv.node, $decl h Pa.proto_node,
+                      $decl tl Pa.nodes.node, $decl ps T.tys.node, $decl k 0) {
+  $decl r   $call finish_arg (st, $call lower (st, e, h, false), h, $call ps_head (ps))
+  $decl rs  $call args_val ($call lower_args_ex (st, e, tl, $call ps_tail (ps), $call sub (k, 1)))
+  $decl ret $call args_res ($call IR.exprs.cons (r.ir, rs.irs), $call T.tys.cons (r.ty, rs.tys))
+}.ret
+$decl lower_args_ex $func ($decl st proto_lst, $decl e benv.node, $decl xs Pa.nodes.node,
+                           $decl ps T.tys.node, $decl k 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_int (k, 0)) ($call ex_arg (st, e, xs.head, xs.tail, ps, k))
+        ($call norm_arg (st, e, xs.head, xs.tail, ps, k)),
+  $case xs args_none
+)
+// Which argument of an FFI intrinsic is its example, or -1.
+$decl ex_at $func ($decl w "")
+  $if ($call eq_str (w, "size_of")) 0 ($if ($call eq_str (w, "unbox")) 1
+      ($if ($call eq_str (w, "array_view")) 2 -1))
+
 $decl lower_ffi $func ($decl st proto_lst, $decl e benv.node, $decl n proto_form,
                        $decl tail P.boolean, $decl w "") {
   $decl xs  $call group_items ($call op (n, 1))
   $decl box $call eq_str (w, "box_ptr")
   // A parameter typed as storage is what keeps `lower_args` from reading through.
   $decl ps  $if box ($call T.tys.cons ($call T.t_ref ("", T.t_int), T.tys.nil)) T.tys.nil
-  $decl as  $call lower_args (st, e, xs, ps)
+  $decl as  $if ($call lt (-1, $call ex_at (w)))
+                ($call lower_args_ex (st, e, xs, ps, $call ex_at (w)))
+                ($call lower_args (st, e, xs, ps))
   $decl a0  $call ps_head (as.tys)
   $decl a1  $call ps_head ($call ps_tail (as.tys))
   $decl ty  $if box T.t_int

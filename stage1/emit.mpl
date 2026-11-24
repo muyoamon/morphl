@@ -3418,8 +3418,8 @@ $decl ffi_prim $func ($decl n "")
 $decl emit_ffi_prim $func ($decl st proto_est, $decl ts T.tys.node, $decl nm "",
                            $decl as strs.node, $decl dest "", $decl ty 0) {
   $decl a   $call strs.nth (as, 0)
-  // `unbox`'s example only fixes the type; it is evaluated, as an argument is, and
-  // never read.
+  // `unbox`'s example only fixes the type: a type-only position (§8), which lowering
+  // replaces with a unit node at its type (`ex_arg`), never read.
   $decl d   $if ($call eq_str (nm, "unbox"))
                 ($call say (st, $call concat ("  (void)", $call concat ($call strs.nth (as, 1),
                     ";\n")))) ()
@@ -3432,7 +3432,7 @@ $decl emit_ffi_prim $func ($decl st proto_est, $decl ts T.tys.node, $decl nm "",
 }.ret
 
 // TEXT.md step 7: `size_of (example)` is the C size of the example's type — what an array of
-// it steps by, since `at` indexes the C array. The example is evaluated and never read.
+// it steps by, since `at` indexes the C array. The example is type-only (§8, `ex_arg`).
 $decl emit_size_of $func ($decl st proto_est, $decl ts T.tys.node, $decl as strs.node,
                           $decl dest "", $decl aty 0) {
   $decl d   $call say (st, $call concat ("  (void)", $call concat ($call strs.nth (as, 0), ";\n")))
@@ -4326,8 +4326,13 @@ $decl emit_expr0 $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
   $case {$prop tag "float"} ($call assign (st, dest, e.text)),
   $case {$prop tag "bool"}
     $call say (st, $call concat ("  ", $call concat (dest, $if e.v " = 1;\n" " = 0;\n"))),
+  // At a type that is not a scalar it is §8's example standing in for a value of that type
+  // (`lower.mpl`'s `ex_arg`), never read: zeroed whatever its layout.
   $case {$prop tag "unit"}
-    $call say (st, $call concat ("  ", $call concat (dest, " = 0;\n"))),
+    $if ($call eq_str ($call c_type (st, ts, e.ty), "int64_t"))
+        ($call say (st, $call concat ("  ", $call concat (dest, " = 0;\n"))))
+        ($call say (st, $call concat ("  memset(&", $call concat (dest,
+            $call concat (", 0, sizeof ", $call concat (dest, ");\n")))))),
   // An inferred generic's value (`lower.mpl`'s `tyhole`), which lowering reports anywhere
   // but a type-only position — so this is reached only in code nothing runs, such as a
   // parameter default's `$func` literal, lifted while its type was derived. `mpl_panic`
