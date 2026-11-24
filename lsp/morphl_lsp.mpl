@@ -792,6 +792,19 @@ $decl byte_col $func ($decl text "", $decl l 0, $decl ch 0) {
   $decl ret $call add ($call sub ($call byte_go (text, ls, $call line_end (text, ls), ch), ls), 1)
 }.ret
 
+// What the buffer holds where a use is (`<line>\t<col>\t<len>`, from 1): the name, where the
+// source writes it. Not where the parser wrote a node of its own — `$derive`'s members name the
+// block and their parameters at columns of the `$derive` (DERIVE.md) — which a use at that place
+// does not spell, so references and highlights leave it out.
+$decl spelt_at $func ($decl src "", $decl e "") {
+  $decl i   $call add ($call line_start (src, $call int_at (e, 0), 0),
+                $call sub ($call int_at (e, 1), 1))
+  $decl j   $call add (i, $call int_at (e, 2))
+  $decl ret $if ($call lt ($call len (src), j)) "" ($call slice (src, i, j))
+}.ret
+// Whether the text holds the entry's name (its last field, `note_lc`) where the entry is.
+$decl spelt $func ($decl text "", $decl e "")
+  $call eq_str ($call spelt_at (text, e), $call field_at (e, 8, 0))
 // The first entry whose name covers line `l`, byte column `c` (both from 1), or "".
 $decl entry_hit $func ($decl e "", $decl l 0, $decl c 0) {
   $decl ec  $call int_at (e, 1)
@@ -805,10 +818,12 @@ $decl entry_at $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us (
   $case us ""
 )
 // The same over a child's answer, as the server reads it.
-$decl entry_in $func ($decl us J.values.node, $decl l 0, $decl c 0) $match us (
+// A use the document does not spell where it is, a node the parser wrote, is not one.
+$decl entry_in $func ($decl us J.values.node, $decl l 0, $decl c 0, $decl text "") $match us (
   $case {$prop tag "cons"} {
     $decl e    $call J.str_or (us.head, "")
-    $decl ret2 $if ($call entry_hit (e, l, c)) e ($call entry_in (us.tail, l, c))
+    $decl ret2 $if ($if ($call entry_hit (e, l, c)) ($call spelt (text, e)) false) e
+                   ($call entry_in (us.tail, l, c, text))
   }.ret2,
   $case us ""
 )
@@ -829,16 +844,6 @@ $decl to_pstrs $func ($decl xs C.I.strs.node, $decl acc Pa.pstrs.node) $match xs
     $call to_pstrs ($call C.I.strs.val (xs.tail), $call Pa.pstrs.cons (xs.head, acc)),
   $case xs ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))
 )
-// What the buffer holds where a use is (`<line>\t<col>\t<len>`, from 1): the name, where the
-// source writes it. Not where the parser wrote a node of its own — `$derive`'s members name the
-// block and their parameters at columns of the `$derive` (DERIVE.md) — which a use at that place
-// does not spell, so references and highlights leave it out.
-$decl spelt_at $func ($decl src "", $decl e "") {
-  $decl i   $call add ($call line_start (src, $call int_at (e, 0), 0),
-                $call sub ($call int_at (e, 1), 1))
-  $decl j   $call add (i, $call int_at (e, 2))
-  $decl ret $if ($call lt ($call len (src), j)) "" ($call slice (src, i, j))
-}.ret
 $decl refs_go $func ($decl us Pa.pstrs.node, $decl site "", $decl nm "", $decl src "",
                      $decl seen Pa.pstrs.node, $decl a abuild) $match us (
   $case {$prop tag "cons"} {
@@ -1844,7 +1849,7 @@ $decl request_at $func ($decl ps J.null) {
   $decl text $call docs.get_or (uri, "")
   $decl e    $if ($call Co.and (open, $call Co.not ($call lt (l, 0))))
                  ($call entry_in ($call index_of (uri, text, $call add (l, 1)),
-                     $call add (l, 1), $call byte_col (text, l, ch)))
+                     $call add (l, 1), $call byte_col (text, l, ch), text))
                  ""
   $decl ret  { $decl entry e  $decl doc uri  $decl body text }
 }.ret

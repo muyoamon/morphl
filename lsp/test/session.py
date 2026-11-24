@@ -275,6 +275,10 @@ msgs = [
                 "context": {"includeDeclaration": True}}},
     {"id": 42, "method": "textDocument/documentHighlight",
      "params": {"textDocument": {"uri": duri}, "position": u16(dtext, 1, "w")}},
+    # Inside the `$derive`, where the expansion's nodes sit, nothing: a use the document does
+    # not spell where it is recorded is not a use (`spelt`).
+    {"id": 43, "method": "textDocument/hover",
+     "params": {"textDocument": {"uri": duri}, "position": u16(dtext, 3, "$derive")}},
     # ...and a hand-written one, off a top-level block, inside a template's body.
     {"id": 38, "method": "textDocument/definition",
      "params": {"textDocument": {"uri": turi}, "position": u16(ttext, 3, "get")}},

@@ -918,17 +918,22 @@ $decl wants $func ($decl cx proto_ctx, $decl l 0)
 $decl wants_at $func ($decl cx proto_ctx, $decl n Pa.proto_node)
   $call wants (cx, ($call P.span_of (n)).line)
 // A name `nm` written in the entry file at line `l`, column `c`, recorded with type `t` and
-// the site `site` (three fields, empty when it has none), then `use_sigs`'s signatures.
+// the site `site` (three fields, empty when it has none), then `use_sigs`'s signatures, then
+// the name: a node the parser wrote (`$derive`'s members) sits where the source spells
+// something else, and the language server keeps only a use the document spells there.
 $decl note_lc $func ($decl cx proto_ctx, $decl l 0, $decl c 0, $decl nm "", $decl t T.proto_ty,
                      $decl site "")
   $if ($call wants (cx, l)) {
-    $decl u    $call concat ($call int_to_str (l), $call concat ("\t", $call concat (
-                   $call int_to_str (c), $call concat ("\t", $call concat (
-                   $call int_to_str ($call len (nm)), $call concat ("\t", $call concat (
-                   $if ($call bval (cx.ityped)) ($call use_ty (t)) "",
-                   $call concat ("\t", $call concat ($if ($call eq_str (site, "")) "\t\t" site,
-                   $call concat ("\t",
-                   $if ($call bval (cx.ityped)) ($call use_sigs (t)) ""))))))))))
+    $decl ty   $if ($call bval (cx.ityped)) ($call use_ty (t)) ""
+    $decl sg   $if ($call bval (cx.ityped)) ($call use_sigs (t)) ""
+    $decl u    $call P.join_strs ($call strs.cons ($call int_to_str (l),
+                   $call strs.cons ("\t", $call strs.cons ($call int_to_str (c),
+                   $call strs.cons ("\t", $call strs.cons ($call int_to_str ($call len (nm)),
+                   $call strs.cons ("\t", $call strs.cons (ty,
+                   $call strs.cons ("\t", $call strs.cons ($if ($call eq_str (site, "")) "\t\t" site,
+                   $call strs.cons ("\t", $call strs.cons (sg,
+                   $call strs.cons ("\t", $call strs.cons ($call Pa.ov_plain (nm),
+                   strs.nil))))))))))))))
     $decl ret2 $do ($set cx.uses ($call strs.cons (u, $call strs.val (cx.uses)))) ()
   }.ret2 ()
 $decl note_at $func ($decl cx proto_ctx, $decl n Pa.proto_node, $decl nm "", $decl t T.proto_ty,
