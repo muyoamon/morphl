@@ -2,8 +2,9 @@
 // generic's type in the memo key and not the site's argument, so a member cannot read it as
 // a value: lowered there it was the argument again at every use, its effects repeated and
 // `verify` refused the call it put in tail position. Read as a type it is fine (`ok`'s
-// default). Stage 0 binds the argument once per `$specialize` and runs it.
-// lower_dump.mpl gen_value.mpl
+// default). Stage 0 binds the argument once per `$specialize` and runs it. Inference refuses
+// `fn`'s read (`gen_read`); to it `get` is a trait member's prototype, and lowering refuses
+// that one (`gen_value_proto.mpl`).
 $decl five 5
 $decl box $template T {
   $prop ok  $func ($decl x T) x

@@ -815,14 +815,24 @@ pub fn build(b: *std.Build) void {
         },
         // §4.9: a template whose instances share one value cannot read a generic's value,
         // which is one site's argument; a type use and a template argument are fine. Stage 0
-        // binds the argument once per `$specialize` and runs it.
+        // binds the argument once per `$specialize` and runs it. Inference refuses it
+        // (`gen_read`), which is what the language server runs...
         .{
             .src = "stage1/fixtures/gen_value.mpl",
             .stage1 = &.{
-                "gen_value.mpl:10:22: 'T' is a generic of a template whose instances share one value",
-                "gen_value.mpl:13:42: 'T' is a generic of a template whose instances share one value",
+                "gen_value.mpl:14:42: 'T' is a generic of a template whose instances share one value",
             },
-            .count = "check errors: 2\n",
+            .count = "errors: 1\n",
+            .stage0 = null,
+        },
+        // ...but a member whose whole body is the generic is a trait member's prototype to it,
+        // so lowering refuses that one, once it is called (`gen_value`).
+        .{
+            .src = "stage1/fixtures/gen_value_proto.mpl",
+            .stage1 = &.{
+                "gen_value_proto.mpl:7:22: 'T' is a generic of a template whose instances share one value",
+            },
+            .count = "check errors: 1\n",
             .stage0 = null,
             .driver = "stage1/lower_dump.mpl",
         },

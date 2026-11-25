@@ -18,7 +18,7 @@ $decl make $func ($decl base 0) {
     $prop k 3
     $prop g $func ($decl x 0) {
       $decl y   $call twice (x)
-      $decl ret $call add ($call add (y, k), ($specialize q T).v)
+      $decl ret $call add ($call add (y, k), ($specialize q k).v)
     }.ret
   }
   // Refused: a `$func` the value evaluates — an `$overload`'s candidate, a `$union`'s first

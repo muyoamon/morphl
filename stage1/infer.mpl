@@ -633,6 +633,12 @@ $decl ctx $func () {
   // reachable; without the limit a template that specialises itself at a growing
   // type would not terminate.
   $decl sdepth  $mut $alloc 0
+  // §4.9: a body whose instances share one value — props only, or a `$func` — reads a
+  // generic only as a type (`gen_read`). `tonly` counts the type-only positions around what
+  // is being typed (`type_only`), and `gshare` the shared bodies, so that outside every one
+  // a name asks nothing more.
+  $decl tonly   $mut $alloc 0
+  $decl gshare  $mut $alloc 0
   // How many times a specialisation has been answered with an entry still in
   // progress — §4.9's "hitting an in-progress entry returns its `R`". Compared
   // across a body's first pass to learn whether the body reached itself.
@@ -1328,6 +1334,45 @@ $decl root_named $func ($decl e env.node, $decl n "") $match e (
 
 $fwd infer
 
+// A §5.7 type-only position: typed for its type alone, so a shared instance's generic may
+// stand there (`gen_read`) — lowering's `type_only` and `example_ty` at the same places.
+$decl type_only $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node) {
+  $decl in  $set cx.tonly ($call add ($call ival (cx.tonly), 1))
+  $decl t   $call infer (cx, e, n)
+  $decl out $set cx.tonly ($call sub ($call ival (cx.tonly), 1))
+  $decl ret t
+}.ret
+
+// A `$func` body: one name is a trait member's prototype, stating its result (`$prop unwrap
+// $func () T`), and taken as a type here; lowering, which lowers such a member only once
+// something calls it, refuses a shared generic read there (`gen_value`).
+$decl fn_body $func ($decl cx proto_ctx, $decl e env.node, $decl b Pa.proto_node) $match b (
+  $case {$prop tag "name"} $call type_only (cx, e, b),
+  $case b ($call infer (cx, e, b))
+)
+
+$decl type_only_tys $func ($decl cx proto_ctx, $decl e env.node, $decl xs Pa.nodes.node,
+                         $decl acc T.tys.node) $match xs (
+  $case {$prop tag "cons"}
+    $call type_only_tys (cx, e, xs.tail, $call T.tys.cons ($call type_only (cx, e, xs.head), acc)),
+  $case xs ($call T.tys.reverse (acc, T.tys.nil))
+)
+
+// §4.9: a generic of a body whose instances share one value is followed by a hidden
+// `$gv:<name>` entry (`gen_shared`), and a read of it outside every type-only position is
+// refused, as lowering's `gen_value` refuses it. A name binding the same name later hides
+// the mark, as it hides the generic (`def_named`).
+$decl gv_mark $func ($decl nm "") $call concat ("$gv:", nm)
+$decl gen_read $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node, $decl nm "")
+  $if ($if ($call lt (0, $call ival (cx.gshare))) ($call eq_int ($call ival (cx.tonly), 0))
+           false)
+      ($if ($call def_named (e, nm, $call gv_mark (nm)))
+           ($do ($call err (cx, $call concat ("'", $call concat ($call Pa.ov_plain (nm),
+                "' is a generic of a template whose instances share one value (a body of props, or a $func), so it is read only as a type — a parameter's default, a bound, an example (§4.9)")),
+                n)) ())
+           ())
+      ()
+
 $decl infer_tys $func ($decl cx proto_ctx, $decl e env.node, $decl xs Pa.nodes.node,
     $decl acc T.tys.node) $match xs (
   $case {$prop tag "cons"}
@@ -1806,7 +1851,7 @@ $decl infer_impl $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form
   $decl self_ph $if mine
                     ($call var_id ($call T.tval (($call lookup (e, $call sval (cx.rname))).ty))) -1
   $decl bt  $call deref_ty ($call infer (cx, e, $call op (n, 0)))
-  $decl tr0 $call T.tval ($call infer (cx, e, $call op (n, 1)))
+  $decl tr0 $call T.tval ($call type_only (cx, e, $call op (n, 1)))
   $decl sb  $do ($set cx.rbase bt) ($do ($set cx.rbline sp.line)
                 ($do ($set cx.rbcol sp.col) ($set cx.rbov false)))
   $decl ot  $call T.tval ($call infer (cx, e, ov))
@@ -3513,7 +3558,7 @@ $decl infer_params_go $func ($decl cx proto_ctx, $decl e env.node, $decl ps Pa.n
     $decl d  ps.head
     $decl ok $call is_form (d, "decl")
     $decl nm $if ok ($call name_of ($call op (d, 0))) ""
-    $decl ty $if ok ($call infer (cx, e, $call op (d, 1)))
+    $decl ty $if ok ($call type_only (cx, e, $call op (d, 1)))
                     ($call err (cx, "$func parameters must each be a $decl", d))
     // DEFER.md: allocated storage passed in is the allocator's in scope where the function is
     // written — the root's, when its type says it frees it (`freed_take`).
@@ -3568,7 +3613,7 @@ $decl infer_rec_func $func ($decl cx proto_ctx, $decl e env.node, $decl nm "",
   // §5.3a's owner rule leaves this body's own projection to R2 (`owner_check`).
   $decl fb0      $call sval (cx.fbody)
   $decl fb1      $set cx.fbody ($call fn_key_of (cx, $call op (n, 1)))
-  $decl body     $call infer (cx, benv, $call op (n, 1))
+  $decl body     $call fn_body (cx, benv, $call op (n, 1))
   $decl fb2      $set cx.fbody fb0
   $decl dout     $set cx.fdepth ($call sub ($call ival (cx.fdepth), 1))
   $decl tries    $call tval (cx.tryset)
@@ -3597,7 +3642,7 @@ $decl infer_func $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form
   // §5.3a's owner rule leaves this body's own projection to R2 (`owner_check`).
   $decl fb0      $call sval (cx.fbody)
   $decl fb1      $set cx.fbody ($call fn_key_of (cx, $call op (n, 1)))
-  $decl body     $call infer (cx, mr.env, $call op (n, 1))
+  $decl body     $call fn_body (cx, mr.env, $call op (n, 1))
   $decl fb2      $set cx.fbody fb0
   $decl dout     $set cx.fdepth ($call sub ($call ival (cx.fdepth), 1))
   $decl tries    $call tval (cx.tryset)
@@ -4135,7 +4180,7 @@ $decl infer_aview $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_for
                          $decl args Pa.nodes.node, $decl na 0)
   $if ($call eq_str (w, "size_of"))
       ($if ($call eq_int (na, 1)) {
-         $decl v    $call infer (cx, e, $call Pa.nodes.nth (args, 0))
+         $decl v    $call type_only (cx, e, $call Pa.nodes.nth (args, 0))
          $decl ret2 T.t_int
        }.ret2 ($call err (cx, "size_of takes one argument, an example", n)))
       ($if ($call eq_int (na, 3)) {
@@ -4143,7 +4188,7 @@ $decl infer_aview $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_for
                         $call Pa.nodes.nth (args, 0))), "array_view's address", n)
          $decl k    $call want_int (cx, $call deref_ty ($call infer (cx, e,
                         $call Pa.nodes.nth (args, 1))), "array_view's length", n)
-         $decl v    $call deref_ty ($call infer (cx, e, $call Pa.nodes.nth (args, 2)))
+         $decl v    $call deref_ty ($call type_only (cx, e, $call Pa.nodes.nth (args, 2)))
          $decl np   $call no_place (cx, v, n)
          $decl ret2 $if ($if a k false) ($call T.t_array (v)) T.t_bot
        }.ret2 ($call err (cx,
@@ -4173,7 +4218,7 @@ $decl infer_ffi $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form,
          $decl ok   $if ($call T.sub (a, T.t_int)) true
              ($do ($call err (cx, $call concat ("unbox's address is ", $call concat (
                   $call T.show (a), ", expected Int")), n)) false)
-         $decl v    $call deref_ty ($call infer (cx, e, $call Pa.nodes.nth (args, 1)))
+         $decl v    $call deref_ty ($call type_only (cx, e, $call Pa.nodes.nth (args, 1)))
          // §5.3a's A0 holds for C's memory too: what `unbox` names is storage.
          $decl np   $call no_place (cx, v, n)
          $decl ret2 $if ok ($call T.t_ref_k ("mut", v, T.k_alloc)) T.t_bot
@@ -4213,8 +4258,15 @@ $decl infer_if $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form) 
 }.ret
 
 // §4.8a: the value is the first member; the type is the union of all of them.
-$decl infer_union $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form)
-  $call T.t_union ($call infer_tys (cx, e, $call group_items ($call op (n, 0)), T.tys.nil))
+// The members after the first are type-only (§5.7).
+$decl infer_union $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form) {
+  $decl ms  $call group_items ($call op (n, 0))
+  $decl ret $call T.t_union ($match ms (
+      $case {$prop tag "cons"}
+        $call T.tys.cons ($call infer (cx, e, ms.head),
+            $call type_only_tys (cx, e, $call Pa.nodes.val (ms.tail), T.tys.nil)),
+      $case ms T.tys.nil))
+}.ret
 
 // §4.7: "Inside an arm, `e` (by its name) is narrowed to `type(e) & P`."
 // Narrowing needs a name to rebind, which is why §4.7 reaches fields "through
@@ -4279,7 +4331,7 @@ $decl infer_arms $func ($decl cx proto_ctx, $decl e env.node, $decl scrut Pa.pro
     $decl a  arms.head
     // A pattern is a type-only position (§5.7): never evaluated, only its
     // type used — which is exactly what `infer` returns.
-    $decl pt   $call infer (cx, e, $call op (a, 0))
+    $decl pt   $call type_only (cx, e, $call op (a, 0))
     $decl rest $call Pa.nodes.val (arms.tail)
     // A trait object's wider arm has its own message below; its very type is this one's.
     $decl dead $if ($call Pa.nodes.is_nil (rest)) 0
@@ -4937,7 +4989,8 @@ $decl check_bounds $func ($decl cx proto_ctx, $decl benv env.node, $decl gs strs
     $case {$prop tag "cons"} $match ats (
       $case {$prop tag "cons"} {
         $decl b    bs.head
-        $decl bt   $if ($call is_unit_node (b)) T.t_bot ($call deref_ty ($call infer (cx, benv, b)))
+        $decl bt   $if ($call is_unit_node (b)) T.t_bot
+                       ($call deref_ty ($call type_only (cx, benv, b)))
         $decl live $if ($call is_unit_node (b)) false
                        ($call not ($call or ($call has_free_var (ats.head),
                                             $call has_free_var (bt))))
@@ -4961,6 +5014,38 @@ $decl skey_hit $func ($decl cx proto_ctx, $decl key "")
       ($do ($set cx.ualloc ($call keys_cat ($call skey_find ($call skey_list.val (cx.skeys), key),
            $call strs.val (cx.ualloc)))) ())
 
+$decl props_only $func ($decl items Pa.nodes.node) $match items (
+  $case {$prop tag "cons"}
+    $if ($call is_form (items.head, "prop")) ($call props_only ($call Pa.nodes.val (items.tail)))
+        false,
+  $case items true
+)
+
+// §4.9: whether `b`'s instances share one value — props only, or a `$func` — so that its
+// generics are read only as types.
+$decl shared_body $func ($decl b Pa.proto_node) $match b (
+  $case {$prop tag "block"} $call props_only ($call Pa.nodes.val (b.items)),
+  $case b ($call is_form (b, "func"))
+)
+// The `$gv:` mark after each generic of a shared body (`gen_read`), but one that is
+// compile-time (§4.10, `r.ctg`) or whose argument is a template (keyed by its identity).
+$decl gen_shared $func ($decl e env.node, $decl gs strs.node, $decl ats T.tys.node,
+                        $decl cg Pa.ctgs.node) $match gs (
+  $case {$prop tag "cons"} $match ats (
+    $case {$prop tag "cons"} {
+      $decl at  $call T.unroll ($call deref_ty (ats.head))
+      $decl tm  $match at (
+          $case {$prop tag "tmpl"} true,
+          $case {$prop tag "over"} true,
+          $case at false)
+      $decl ct  $call not ($call eq_str ($call Pa.ctg_prop (cg, gs.head), ""))
+      $decl e2  $if ($call P.or (tm, ct)) e ($call bind (e, $call gv_mark (gs.head), T.t_unit))
+      $decl ret $call gen_shared (e2, gs.tail, ats.tail, cg)
+    }.ret,
+    $case ats e),
+  $case gs e
+)
+
 // The first `k` of `xs`, in order, and `xs` in front of `ys`.
 $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
                            $decl args Pa.nodes.node, $decl ats T.tys.node,
@@ -4981,7 +5066,11 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
             ($if deep
             ($call err (cx, "$specialize: the instantiation depth limit (64) is exceeded — a chain of distinct argument types (§4.9)", n)) {
               $decl din  $set cx.sdepth ($call add ($call ival (cx.sdepth), 1))
-              $decl benv $call bind_gens (cx, r, ats)
+              $decl shr  $call shared_body (r.body)
+              $decl benv $if shr ($call gen_shared ($call bind_gens (cx, r, ats), r.generics,
+                                      ats, r.ctg))
+                             ($call bind_gens (cx, r, ats))
+              $decl gin  $if shr ($set cx.gshare ($call add ($call ival (cx.gshare), 1))) 0
               // The body's spans are the template's file, not this one.
               $decl outer   $call sval (cx.file)
               $decl entered $set cx.file r.file
@@ -5025,6 +5114,7 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
                 $decl ret4   $call infer (cx, benv, body)
               }.ret4
                   ty1
+              $decl gout  $if shr ($set cx.gshare ($call sub ($call ival (cx.gshare), 1))) 0
               $decl left  $set cx.file outer
               $decl bleft $set cx.bfile bouter
               $decl sleft $set cx.sctx souter
@@ -5050,7 +5140,9 @@ $decl specialize_with $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
       ($call Pa.nodes.cons (argn, Pa.nodes.nil))
       ($call group_items (argn))
   $decl na  $call Pa.nodes.length (args, 0)
-  $decl ats $call infer_tys (cx, e, args, T.tys.nil)
+  // An argument of a shared body is read for its type, an instance's bound in it (§4.9).
+  $decl ats $if ($call shared_body (r.body)) ($call type_only_tys (cx, e, args, T.tys.nil))
+                ($call infer_tys (cx, e, args, T.tys.nil))
   $decl ret $if ($call not ($call eq_int (ng, na)))
       ($call err (cx, $call concat ("this template has ", $call concat ($call int_to_str (ng),
           $call concat (" generic parameters, found ", $call int_to_str (na)))), n))
@@ -5261,7 +5353,7 @@ $decl spec_pick $func ($decl cx proto_ctx, $decl cs T.tys.node, $decl argn Pa.pr
 $decl specialize_over $func ($decl cx proto_ctx, $decl e env.node, $decl tt T.proto_ty,
                              $decl cs T.tys.node, $decl argn Pa.proto_node, $decl n Pa.proto_node) {
   $decl items $call group_items (argn)
-  $decl its   $call infer_tys (cx, e, items, T.tys.nil)
+  $decl its   $call type_only_tys (cx, e, items, T.tys.nil)
   $decl ni    $call T.tys.length (its, 0)
   $decl wt    $if ($call eq_int (ni, 1)) ($call T.tys.nth (its, 0))
                   ($if ($call eq_int (ni, 0)) T.t_unit ($call T.t_group (its)))
@@ -6137,13 +6229,6 @@ $decl mem_str $func ($decl xs strs.node, $decl n "") $match xs (
 // with a message about the backend's difficulty rather than about the rule.
 // "a block made only of props" — one with a `$decl` has a layout, so it is a
 // runtime value and cannot be a compile-time constant.
-$decl props_only $func ($decl items Pa.nodes.node) $match items (
-  $case {$prop tag "cons"}
-    $if ($call is_form (items.head, "prop")) ($call props_only ($call Pa.nodes.val (items.tail)))
-        false,
-  $case items true
-)
-
 // §4.10's "never a block with a `$decl`", applied through a `$specialize`: the
 // template's body, if the target names one. Asked quietly, like `ctg_target` — the
 // `$specialize` itself is typed, and reports, as the prop's initializer.
@@ -6544,7 +6629,7 @@ $decl infer_fwd_body $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.pro
         // §5.3a's owner rule leaves this body's own projection to R2 (`owner_check`).
         $decl fb0      $call sval (cx.fbody)
         $decl fb1      $set cx.fbody ($call fn_key_of (cx, $call op (n, 1)))
-        $decl body     $call infer (cx, mr.env, $call op (n, 1))
+        $decl body     $call fn_body (cx, mr.env, $call op (n, 1))
         $decl fb2      $set cx.fbody fb0
         $decl dout     $set cx.fdepth ($call sub ($call ival (cx.fdepth), 1))
         $decl tries    $call tval (cx.tryset)
@@ -6835,7 +6920,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
 // this side — the signature is taken on trust, exactly as a `$decl`'s parameter
 // default is.
 $decl infer_extern $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form) {
-  $decl t $call T.tval ($call infer (cx, e, $call op (n, 1)))
+  $decl t $call T.tval ($call type_only (cx, e, $call op (n, 1)))
   // §4.7's catch-all idiom needs a *name* to narrow, so the unrolling is bound
   // first — and it has to be unrolled at all because §5.5's `μ` would read as
   // opaque otherwise.
@@ -7002,6 +7087,7 @@ $decl infer $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node) 
     $decl ret $if f.ok f.ty
         ($call err (cx, $call concat ("unknown name '", $call concat ($call Pa.ov_plain (n.text),
             "'")), n))
+    $decl gr  $if f.ok ($call gen_read (cx, e, n, n.text)) ()
     $decl ix  $if ($call bval (cx.index))
                   ($do ($call note_use (cx, e, n, n.text, ret))
                        ($if ($if ($call eq_str (n.text, $call sval (cx.csent))) ($call comp_on (cx))

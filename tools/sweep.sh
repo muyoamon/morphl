@@ -93,7 +93,7 @@ declare -A refused=(
   [name_clash]="test-reject: two files lowering would give one module name (BUILD.md's B1)"
   [main_params]="test-stage2: mplc refuses a main with parameters"
   [extern_twice]="test-stage2: mplc refuses one C symbol two \$externs declare differently"
-  [gen_value]="test-reject: a shared instance's member reads a generic's value (§4.9)"
+  [gen_value_proto]="test-reject: a shared instance's prototype member reads a generic's value (§4.9)"
 )
 # Programs the checker must refuse although stage 0 runs them, and the text its first
 # diagnostic carries: a rule only the checker has. A lifted copy looks up `<name>@lift`
@@ -106,6 +106,7 @@ declare -A rules=(
   [owner_bad]="holds a place owned by this block"
   [places]="this function's result holds frame storage made in this call"
   [prop_cap]="a \$prop's \$func may not capture"
+  [gen_value]="is a generic of a template whose instances share one value"
   [short_frame]="an omitted argument's default reads"
   [short_value]="this callee is a function value whose definition is not known"
   [tmpl_escape]="this function's result holds frame storage made in this call"
