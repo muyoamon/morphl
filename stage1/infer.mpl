@@ -485,6 +485,15 @@ $decl find_fnlit_id $func ($decl xs fnlit_list.node, $decl i 0) $match xs (
 $decl dfr_ent   $func ($decl i 0, $decl k 0, $decl n "") { $decl id i  $decl need k  $decl name n }
 $decl proto_dfr $call dfr_ent (0, 0, "")
 $decl dfr_list  $specialize P.list proto_dfr
+// A prototype member's refused read (`gprotos`): the prop's identity and the diagnostic.
+$decl gp_ent   $func ($decl i 0, $decl dg Pa.proto_diag) { $decl id i  $decl d dg }
+$decl proto_gp $call gp_ent (-1, Pa.proto_diag)
+$decl gp_list  $specialize P.list proto_gp
+$decl find_gp $func ($decl xs gp_list.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_int (xs.head.id, i)) xs.head ($call find_gp ($call gp_list.val (xs.tail), i)),
+  $case xs proto_gp
+)
 
 $decl find_dfr $func ($decl xs dfr_list.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
@@ -639,6 +648,13 @@ $decl ctx $func () {
   // a name asks nothing more.
   $decl tonly   $mut $alloc 0
   $decl gshare  $mut $alloc 0
+  // A `$prop`'s `$func` whose body is one such read is a trait member's prototype, which
+  // lowering refuses only once the member is reached: `ptop` says a prop's own body is
+  // next (`fn_body`), `gpend` holds what it read, and `gprotos` keeps it by the prop's
+  // identity for a projection that reaches the member (`gp_say`).
+  $decl ptop    $mut $alloc $union (false, true)
+  $decl gpend   $mut $alloc Pa.diags.node
+  $decl gprotos $mut $alloc gp_list.node
   // How many times a specialisation has been answered with an entry still in
   // progress — §4.9's "hitting an in-progress entry returns its `R`". Compared
   // across a body's first pass to learn whether the body reached itself.
@@ -796,10 +812,12 @@ $decl fresh $func ($decl cx proto_ctx) {
 
 $decl bval $func ($decl b P.boolean) b
 
+$decl diag_at $func ($decl cx proto_ctx, $decl m "", $decl x P.proto_span)
+  $call Pa.diag (m, $call Pa.ov_line (x.line), x.col,
+      $call Pa.ov_file ($call sval (cx.bfile), $call sval (cx.file), x.line))
 $decl err $func ($decl cx proto_ctx, $decl m "", $decl x P.proto_span) {
   $decl noted $if ($call bval (cx.quiet)) ()
-      ($set cx.errs ($call Pa.diags.cons ($call Pa.diag (m, $call Pa.ov_line (x.line), x.col,
-          $call Pa.ov_file ($call sval (cx.bfile), $call sval (cx.file), x.line)), cx.errs)))
+      ($set cx.errs ($call Pa.diags.cons ($call diag_at (cx, m, x), cx.errs)))
   $decl ret   T.t_bot
 }.ret
 
@@ -1343,14 +1361,6 @@ $decl type_only $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_no
   $decl ret t
 }.ret
 
-// A `$func` body: one name is a trait member's prototype, stating its result (`$prop unwrap
-// $func () T`), and taken as a type here; lowering, which lowers such a member only once
-// something calls it, refuses a shared generic read there (`gen_value`).
-$decl fn_body $func ($decl cx proto_ctx, $decl e env.node, $decl b Pa.proto_node) $match b (
-  $case {$prop tag "name"} $call type_only (cx, e, b),
-  $case b ($call infer (cx, e, b))
-)
-
 $decl type_only_tys $func ($decl cx proto_ctx, $decl e env.node, $decl xs Pa.nodes.node,
                          $decl acc T.tys.node) $match xs (
   $case {$prop tag "cons"}
@@ -1363,15 +1373,35 @@ $decl type_only_tys $func ($decl cx proto_ctx, $decl e env.node, $decl xs Pa.nod
 // refused, as lowering's `gen_value` refuses it. A name binding the same name later hides
 // the mark, as it hides the generic (`def_named`).
 $decl gv_mark $func ($decl nm "") $call concat ("$gv:", nm)
-$decl gen_read $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node, $decl nm "")
+$decl gen_hit $func ($decl cx proto_ctx, $decl e env.node, $decl nm "")
   $if ($if ($call lt (0, $call ival (cx.gshare))) ($call eq_int ($call ival (cx.tonly), 0))
            false)
-      ($if ($call def_named (e, nm, $call gv_mark (nm)))
-           ($do ($call err (cx, $call concat ("'", $call concat ($call Pa.ov_plain (nm),
-                "' is a generic of a template whose instances share one value (a body of props, or a $func), so it is read only as a type — a parameter's default, a bound, an example (§4.9)")),
-                n)) ())
-           ())
-      ()
+      ($call def_named (e, nm, $call gv_mark (nm)))
+      false
+$decl gen_msg $func ($decl nm "")
+  $call concat ("'", $call concat ($call Pa.ov_plain (nm),
+      "' is a generic of a template whose instances share one value (a body of props, or a $func), so it is read only as a type — a parameter's default, a bound, an example (§4.9)"))
+$decl gen_read $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node, $decl nm "")
+  $if ($call gen_hit (cx, e, nm)) ($do ($call err (cx, $call gen_msg (nm), n)) ()) ()
+
+// A `$func` body. A prop's that is one name is a trait member's prototype, stating its result
+// (`$prop unwrap $func () T`): lowering lowers such a member only once something reaches it,
+// so a shared generic read there is kept (`gpend`) for `prop_ty` to file under the prop's
+// identity, and reported by a projection that reaches it (`gp_say`).
+$decl fn_body $func ($decl cx proto_ctx, $decl e env.node, $decl b Pa.proto_node) {
+  // A default's `$func` is in a type-only position and is not the prop's own body.
+  $decl top $call eq_int ($call ival (cx.tonly), 0)
+  $decl pt  $if top ($call bval (cx.ptop)) false
+  $decl clr $if top ($set cx.ptop false) false
+  $decl ret $match b (
+      $case {$prop tag "name"}
+        $if ($if pt ($call gen_hit (cx, e, b.text)) false)
+            ($do ($set cx.gpend ($call Pa.diags.cons ($call diag_at (cx, $call gen_msg (b.text),
+                     b), Pa.diags.nil)))
+                 ($call type_only (cx, e, b)))
+            ($call infer (cx, e, b)),
+      $case b ($call infer (cx, e, b)))
+}.ret
 
 $decl infer_tys $func ($decl cx proto_ctx, $decl e env.node, $decl xs Pa.nodes.node,
     $decl acc T.tys.node) $match xs (
@@ -1606,6 +1636,44 @@ $decl comp_members $func ($decl cx proto_ctx, $decl t0 T.proto_ty) {
 }.ret
 
 $fwd infer_proj_rest
+// A prop's value in a type, where `has_prop_t` finds it.
+$decl prop_cv_t $func ($decl t T.proto_ty, $decl fld "") $match t (
+  $case {$prop tag "block"} ($call T.find_prop (t.props, fld)).value,
+  $case {$prop tag "with"} {
+    $decl p   $call T.find_prop ($call T.props.val (t.props), fld)
+    $decl ret $if ($call eq_str (p.name, "")) ($call prop_cv_t ($call T.tval (t.base), fld)) p.value
+  }.ret,
+  $case {$prop tag "rec"} $call prop_cv_t ($call T.unroll_struct (t, 0), fld),
+  $case {$prop tag "ref"} $call prop_cv_t ($call deref_ty (t), fld),
+  $case t ($call T.cv_opaque (-1))
+)
+// A projection reaching a `$prop` whose prototype read a shared generic (`gprotos`) is
+// where lowering lowers that member and refuses the read, so the read is reported here —
+// once, and only from code lowering always lowers: outside every shared body (whose members
+// are lowered only when reached) and every type-only position.
+$decl diag_in $func ($decl xs Pa.diags.node, $decl d Pa.proto_diag) $match xs (
+  $case {$prop tag "cons"}
+    $if ($if ($call eq_int (xs.head.line, d.line))
+             ($if ($call eq_int (xs.head.col, d.col))
+                  ($if ($call eq_str (xs.head.msg, d.msg)) ($call eq_str (xs.head.file, d.file))
+                       false) false) false)
+        true ($call diag_in ($call Pa.diags.val (xs.tail), d)),
+  $case xs false
+)
+$decl gp_say $func ($decl cx proto_ctx, $decl t T.proto_ty, $decl fld "") $match cx.gprotos (
+  $case {$prop tag "cons"}
+    $if ($if ($call eq_int ($call ival (cx.gshare), 0)) ($call eq_int ($call ival (cx.tonly), 0))
+             false) {
+      $decl id   $call opaque_id ($call prop_cv_t (t, fld))
+      $decl g    $if ($call lt (-1, id)) ($call find_gp ($call gp_list.val (cx.gprotos), id))
+                     proto_gp
+      $decl ret2 $if ($if ($call lt (-1, g.id)) ($call not ($call bval (cx.quiet))) false)
+          ($if ($call diag_in ($call Pa.diags.val (cx.errs), g.d)) ()
+               ($do ($set cx.errs ($call Pa.diags.cons (g.d, cx.errs))) ()))
+          ()
+    }.ret2 (),
+  $case {} ()
+)
 $decl infer_proj_name $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_projn)
   $if ($call is_primitives (n.target)) ($call infer_primitive (cx, n))
       ($call infer_proj_rest (cx, e, n))
@@ -1619,6 +1687,7 @@ $decl infer_proj_rest $func ($decl cx proto_ctx, $decl e env.node, $decl n proto
            ($call err (cx, $call concat ("the root allocator has no member '",
                 $call concat (n.field, "'; it has alloc, free and defer_at (§7.6)")), n)))))
       ($call proj_one (cx, t, n.field, n))
+  $decl gp  $call gp_say (cx, t, n.field)
   $decl ix  $if ($call bval (cx.index))
                 ($do ($call note_field (cx, e, n, ret, t))
                      ($if ($if ($call eq_str (n.field, $call sval (cx.csent))) ($call comp_on (cx))
@@ -3924,17 +3993,6 @@ $decl check_typed $func ($decl cx proto_ctx, $decl e env.node, $decl ps T.tys.no
 // arguments are all passed. Stage 0 carries a function's defaults with its value and runs
 // such a call, so this is the compiler's rule: lowering has no definition to read them
 // from, and a §7.3 pair has no room for them.
-// A prop's value in a type, where `has_prop_t` finds it.
-$decl prop_cv_t $func ($decl t T.proto_ty, $decl fld "") $match t (
-  $case {$prop tag "block"} ($call T.find_prop (t.props, fld)).value,
-  $case {$prop tag "with"} {
-    $decl p   $call T.find_prop ($call T.props.val (t.props), fld)
-    $decl ret $if ($call eq_str (p.name, "")) ($call prop_cv_t ($call T.tval (t.base), fld)) p.value
-  }.ret,
-  $case {$prop tag "rec"} $call prop_cv_t ($call T.unroll_struct (t, 0), fld),
-  $case {$prop tag "ref"} $call prop_cv_t ($call deref_ty (t), fld),
-  $case t ($call T.cv_opaque (-1))
-)
 // The `$func` prop a callee names, as `dfr_ent`: through its name's mark, or off a named
 // target's type. Anything else is not one, or not one `prop_ty` recorded.
 $decl callee_dfr $func ($decl cx proto_ctx, $decl e env.node, $decl f Pa.proto_node) {
@@ -6456,6 +6514,14 @@ $decl prop_val_cap $func ($decl cx proto_ctx, $decl pe env.node, $decl n Pa.prot
   $case n ""
 )
 
+// A prototype's kept read under the prop's identity (`gprotos`).
+$decl gp_keep $func ($decl cx proto_ctx, $decl id 0, $decl ds Pa.diags.node) $match ds (
+  $case {$prop tag "cons"}
+    $do ($set cx.gprotos ($call gp_list.cons ($call gp_ent (id, ds.head), cx.gprotos)))
+        ($do ($set cx.gpend Pa.diags.nil) ()),
+  $case ds ()
+)
+
 // The type of one prop. §4.10: the initializer sees other props and enclosing
 // scopes, but *not* ordered siblings — hence the prop-only environment.
 $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl it Pa.proto_node,
@@ -6499,6 +6565,8 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
   $decl rst  $if ($call is_form (init, "func")) ($call recv_set (cx, $call recv_of (nm, init))) 0
   // Marked as this definition inside its own initializer, as `infer_decl_item`'s is.
   $decl ppe  $call site_bind (cx, pe, nm, $call op (it, 0))
+  $decl gp0  $set cx.gpend Pa.diags.nil
+  $decl pt0  $set cx.ptop ($call is_form (init, "func"))
   $decl ret0 $if ($call is_form (init, "func"))
       ($call infer_rec_func (cx, ppe, nm, init, env.nil)) {
         $decl raw $call infer (cx, $if ($call is_form (init, "template"))
@@ -6507,6 +6575,8 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
         $decl ret2   $if ($call lt (-1, id)) ($call close_rec (cx, raw, id, it)) raw
       }.ret2
   $decl rbk  $if ($call is_form (init, "func")) ($call recv_set (cx, rsv)) 0
+  $decl pt1  $set cx.ptop false
+  $decl gpk  $call gp_keep (cx, $call ct_id (cx, 3, init), $call Pa.diags.val (cx.gpend))
   $decl back $set cx.quiet q0
   $decl bpl  $set cx.placed ($if rcv pl0 ($call strs.val (cx.placed)))
   $decl bsr  $set cx.slotref ($if rcv sr0 ($call strs.val (cx.slotref)))

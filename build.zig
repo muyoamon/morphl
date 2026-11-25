@@ -816,25 +816,26 @@ pub fn build(b: *std.Build) void {
         // §4.9: a template whose instances share one value cannot read a generic's value,
         // which is one site's argument; a type use and a template argument are fine. Stage 0
         // binds the argument once per `$specialize` and runs it. Inference refuses it
-        // (`gen_read`), which is what the language server runs...
+        // (`gen_read`), which is what the language server runs.
         .{
             .src = "stage1/fixtures/gen_value.mpl",
             .stage1 = &.{
+                "gen_value.mpl:11:22: 'T' is a generic of a template whose instances share one value",
                 "gen_value.mpl:14:42: 'T' is a generic of a template whose instances share one value",
             },
-            .count = "errors: 1\n",
+            .count = "errors: 2\n",
             .stage0 = null,
         },
-        // ...but a member whose whole body is the generic is a trait member's prototype to it,
-        // so lowering refuses that one, once it is called (`gen_value`).
+        // A trait member's prototype (`$prop get $func () T`) is lowered only once something
+        // reaches it, so inference keeps the read by the prop's identity and reports it where a
+        // projection reaches the member (`gp_say`): once, though reached twice.
         .{
             .src = "stage1/fixtures/gen_value_proto.mpl",
             .stage1 = &.{
-                "gen_value_proto.mpl:7:22: 'T' is a generic of a template whose instances share one value",
+                "gen_value_proto.mpl:9:22: 'T' is a generic of a template whose instances share one value",
             },
-            .count = "check errors: 1\n",
+            .count = "errors: 1\n",
             .stage0 = null,
-            .driver = "stage1/lower_dump.mpl",
         },
         // DERIVE.md: a field `equal` has no candidate for, a union and a function, is refused
         // at that field; stage 0 refuses `$derive` itself where it is evaluated.
