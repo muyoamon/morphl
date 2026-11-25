@@ -17,6 +17,8 @@
 #   STRICTER      stage 0 runs it, the checker refuses it
 #   RULE          STRICTER in a fixture that exists to be, for the reason `rules` below gives
 #   LENIENT       the checker accepts it, stage 0 refuses it
+#   SUBSET        LENIENT in a fixture that leaves the bootstrap subset on purpose, for the
+#                 reason `subset` below gives
 #   UNLINKED      the C compiles and a symbol is missing at link (a §4.16 `$extern` with no host)
 #   REFUSED       NOT-COMPILED in a fixture that exists to be: `refused` below says why
 #   UNSWEPT       all three refuse a fixture `build.zig` gives an answer (`.want`) — so the sweep
@@ -25,7 +27,8 @@
 # The first four are bugs, and any of them makes the exit status 1, as UNSWEPT does. The others often are not:
 # STRICTER is mostly a rule only the checker has (§4.10's source order, §5.3a) — every one the
 # fixtures meet on purpose is RULE, so a STRICTER line is worth reading — and LENIENT the
-# bootstrap subset, which stage 0 enforces and the checker does not (BOOTSTRAP §1.2).
+# bootstrap subset, which stage 0 enforces and the checker does not (BOOTSTRAP §1.2); every
+# one the fixtures meet on purpose is SUBSET, so a LENIENT line is worth reading too.
 #
 # A program that panics agrees when the compiled one aborts too, and is a MISCOMPILE when it
 # does not. Only the abort is compared: §8 asks the two to agree on *that* an intrinsic panics,
@@ -93,6 +96,36 @@ declare -A refused=(
   [name_clash]="test-reject: two files lowering would give one module name (BUILD.md's B1)"
   [main_params]="test-stage2: mplc refuses a main with parameters"
   [extern_twice]="test-stage2: mplc refuses one C symbol two \$externs declare differently"
+)
+# Programs stage 0 refuses although the checker accepts them, and the text its first error
+# carries: the fixture is compiled-only because it leaves BOOTSTRAP §1's subset. A lifted
+# copy looks up `<name>@lift` first, then `<name>`. Anything else stage 0 refuses, and any of
+# these refused for another reason, stays LENIENT.
+s_ffi="the FFI intrinsics are outside the bootstrap subset"
+s_ext="\$extern is outside the bootstrap subset"
+s_app="\$call on a template needs an explicit \$specialize first"
+s_u8="_u8 is outside the bootstrap subset"
+s_adef="is outside the bootstrap subset: it runs when the storage is released"
+s_actor="\$alloc of a constructed block with deferrals is outside the bootstrap subset"
+s_ovr="\$override is outside the bootstrap subset"
+s_pat="(BOOTSTRAP.md §1.3)"
+s_flt="found Float"
+declare -A subset=(
+  [alloc_free]=$s_ffi [arena]=$s_ffi [array_view]=$s_ffi [example]=$s_ffi
+  [ffi_alias]=$s_ffi [local_rec]=$s_ffi [root_alloc]=$s_ffi
+  [extern]=$s_ext [ffi]=$s_ext [libc]=$s_ext
+  [apply]=$s_app [overload_tmpl_mu]=$s_app [tmpl_frame_fn]=$s_app
+  [byte_range]=$s_u8 [bytes]=$s_u8
+  [open_close]=$s_adef [open_mod]=$s_adef
+  [compose_alloc]=$s_actor [ctor_alloc]=$s_actor
+  [ctor_recv]="a constructor's receiver is outside the bootstrap subset"
+  [override]=$s_ovr [override2]=$s_ovr
+  [pattern_fields]=$s_pat [pattern_proj]=$s_pat
+  [float]=$s_flt [float_exp]=$s_flt
+  # Stage 0 coerces nothing, so a group used as its first item stays a group (§5.1).
+  [group_prefix]="add expects Int for operand 2, found group"
+  # STDLIB.md P7: an \$overload of templates is the compiler's alone.
+  [overload_tmpl]="\$specialize expects a template, found overload"
 )
 # Programs the checker must refuse although stage 0 runs them, and the text its first
 # diagnostic carries: a rule only the checker has. A lifted copy looks up `<name>@lift`
@@ -204,7 +237,12 @@ for f in "${files[@]}"; do
     [ -z "$rule" ] && rule=${rules[$on]}
     [ -n "$rule" ] && [[ "$tcd" == *"$rule"* ]] && { cls=RULE; why="checker: ${tcd#*: }"; }
   elif [ $s0rc -ne 0 ] && [ "$tcn" = 0 ]; then
-    cls=LENIENT; why="stage 0: $(printf '%s\n' "$s0" | grep -m1 -i error)"
+    s0e=$(printf '%s\n' "$s0" | grep -m1 -i error)
+    cls=LENIENT; why="stage 0: $s0e"
+    on=$(orig_name "$f"); sub=""
+    is_lifted "$f" && sub=${subset[$on@lift]}
+    [ -z "$sub" ] && sub=${subset[$on]}
+    [ -n "$sub" ] && [[ "$s0e" == *"$sub"* ]] && cls=SUBSET
   elif [ $s0rc -ne 0 ] && [ $mcrc -ne 0 ] && [ -n "${wants[$f]}" ]; then
     cls=UNSWEPT; why="build.zig expects an answer; mplc: $mcl"
   fi
@@ -216,7 +254,8 @@ for f in "${files[@]}"; do
   echo "$name: $cls  $why"
 done
 summary=""
-for c in NOT-COMPILED BAD-C CRASH MISCOMPILE UNSWEPT STRICTER RULE LENIENT UNLINKED REFUSED; do
+for c in NOT-COMPILED BAD-C CRASH MISCOMPILE UNSWEPT STRICTER RULE LENIENT SUBSET UNLINKED \
+         REFUSED; do
   [ -n "${count[$c]}" ] && summary="$summary $c ${count[$c]}"
 done
 echo "sweep: ${#files[@]} program(s),${summary:- all agree}"
