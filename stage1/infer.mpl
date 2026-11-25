@@ -4566,6 +4566,21 @@ $decl memo_since $func ($decl xs memo_list.node, $decl x0 memo_list.node, $decl 
 $decl memo_back $func ($decl cx proto_ctx, $decl q0 P.boolean, $decl mm0 memo_list.node,
                        $decl lq0 memo_list.node)
   $if q0 ($call eval_memo (cx.memo)) ($call memo_since ($call eval_memo (cx.lmemo), lq0, mm0))
+// What a typing notes of places for §5.3a's walk at each function's close (`placed`, `slotref`,
+// `setchk`, `settrait`), saved and put back around a typing whose errors are dropped: typed
+// against a placeholder, a call to a later sibling or a self-reaching body's own instance is ⊥,
+// which reads as a value coerced to a trait object over its own slot, and the typing after it
+// only adds, so a valid program was refused (`prop_places.mpl`, `quiet_notes.mpl`).
+$decl notes_of $func ($decl cx proto_ctx) {
+  $decl pl $call strs.val (cx.placed)
+  $decl sr $call strs.val (cx.slotref)
+  $decl sc $call strs.val (cx.setchk)
+  $decl st $call strs.val (cx.settrait)
+}
+$decl notes_put $func ($decl cx proto_ctx, $decl n $call notes_of (proto_ctx))
+  $do ($set cx.placed n.pl) ($do ($set cx.slotref n.sr)
+      ($do ($set cx.setchk n.sc) ($set cx.settrait n.st)))
+
 // The retry of a body that reached itself keeps the first pass's specialisations that reached
 // an in-progress entry, since their answers were typed against its placeholder and are what
 // the second pass is typed against, and those a module's load made. One that reached nothing
@@ -4594,9 +4609,11 @@ $decl quiet_ty $func ($decl cx proto_ctx, $decl e env.node, $decl x Pa.proto_nod
   $decl q0   $call bval (cx.quiet)
   $decl mm0  $call eval_memo (cx.memo)
   $decl lq0  $call eval_memo (cx.lmemo)
+  $decl nt0  $call notes_of (cx)
   $decl hush $set cx.quiet true
   $decl ret  $call infer (cx, e, x)
-  $decl back $do ($set cx.quiet q0) ($set cx.memo ($call memo_back (cx, q0, mm0, lq0)))
+  $decl back $do ($set cx.quiet q0) ($do ($call notes_put (cx, nt0))
+                 ($set cx.memo ($call memo_back (cx, q0, mm0, lq0))))
 }.ret
 
 // The first generic's bound, as a type: `()` when it has none, ⊥ when it cannot be typed here.
@@ -5197,6 +5214,7 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
               // restoring the cell to itself would keep the first pass's errors.
               $decl e0   $call Pa.diags.val (cx.errs)
               $decl k0   $call Pa.diags.val (cx.kept)
+              $decl nt0  $call notes_of (cx)
               $decl body $call subst_ct (r.body, r.generics, args, r.ctg)
               $decl ty0  $call infer (cx, benv, body)
               // §5.5 discharges the placeholder if the body reached back.
@@ -5213,7 +5231,7 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
               $decl again $call lt (r0, $call ival (cx.sreach))
               $decl ty $if again {
                 // What the first pass specialised and reached nothing goes with its errors.
-                $decl back $call errs_back (cx, e0, k0)
+                $decl back $do ($call errs_back (cx, e0, k0)) ($call notes_put (cx, nt0))
                 $decl m2   $set cx.memo ($call memo_list.cons ($call memo_ent (key, ty1, false),
                                $call memo_retry (cx, mb0, lb0)))
                 $decl ret4   $call infer (cx, benv, body)
@@ -5363,10 +5381,11 @@ $decl bounds_fit $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl ats T.tys.
   $decl k0  $call Pa.diags.val (cx.kept)
   $decl mm0 $call eval_memo (cx.memo)
   $decl lq0 $call eval_memo (cx.lmemo)
+  $decl nt0 $call notes_of (cx)
   $decl ok  $call check_bounds (cx, $call bind_gens (cx, r, ats), r.generics,
                 r.bounds, ats, n)
-  $decl bk  $do ($call errs_back (cx, e0, k0))
-                ($set cx.memo ($call memo_back (cx, $call bval (cx.quiet), mm0, lq0)))
+  $decl bk  $do ($call errs_back (cx, e0, k0)) ($do ($call notes_put (cx, nt0))
+                ($set cx.memo ($call memo_back (cx, $call bval (cx.quiet), mm0, lq0))))
   $decl ret ok
 }.ret
 
@@ -6597,11 +6616,11 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
   // quietly: the receiver's block is not typed yet. `infer_block` types it for real
   // once it is (§4.10). What the provisional typing notes of its places goes with it: an
   // argument read off the untyped receiver is ⊥, which `check_one` takes for a value
-  // coerced to a trait object, and the real typing has nothing to overwrite that with.
+  // coerced to a trait object, and the real typing has nothing to overwrite that with; a
+  // `$set` of trait storage from one is noted for `set_check` the same way (`quiet_notes.mpl`).
   $decl rcv  $if ($call is_form (init, "func")) ($call Pa.names_recv (init, rn)) false
   $decl q0   $call bval (cx.quiet)
-  $decl pl0  $call strs.val (cx.placed)
-  $decl sr0  $call strs.val (cx.slotref)
+  $decl nt0  $call notes_of (cx)
   $decl mm0  $call eval_memo (cx.memo)
   $decl lq0  $call eval_memo (cx.lmemo)
   $decl qq   $set cx.quiet ($if rcv true q0)
@@ -6629,8 +6648,7 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
   $decl back $set cx.quiet q0
   $decl bmm  $set cx.memo ($if rcv ($call memo_back (cx, q0, mm0, lq0))
                  ($call eval_memo (cx.memo)))
-  $decl bpl  $set cx.placed ($if rcv pl0 ($call strs.val (cx.placed)))
-  $decl bsr  $set cx.slotref ($if rcv sr0 ($call strs.val (cx.slotref)))
+  $decl bnt  $if rcv ($call notes_put (cx, nt0)) ()
   $decl ret  ret0
 }.ret
 
@@ -6841,13 +6859,14 @@ $decl recv_one $func ($decl cx proto_ctx, $decl pe env.node, $decl it Pa.proto_n
   $decl k0   $call Pa.diags.val (cx.kept)
   $decl mm0  $call eval_memo (cx.memo)
   $decl lq0  $call eval_memo (cx.lmemo)
+  $decl nt0  $call notes_of (cx)
   $decl dpe  $call bind (pe, rn, bt)
   $decl rpe  $call bind (pe, rn, $call T.t_ref ("const", bt))
   $decl ty0  $call infer_rec_func (cx, rpe, nm, init, dpe)
   $decl bad  $call lt ($call Pa.diags.length (e0, 0), $call Pa.diags.length (cx.errs, 0))
   $decl ty   $if ($call and (bad, mutok)) {
-    $decl back $do ($call errs_back (cx, e0, k0))
-                   ($set cx.memo ($call memo_back (cx, $call bval (cx.quiet), mm0, lq0)))
+    $decl back $do ($call errs_back (cx, e0, k0)) ($do ($call notes_put (cx, nt0))
+                   ($set cx.memo ($call memo_back (cx, $call bval (cx.quiet), mm0, lq0))))
     $decl mpe  $call bind (pe, rn, $call T.t_ref ("mut", bt))
     $decl tm   $call infer_rec_func (cx, mpe, nm, init, dpe)
     $decl ret2 $call T.with_rmut (tm)
@@ -6958,15 +6977,11 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl q0     $call bval (cx.quiet)
   $decl mm0    $call eval_memo (cx.memo)
   $decl lq0    $call eval_memo (cx.lmemo)
-  $decl pl0    $call strs.val (cx.placed)
-  $decl sr0    $call strs.val (cx.slotref)
-  $decl sc0    $call strs.val (cx.setchk)
-  $decl st0    $call strs.val (cx.settrait)
+  $decl nt0    $call notes_of (cx)
   $decl hushed $set cx.quiet true
   $decl peA    $call prop_pass (cx, pe0, items, pe0, rn)
   $decl heard  $set cx.quiet q0
-  $decl unpl   $do ($set cx.placed pl0) ($do ($set cx.slotref sr0)
-                   ($do ($set cx.setchk sc0) ($set cx.settrait st0)))
+  $decl unpl   $call notes_put (cx, nt0)
   // What loading a module specialised stays: that was typed aloud (`load_module`).
   $decl unmemo $set cx.memo ($call memo_back (cx, q0, mm0, lq0))
   $decl pe     $call prop_pass (cx, pe0, items, peA, rn)

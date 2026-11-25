@@ -160,6 +160,7 @@ declare -A rules=(
   [receiver@lift]="a \$prop's \$func may not capture 'ival'"
   [self_param@lift]="a \$prop's \$func may not capture 'ival'"
   [self_trait@lift]="a \$prop's \$func may not capture 'ival'"
+  [quiet_notes@lift]="a \$prop's \$func may not capture 'use'"
   [trait_coerce@lift]="a \$prop's \$func may not capture 'cnt'"
   [wrap_self@lift]="a \$prop's \$func may not capture 'of'"
   [traits@lift]="this value holds frame storage (a trait object referring to frame storage)"
