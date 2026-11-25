@@ -799,6 +799,22 @@ pub fn build(b: *std.Build) void {
             .count = "errors: 1\n",
             .stage0 = null,
         },
+        // A typing whose diagnostics are dropped leaves no specialisation in §4.9's memo
+        // (`memo_back`), or the typing after it hits the entry and reports nothing: six such
+        // typings, each reaching a template with an error first. All six compiled.
+        .{
+            .src = "stage1/fixtures/quiet_memo.mpl",
+            .stage1 = &.{
+                "quiet_memo.mpl:6:34: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
+                "quiet_memo.mpl:7:34: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
+                "quiet_memo.mpl:8:34: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
+                "quiet_memo.mpl:9:34: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
+                "quiet_memo.mpl:10:34: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
+                "quiet_memo.mpl:11:34: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
+            },
+            .count = "errors: 6\n",
+            .stage0 = null,
+        },
         // A module first reached by a `$prop` member's `$import` is loaded in the quiet pass
         // over the block's props and never again, so it is typed aloud (`load_module`): its
         // type error, and a module that cannot be read, were lost. Stage 0 checks no types

@@ -393,7 +393,12 @@ $decl proto_tmpl $call tmpl_rec (0, strs.nil, Pa.proto_node, env.nil, "")
 $decl tmpl_list  $specialize P.list proto_tmpl
 
 // §4.9: "Typing is memoized per **argument type**."
-$decl memo_ent   $func ($decl k "", $decl t T.proto_ty) { $decl key k  $decl ty t }
+// `rch`: whether typing the body reached an in-progress entry (`cx.sreach`), so that its
+// answer may depend on a placeholder. An in-progress entry says `false`: it is superseded by
+// the finished one, and a retry dropping that must not leave it showing (`memo_retry`).
+$decl memo_ent   $func ($decl k "", $decl t T.proto_ty, $decl r P.boolean) {
+  $decl key k  $decl ty t  $decl rch r
+}
 $decl proto_memo $call memo_ent ("", T.t_bot)
 $decl memo_list  $specialize P.list proto_memo
 
@@ -4535,16 +4540,73 @@ $decl tmpl_cands $func ($decl cx proto_ctx, $decl ts T.tys.node, $decl acc T.tys
   }.ret,
   $case ts acc
 )
+
+// The first `k` of `xs`, in order, in front of `ys`: what a memo gained over a shorter one
+// is its first entries, since every change conses on or rolls back to an earlier list.
+$decl memo_take_go $func ($decl xs memo_list.node, $decl k 0, $decl acc memo_list.node)
+  $if ($call lt (0, k)) ($match xs (
+      $case {$prop tag "cons"}
+        $call memo_take_go ($call memo_list.val (xs.tail), $call sub (k, 1),
+            $call memo_list.cons (xs.head, acc)),
+      $case xs acc))
+      acc
+$decl memo_take $func ($decl xs memo_list.node, $decl k 0, $decl ys memo_list.node)
+  $call memo_list.reverse ($call memo_take_go (xs, k, memo_list.nil), ys)
+$decl memo_since $func ($decl xs memo_list.node, $decl x0 memo_list.node, $decl ys memo_list.node)
+  $call memo_take (xs, $call sub ($call memo_list.length (xs, 0), $call memo_list.length (x0, 0)),
+      ys)
+
+// §4.9's memo after a typing whose diagnostics are dropped — a quiet one, or a trial rolled
+// back with `errs_back` — as `infer_block`'s quiet pass leaves it: nothing but what loading a
+// module made (`load_module` types it aloud). A specialisation memoised there is a hit for the
+// typing after it, which then types nothing and reports nothing, so an error in a body first
+// reached from a `$specialize`'s target, a bound, an overload's candidate, a member naming its
+// receiver or a self-reaching body's first pass was lost (`quiet_memo.mpl`). Inside a quiet
+// typing the memo is that one's to put back, and repeats still hit.
+$decl memo_back $func ($decl cx proto_ctx, $decl q0 P.boolean, $decl mm0 memo_list.node,
+                       $decl lq0 memo_list.node)
+  $if q0 ($call eval_memo (cx.memo)) ($call memo_since ($call eval_memo (cx.lmemo), lq0, mm0))
+// The retry of a body that reached itself keeps the first pass's specialisations that reached
+// an in-progress entry, since their answers were typed against its placeholder and are what
+// the second pass is typed against, and those a module's load made. One that reached nothing
+// is the same typed again, so it goes with its errors (`quiet_memo.mpl`).
+$decl memo_has $func ($decl xs memo_list.node, $decl k "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (xs.head.key, k)) true ($call memo_has ($call memo_list.val (xs.tail), k)),
+  $case xs false
+)
+$decl memo_reached $func ($decl xs memo_list.node, $decl k 0, $decl ls memo_list.node,
+                          $decl acc memo_list.node)
+  $if ($call lt (0, k)) ($match xs (
+      $case {$prop tag "cons"}
+        $call memo_reached ($call memo_list.val (xs.tail), $call sub (k, 1), ls,
+            $if ($if ($call bval (xs.head.rch)) true ($call memo_has (ls, xs.head.key)))
+                ($call memo_list.cons (xs.head, acc)) acc),
+      $case xs acc))
+      acc
+$decl memo_retry $func ($decl cx proto_ctx, $decl mb0 memo_list.node, $decl lb0 memo_list.node) {
+  $decl xs  $call eval_memo (cx.memo)
+  $decl ls  $call memo_since ($call eval_memo (cx.lmemo), lb0, memo_list.nil)
+  $decl k   $call sub ($call memo_list.length (xs, 0), $call memo_list.length (mb0, 0))
+  $decl ret $call memo_list.reverse ($call memo_reached (xs, k, ls, memo_list.nil), mb0)
+}.ret
+$decl quiet_ty $func ($decl cx proto_ctx, $decl e env.node, $decl x Pa.proto_node) {
+  $decl q0   $call bval (cx.quiet)
+  $decl mm0  $call eval_memo (cx.memo)
+  $decl lq0  $call eval_memo (cx.lmemo)
+  $decl hush $set cx.quiet true
+  $decl ret  $call infer (cx, e, x)
+  $decl back $do ($set cx.quiet q0) ($set cx.memo ($call memo_back (cx, q0, mm0, lq0)))
+}.ret
+
 // The first generic's bound, as a type: `()` when it has none, ⊥ when it cannot be typed here.
 // One generic's bound as a type: `()` when it has none, ⊥ when it cannot be typed here.
 $decl bound_of $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl b Pa.proto_node)
   $if ($call Pa.is_unit_node (b)) T.t_unit {
-    $decl q0   $call bval (cx.quiet)
     $decl e0   $call Pa.diags.val (cx.errs)
     $decl k0   $call Pa.diags.val (cx.kept)
-    $decl hush $set cx.quiet true
-    $decl bt   $call deref_ty ($call infer (cx, r.env, b))
-    $decl back $do ($set cx.quiet q0) ($call errs_back (cx, e0, k0))
+    $decl bt   $call deref_ty ($call quiet_ty (cx, r.env, b))
+    $decl back $call errs_back (cx, e0, k0)
     $decl ret  $if ($call has_free_var (bt)) T.t_bot bt
   }.ret
 $decl first_bound_of $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl bs Pa.nodes.node)
@@ -4688,10 +4750,7 @@ $decl infer_overload $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_
 // current guess, since its record does not exist yet.
 $decl ctg_target $func ($decl cx proto_ctx, $decl e env.node, $decl own 0, $decl gs strs.node,
                         $decl cur Pa.ctgs.node, $decl x Pa.proto_node) {
-  $decl q0   $call bval (cx.quiet)
-  $decl hush $set cx.quiet true
-  $decl tt   $call deref_ty ($call infer (cx, e, x))
-  $decl back $set cx.quiet q0
+  $decl tt   $call deref_ty ($call quiet_ty (cx, e, x))
   $decl ret $match tt (
       $case {$prop tag "tmpl"}
         $if ($call eq_int (tt.id, own)) ($call Pa.ctg_mask (gs, cur, Pa.pstrs.nil)) {
@@ -4912,21 +4971,6 @@ $decl memo_find $func ($decl xs memo_list.node, $decl k "") $match xs (
   $case xs ($call found (false, T.t_bot))
 )
 
-// The first `k` of `xs`, in order, in front of `ys`: what a memo gained over a shorter one
-// is its first entries, since every change conses on or rolls back to an earlier list.
-$decl memo_take_go $func ($decl xs memo_list.node, $decl k 0, $decl acc memo_list.node)
-  $if ($call lt (0, k)) ($match xs (
-      $case {$prop tag "cons"}
-        $call memo_take_go ($call memo_list.val (xs.tail), $call sub (k, 1),
-            $call memo_list.cons (xs.head, acc)),
-      $case xs acc))
-      acc
-$decl memo_take $func ($decl xs memo_list.node, $decl k 0, $decl ys memo_list.node)
-  $call memo_list.reverse ($call memo_take_go (xs, k, memo_list.nil), ys)
-$decl memo_since $func ($decl xs memo_list.node, $decl x0 memo_list.node, $decl ys memo_list.node)
-  $call memo_take (xs, $call sub ($call memo_list.length (xs, 0), $call memo_list.length (x0, 0)),
-      ys)
-
 $decl memo_key $func ($decl i 0, $decl ats T.tys.node, $decl acc "") $match ats (
   $case {$prop tag "cons"}
     // `show_key`, not `show`: lowering builds this key from its own types (`infer_key`).
@@ -5140,8 +5184,10 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
               // Memoised *before* the body is typed, with a placeholder, so a
               // template that reaches itself terminates — §4.9: "hitting an
               // in-progress entry returns its `R`."
-              $decl ph $call T.t_var ($call fresh (cx))
-              $decl m0 $set cx.memo ($call memo_list.cons ($call memo_ent (key, ph),
+              $decl ph  $call T.t_var ($call fresh (cx))
+              $decl mb0 $call eval_memo (cx.memo)
+              $decl lb0 $call eval_memo (cx.lmemo)
+              $decl m0  $set cx.memo ($call memo_list.cons ($call memo_ent (key, ph, false),
                   $call eval_memo (cx.memo)))
               // What the body adds to `ualloc` is collected apart, for `skeys`.
               $decl ua0 $call strs.val (cx.ualloc)
@@ -5166,9 +5212,10 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
               // pass speaks. One that did not reach itself is typed once.
               $decl again $call lt (r0, $call ival (cx.sreach))
               $decl ty $if again {
+                // What the first pass specialised and reached nothing goes with its errors.
                 $decl back $call errs_back (cx, e0, k0)
-                $decl m2   $set cx.memo ($call memo_list.cons ($call memo_ent (key, ty1),
-                               $call eval_memo (cx.memo)))
+                $decl m2   $set cx.memo ($call memo_list.cons ($call memo_ent (key, ty1, false),
+                               $call memo_retry (cx, mb0, lb0)))
                 $decl ret4   $call infer (cx, benv, body)
               }.ret4
                   ty1
@@ -5176,7 +5223,7 @@ $decl specialize_at $func ($decl cx proto_ctx, $decl e env.node, $decl id 0,
               $decl left  $set cx.file outer
               $decl bleft $set cx.bfile bouter
               $decl sleft $set cx.sctx souter
-              $decl m1    $set cx.memo ($call memo_list.cons ($call memo_ent (key, ty),
+              $decl m1    $set cx.memo ($call memo_list.cons ($call memo_ent (key, ty, again),
                   $call eval_memo (cx.memo)))
               $decl uk    $call strs.val (cx.ualloc)
               $decl sk    $set cx.skeys ($call skey_list.cons ($call skey_ent (key, uk),
@@ -5314,9 +5361,12 @@ $decl bounds_fit $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl ats T.tys.
                         $decl n Pa.proto_node) {
   $decl e0  $call Pa.diags.val (cx.errs)
   $decl k0  $call Pa.diags.val (cx.kept)
+  $decl mm0 $call eval_memo (cx.memo)
+  $decl lq0 $call eval_memo (cx.lmemo)
   $decl ok  $call check_bounds (cx, $call bind_gens (cx, r, ats), r.generics,
                 r.bounds, ats, n)
-  $decl bk  $call errs_back (cx, e0, k0)
+  $decl bk  $do ($call errs_back (cx, e0, k0))
+                ($set cx.memo ($call memo_back (cx, $call bval (cx.quiet), mm0, lq0)))
   $decl ret ok
 }.ret
 
@@ -6291,10 +6341,7 @@ $decl mem_str $func ($decl xs strs.node, $decl n "") $match xs (
 // template's body, if the target names one. Asked quietly, like `ctg_target` — the
 // `$specialize` itself is typed, and reports, as the prop's initializer.
 $decl spec_runtime_body $func ($decl cx proto_ctx, $decl e env.node, $decl x Pa.proto_node) {
-  $decl q0   $call bval (cx.quiet)
-  $decl hush $set cx.quiet true
-  $decl tt   $call deref_ty ($call infer (cx, e, x))
-  $decl back $set cx.quiet q0
+  $decl tt   $call deref_ty ($call quiet_ty (cx, e, x))
   $decl ret $match tt (
       $case {$prop tag "tmpl"} {
         $decl r $call find_tmpl (cx.tmpls, tt.id)
@@ -6555,6 +6602,8 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
   $decl q0   $call bval (cx.quiet)
   $decl pl0  $call strs.val (cx.placed)
   $decl sr0  $call strs.val (cx.slotref)
+  $decl mm0  $call eval_memo (cx.memo)
+  $decl lq0  $call eval_memo (cx.lmemo)
   $decl qq   $set cx.quiet ($if rcv true q0)
   // §4.10: a constructor's members name their receiver by its own name, a prop's as a
   // `$decl`'s (`infer_decl_item`), so the block its body makes claims it while it is typed.
@@ -6578,6 +6627,8 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
   $decl pt1  $set cx.ptop false
   $decl gpk  $call gp_keep (cx, $call ct_id (cx, 3, init), $call Pa.diags.val (cx.gpend))
   $decl back $set cx.quiet q0
+  $decl bmm  $set cx.memo ($if rcv ($call memo_back (cx, q0, mm0, lq0))
+                 ($call eval_memo (cx.memo)))
   $decl bpl  $set cx.placed ($if rcv pl0 ($call strs.val (cx.placed)))
   $decl bsr  $set cx.slotref ($if rcv sr0 ($call strs.val (cx.slotref)))
   $decl ret  ret0
@@ -6788,12 +6839,15 @@ $decl recv_one $func ($decl cx proto_ctx, $decl pe env.node, $decl it Pa.proto_n
   $decl init $call op (it, 1)
   $decl e0   $call Pa.diags.val (cx.errs)
   $decl k0   $call Pa.diags.val (cx.kept)
+  $decl mm0  $call eval_memo (cx.memo)
+  $decl lq0  $call eval_memo (cx.lmemo)
   $decl dpe  $call bind (pe, rn, bt)
   $decl rpe  $call bind (pe, rn, $call T.t_ref ("const", bt))
   $decl ty0  $call infer_rec_func (cx, rpe, nm, init, dpe)
   $decl bad  $call lt ($call Pa.diags.length (e0, 0), $call Pa.diags.length (cx.errs, 0))
   $decl ty   $if ($call and (bad, mutok)) {
-    $decl back $call errs_back (cx, e0, k0)
+    $decl back $do ($call errs_back (cx, e0, k0))
+                   ($set cx.memo ($call memo_back (cx, $call bval (cx.quiet), mm0, lq0)))
     $decl mpe  $call bind (pe, rn, $call T.t_ref ("mut", bt))
     $decl tm   $call infer_rec_func (cx, mpe, nm, init, dpe)
     $decl ret2 $call T.with_rmut (tm)
@@ -6914,8 +6968,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl unpl   $do ($set cx.placed pl0) ($do ($set cx.slotref sr0)
                    ($do ($set cx.setchk sc0) ($set cx.settrait st0)))
   // What loading a module specialised stays: that was typed aloud (`load_module`).
-  $decl unmemo $set cx.memo ($if q0 ($call eval_memo (cx.memo))
-                                 ($call memo_since ($call eval_memo (cx.lmemo), lq0, mm0)))
+  $decl unmemo $set cx.memo ($call memo_back (cx, q0, mm0, lq0))
   $decl pe     $call prop_pass (cx, pe0, items, peA, rn)
   $decl s      $call bst (pe)
   $decl walked $call infer_items (cx, s, pe, items, items)
