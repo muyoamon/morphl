@@ -2404,6 +2404,7 @@ $decl close_var $func ($decl t proto_ty, $decl i 0)
 // answered the constructor's placeholder until it closed (STDLIB.md, D9). Only a miss
 // pays for the walk, and a miss already rebuilds the whole body.
 $fwd occurs_all
+$fwd same_full
 
 $decl unroll_ent   $func ($decl k proto_ty, $decl v proto_ty) { $decl key k  $decl val v }
 $decl proto_unroll_ent $call unroll_ent (t_bot, t_bot)
@@ -2424,16 +2425,42 @@ $decl unroll_find $func ($decl xs unrolls.node, $decl k proto_ty) $match xs (
 // one, so this is the list's answer, and the scan with `same` was 11% of building the
 // language server. One without (built outside the constructors) still goes through the list.
 $decl untable $call array (nbuckets, cnents.node)
+// The same for a `rec` holding a placeholder, which `untable` may not keep: an entry is its
+// key's only when `same_full` says so, its props' types included, so a knot mid-way is
+// answered for by itself and never by a settled `rec` of its class nor the reverse. Without
+// it every unrolling of one was rebuilt, and a library template specialised at a type with
+// derived members (`std/derive_test`, a `$derive` over a union in a list) took 4 GB.
+$decl vnent       $func ($decl c 0, $decl k proto_ty, $decl t proto_ty) {
+  $decl cid c  $decl key k  $decl ty t
+}
+$decl proto_vnent $call vnent (0, t_bot, t_bot)
+$decl vnents      $specialize P.list proto_vnent
+$decl vn_scan $func ($decl xs vnents.node, $decl c 0, $decl k proto_ty) $match xs (
+  $case {$prop tag "cons"}
+    $if ($if ($call eq_int (xs.head.cid, c)) ($call same_full ($call tval (xs.head.key), k)) false)
+        xs ($call vn_scan ($call vnents.val (xs.tail), c, k)),
+  $case xs xs
+)
+$decl vntable $call array (nbuckets, vnents.node)
 $decl unroll_cid $func ($decl t proto_ty, $decl u0 proto_ty, $decl c 0) {
   $decl b   $call mod ($call div (c, 4), 16381)
   $decl f   $call cn_find (untable, b, c)
   $decl ret $match f (
       $case {$prop tag "cons"} ($call tval (f.head.ty)),
       $case f {
-        $decl u    $call subst_bnd (u0, 0, t)
-        $decl put  $if ($call occurs_all (t, -1)) ()
-                       ($do ($call cn_put (untable, b, $call cnent (c, u))) ())
-        $decl ret2 u
+        $decl ph   $call occurs_all (t, -1)
+        $decl g    $if ph ($call vn_scan ($call vnents.val ($call at (vntable, b)), c, t))
+                       vnents.nil
+        $decl ret2 $match g (
+            $case {$prop tag "cons"} ($call tval (g.head.ty)),
+            $case g {
+              $decl u    $call subst_bnd (u0, 0, t)
+              $decl put  $if ph
+                  ($do ($set ($call at (vntable, b)) ($call vnents.cons ($call vnent (c, t, u),
+                      $call vnents.val ($call at (vntable, b))))) ())
+                  ($do ($call cn_put (untable, b, $call cnent (c, u))) ())
+              $decl ret3 u
+            }.ret3)
       }.ret2)
 }.ret
 
@@ -2639,6 +2666,71 @@ $decl occurs_all $func ($decl t proto_ty, $decl i 0) $match t (
     $if ($call occurs_all (t.base, i)) true ($call occurs_all_props (t.props, i)),
   $case t false
 )
+
+// Whether `a` and `b` are one term with every prop's type too, which `same` leaves out: what
+// `vntable` keys a `rec` holding a placeholder by. Below a node where neither side holds a
+// placeholder anywhere (`pa`) it is `same`, as `untable` takes it; an intersection's members
+// are compared in place, so two orders of one set are a miss, never a wrong hit.
+$decl same_full_tys $func ($decl xs tys.node, $decl ys tys.node) $match xs (
+  $case {$prop tag "cons"} $match ys (
+      $case {$prop tag "cons"}
+        $if ($call same_full ($call tval (xs.head), $call tval (ys.head)))
+            ($call same_full_tys (xs.tail, ys.tail)) false,
+      $case ys false),
+  $case xs $match ys ($case {$prop tag "cons"} false, $case ys true)
+)
+$decl same_full_fields $func ($decl xs fields.node, $decl ys fields.node) $match xs (
+  $case {$prop tag "cons"} $match ys (
+      $case {$prop tag "cons"}
+        $if ($call same_full ($call tval (xs.head.ty), $call tval (ys.head.ty)))
+            ($call same_full_fields (xs.tail, ys.tail)) false,
+      $case ys false),
+  $case xs $match ys ($case {$prop tag "cons"} false, $case ys true)
+)
+$decl same_full_props $func ($decl xs props.node, $decl ys props.node) $match xs (
+  $case {$prop tag "cons"} $match ys (
+      $case {$prop tag "cons"}
+        $if ($call same_full ($call tval (xs.head.ty), $call tval (ys.head.ty)))
+            ($call same_full_props (xs.tail, ys.tail)) false,
+      $case ys false),
+  $case xs $match ys ($case {$prop tag "cons"} false, $case ys true)
+)
+// The children of two nodes `same` has called one, compared by `same_full`.
+$decl same_kids $func ($decl a proto_ty, $decl b proto_ty) $match a (
+  $case {$prop tag "block"} $match b (
+      $case {$prop tag "block"}
+        $if ($call same_full_fields (a.fields, b.fields)) ($call same_full_props (a.props, b.props))
+            false,
+      $case b false),
+  $case {$prop tag "group"} $match b (
+      $case {$prop tag "group"} $call same_full_tys (a.items, b.items), $case b false),
+  $case {$prop tag "func"} $match b (
+      $case {$prop tag "func"}
+        $if ($call same_full_tys (a.params, b.params)) ($call same_full (a.result, b.result)) false,
+      $case b false),
+  $case {$prop tag "ref"} $match b (
+      $case {$prop tag "ref"} $call same_full (a.inner, b.inner), $case b false),
+  $case {$prop tag "array"} $match b (
+      $case {$prop tag "array"} $call same_full (a.elem, b.elem), $case b false),
+  $case {$prop tag "union"} $match b (
+      $case {$prop tag "union"} $call same_full_tys (a.members, b.members), $case b false),
+  $case {$prop tag "inter"} $match b (
+      $case {$prop tag "inter"} $call same_full_tys (a.members, b.members), $case b false),
+  $case {$prop tag "over"} $match b (
+      $case {$prop tag "over"} $call same_full_tys (a.cands, b.cands), $case b false),
+  $case {$prop tag "rec"} $match b (
+      $case {$prop tag "rec"} $call same_full (a.body, b.body), $case b false),
+  $case {$prop tag "trait"} $match b (
+      $case {$prop tag "trait"} $call same_full_fields (a.members, b.members), $case b false),
+  $case {$prop tag "with"} $match b (
+      $case {$prop tag "with"}
+        $if ($call same_full (a.base, b.base)) ($call same_full_props (a.props, b.props)) false,
+      $case b false),
+  $case a true
+)
+$decl same_full $func ($decl a proto_ty, $decl b proto_ty)
+  $if ($call not ($call same (a, b))) false
+      ($if ($call or ($call has_pa (a, 0), $call has_pa (b, 0))) ($call same_kids (a, b)) true)
 
 // Whether `i` occurs in the props of `t` itself, or of a block member when `t` is a union —
 // where a prototype naming itself in a member's parameter puts it (§4.10). `occurs` cannot
