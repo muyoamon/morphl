@@ -14,7 +14,7 @@ $decl bool $union (false, true)
 
 // **Strict, not short-circuiting**: §7.1 evaluates every argument, so `$call and (p, q)`
 // evaluates `q` even when `p` is false. A guard whose second operand is only safe when the
-// first holds needs a nested `$if`.
+// first holds is `$and p q` / `$or p q` (SPEC §2.2), which short-circuit.
 $decl not $func ($decl b bool) $if b false true
 $decl and $func ($decl a bool, $decl b bool) $if a b false
 $decl or  $func ($decl a bool, $decl b bool) $if a true b

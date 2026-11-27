@@ -33,8 +33,6 @@ $decl list_dir   $primitives.list_dir
 $decl array      $primitives.array
 
 $decl not P.not
-$decl and P.and
-$decl or  P.or
 
 // Reading a value out of storage needs a value-expecting position (§5.4), so
 // each cell type gets an identity function. See BOOTSTRAP.md §7.
@@ -941,8 +939,8 @@ $decl wants $func ($decl cx proto_ctx, $decl l 0)
   $if ($call bval (cx.index))
       ($if ($call bval (cx.quiet)) false
            ($if ($call eq_str ($call sval (cx.file), $call sval (cx.ientry)))
-                ($call P.or ($call eq_int ($call ival (cx.iline), 0),
-                             $call eq_int ($call ival (cx.iline), l))) false))
+                ($or $call eq_int ($call ival (cx.iline), 0)
+                     $call eq_int ($call ival (cx.iline), l)) false))
       false
 $decl wants_at $func ($decl cx proto_ctx, $decl n Pa.proto_node)
   $call wants (cx, ($call P.span_of (n)).line)
@@ -1471,7 +1469,7 @@ $decl proj_one $func ($decl cx proto_ctx, $decl tt T.proto_ty, $decl fld "",
     $decl f   $call T.find_field (tt.members, fld)
     $decl ret $if ($call eq_str (f.name, ""))
         ($call err (cx, $call concat ("this trait has no member '", $call concat (fld, "'")), n))
-        ($if ($call P.and ($call needs_mut ($call T.tval (f.ty)), $call eq_str (tt.qual, "")))
+        ($if ($and $call needs_mut ($call T.tval (f.ty)) $call eq_str (tt.qual, ""))
              ($call err (cx, $call concat ("member '", $call concat (fld,
                  "' needs a mutable receiver, and this trait object is read-only (§4.10, §6)")),
                  n))
@@ -1572,7 +1570,7 @@ $decl note_field $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_proj
                        $call add (tg.col, $call add ($call len (tg.text), 1)), n.field, t, site)
       }.ret2 (),
       $case {$prop tag "proj_name"}
-        $if ($call P.and ($call bval (cx.ityped), $call wants (cx, n.line))) {
+        $if ($and $call bval (cx.ityped) $call wants (cx, n.line)) {
           $decl ce   $call chain_end (tg)
           $decl ret2 $if ($call lt (ce, 0)) ()
                          ($call note_lc (cx, n.line, $call add (ce, 1), n.field, t,
@@ -1712,8 +1710,8 @@ $decl index_members $func ($decl cx proto_ctx, $decl ms T.tys.node, $decl n prot
 )
 $decl index_of $func ($decl cx proto_ctx, $decl tt T.proto_ty, $decl n proto_proji) $match tt (
   $case {$prop tag "group"}
-    $if ($call and ($call lt (0, n.index), $call not ($call lt ($call T.tys.length (tt.items,
-        0), n.index))))
+    $if ($and $call lt (0, n.index) $call not ($call lt ($call T.tys.length (tt.items,
+        0), n.index)))
         ($call T.tys.nth (tt.items, $call sub (n.index, 1)))
         ($call err (cx, "group index is out of range", n)),
   $case {$prop tag "union"} ($call index_members (cx, $call T.tys.val (tt.members), n, T.t_bot)),
@@ -1724,14 +1722,14 @@ $decl infer_proj_index $func ($decl cx proto_ctx, $decl e env.node, $decl n prot
   $decl tt $call T.with_base ($call deref_ty ($call infer (cx, e, n.target)))
   $decl ret $match tt (
       $case {$prop tag "group"}
-        $if ($call and ($call lt (0, n.index), $call not ($call lt ($call T.tys.length (tt.items,
-            0), n.index))))
+        $if ($and $call lt (0, n.index) $call not ($call lt ($call T.tys.length (tt.items,
+            0), n.index)))
             ($call T.tys.nth (tt.items, $call sub (n.index, 1)))
             ($call err (cx, "group index is out of range", n)),
       // §4.8: an overload is its group of candidates, and `x.i` names one.
       $case {$prop tag "over"}
-        $if ($call and ($call lt (0, n.index), $call not ($call lt ($call T.tys.length (tt.cands,
-            0), n.index))))
+        $if ($and $call lt (0, n.index) $call not ($call lt ($call T.tys.length (tt.cands,
+            0), n.index)))
             ($call T.tys.nth (tt.cands, $call sub (n.index, 1)))
             ($call err (cx, "overload index is out of range", n)),
       $case {$prop tag "union"} ($call index_of (cx, tt, n)),
@@ -1802,7 +1800,7 @@ $decl traitsof_frame $func ($decl cx proto_ctx, $decl e env.node, $decl x Pa.pro
 // into storage implicitly. "" when the coercion is fine or is not one.
 $decl coerce_why $func ($decl x Pa.proto_node, $decl raw T.proto_ty, $decl want T.proto_ty) {
   $decl v   $call deref_ty (raw)
-  $decl ret $if ($call and ($call T.is_trait (want), $call not ($call T.is_trait (v))))
+  $decl ret $if ($and $call T.is_trait (want) $call not ($call T.is_trait (v)))
       ($match raw (
           $case {$prop tag "ref"} "",
           $case raw $match x (
@@ -1919,9 +1917,9 @@ $decl infer_impl $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form
   $decl ov  $call op (n, 2)
   $decl sp  $call P.span_of (ov)
   // Read first: typing the base or the trait may claim a receiver of its own.
-  $decl mine $call P.and ($call P.not ($call eq_str ($call sval (cx.rname), "")),
-                 $call P.and ($call eq_int ($call ival (cx.rline), sp.line),
-                             $call eq_int ($call ival (cx.rcol), sp.col)))
+  $decl mine $and $call P.not ($call eq_str ($call sval (cx.rname), ""))
+                 $and $call eq_int ($call ival (cx.rline), sp.line)
+                  $call eq_int ($call ival (cx.rcol), sp.col)
   $decl self_ph $if mine
                     ($call var_id ($call T.tval (($call lookup (e, $call sval (cx.rname))).ty))) -1
   $decl bt  $call deref_ty ($call infer (cx, e, $call op (n, 0)))
@@ -2216,7 +2214,7 @@ $decl pop_frame $func ($decl xs fframes.node) $match xs (
 
 $decl in_prog $func ($decl xs hint_list.node, $decl nm "", $decl id 0) $match xs (
   $case {$prop tag "cons"}
-    $if ($call and ($call eq_int (xs.head.j, id), $call eq_str (xs.head.key, nm))) true
+    $if ($and $call eq_int (xs.head.j, id) $call eq_str (xs.head.key, nm)) true
         ($call in_prog (xs.tail, nm, id)),
   $case xs false
 )
@@ -2232,7 +2230,7 @@ $decl callee_name $func ($decl n Pa.proto_node) $match n ($case {$prop tag "name
 
 $decl has_hint $func ($decl xs hint_list.node, $decl k "", $decl j 0) $match xs (
   $case {$prop tag "cons"}
-    $if ($call and ($call eq_str (xs.head.key, k), $call eq_int (xs.head.j, j))) true
+    $if ($and $call eq_str (xs.head.key, k) $call eq_int (xs.head.j, j)) true
         ($call has_hint (xs.tail, k, j)),
   $case xs false
 )
@@ -2251,7 +2249,7 @@ $decl route_marks $func ($decl cx proto_ctx, $decl ms T.cints.node, $decl stk ff
     $decl put  $if open ($set cx.escd ($call T.ci_union ($call T.cints.cons (m, T.cints.nil),
                    $call T.cints.val (cx.escd))))
                    ($call T.cints.val (cx.escd))
-    $decl h    $set cx.hints ($if ($call or (open, $call eq_str (fr.key, "")))
+    $decl h    $set cx.hints ($if ($or open $call eq_str (fr.key, ""))
                    ($call hint_list.val (cx.hints))
                    ($if ($call has_hint (cx.hints, fr.key, j)) ($call hint_list.val (cx.hints))
                         ($call hint_list.cons ($call hint_ent (fr.key, j), cx.hints))))
@@ -2469,9 +2467,9 @@ $decl owns_form $func ($decl cx proto_ctx, $decl e owns.node, $decl x Pa.proto_n
       ($if ($call eq_str (k, "do")) ($call owns_x (cx, e, $call op (x, 1)))
       ($if ($call eq_str (k, "match")) ($call owns_arms (cx, e, $call group_items ($call op (x, 1))))
       ($if ($call eq_str (k, "set")) ($call owns_x (cx, e, $call op (x, 1)))
-      ($if ($call P.or ($call eq_str (k, "try"), $call P.or ($call eq_str (k, "mut"),
-               $call P.or ($call eq_str (k, "const"), $call P.or ($call eq_str (k, "impl"),
-                   $call eq_str (k, "override"))))))
+      ($if ($or $call eq_str (k, "try") $or $call eq_str (k, "mut")
+               $or $call eq_str (k, "const") $or $call eq_str (k, "impl")
+                $call eq_str (k, "override"))
           ($call owns_x (cx, e, $call op (x, 0)))
       ($if ($call eq_str (k, "union"))
           ($call owns_any (cx, e, $call group_items ($call op (x, 0))))
@@ -2572,7 +2570,7 @@ $decl tail_callee_ok $func ($decl cx proto_ctx, $decl ie env.node, $decl e owns.
       ($if ($call bound_here (e, nm)) false {
          $decl f    $call lookup (ie, nm)
          $decl r    $call lookup ($call eval_env (root_env), $call Pa.ov_plain (nm))
-         $decl ret2 $if ($call and (f.ok, r.ok)) ($call T.same (f.ty, r.ty)) false
+         $decl ret2 $if ($and f.ok r.ok) ($call T.same (f.ty, r.ty)) false
        }.ret2))
 }.ret
 
@@ -2598,7 +2596,7 @@ $decl tail_check $func ($decl cx proto_ctx, $decl ie env.node, $decl e owns.node
 // `$func` is its own close's; a `$match` narrowing has its scrutinee's provenance.
 $decl fresh_x $func ($decl cx proto_ctx, $decl x Pa.proto_node)
   $if ($call is_form (x, "new")) true
-  ($if ($call P.or ($call is_form (x, "mut"), $call is_form (x, "const")))
+  ($if ($or $call is_form (x, "mut") $call is_form (x, "const"))
        ($call fresh_x (cx, $call op (x, 0)))
   ($if ($call is_form (x, "call"))
        ($call in_strs ($call strs.val (cx.ctorcalls), $call fn_key_of (cx, x)))
@@ -2638,7 +2636,7 @@ $decl set_all $func ($decl cx proto_ctx, $decl e owns.node, $decl f owns.node,
 $decl set_items $func ($decl cx proto_ctx, $decl e owns.node, $decl f owns.node,
                        $decl xs Pa.nodes.node) $match xs (
     $case {$prop tag "cons"}
-      $if ($call P.or ($call is_form (xs.head, "decl"), $call is_form (xs.head, "fwd"))) {
+      $if ($or $call is_form (xs.head, "decl") $call is_form (xs.head, "fwd")) {
         $decl nm   $call name_of ($call op (xs.head, 0))
         $decl dc   $call is_form (xs.head, "decl")
         $decl i    $if dc ($call op (xs.head, 1)) ($call Pa.n_unit (0, 0))
@@ -2672,7 +2670,7 @@ $decl set_walk $func ($decl cx proto_ctx, $decl e owns.node, $decl f owns.node,
     $case {$prop tag "proj_index"} ($call set_walk (cx, e, f, $call node_val (x.target))),
     $case {$prop tag "form"} {
       $decl k   x.keyword
-      $decl ret $if ($call P.or ($call eq_str (k, "func"), $call eq_str (k, "template"))) ()
+      $decl ret $if ($or $call eq_str (k, "func") $call eq_str (k, "template")) ()
           ($if ($call eq_str (k, "union"))
                ($call set_walk (cx, e, f,
                     $call Pa.nodes.nth ($call group_items ($call op (x, 0)), 0)))
@@ -2763,7 +2761,7 @@ $decl root_res $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_nod
       $decl f    $call lookup (e, "allocator")
       $decl ret2 $if rb false ($if f.ok ($call T.same (f.ty, T.ffi_alloc)) true)
     }.ret2
-    ($if ($call P.or ($call eq_str (n.keyword, "mut"), $call eq_str (n.keyword, "const")))
+    ($if ($or $call eq_str (n.keyword, "mut") $call eq_str (n.keyword, "const"))
          ($call root_res (cx, e, $call op (n, 0), rb, ds))
     ($if ($call eq_str (n.keyword, "if"))
          ($if ($call root_res (cx, e, $call op (n, 1), rb, ds))
@@ -2871,11 +2869,11 @@ $decl same_ctor $func ($decl cx proto_ctx, $decl e env.node, $decl b Pa.proto_no
 // call the same one (`same_ctor`).
 $decl ctor_body $func ($decl cx proto_ctx, $decl e env.node, $decl b Pa.proto_node)
   $if ($call is_form (b, "new")) true
-  ($if ($call P.or ($call is_form (b, "mut"), $call is_form (b, "const")))
+  ($if ($or $call is_form (b, "mut") $call is_form (b, "const"))
        ($call is_form ($call op (b, 0), "new"))
   ($if ($call is_form (b, "call"))
        ($call in_strs ($call strs.val (cx.ctorcalls), $call fn_key_of (cx, b)))
-  ($if ($call P.or ($call is_form (b, "if"), $call is_form (b, "match")))
+  ($if ($or $call is_form (b, "if") $call is_form (b, "match"))
        ($call not ($call eq_str ($call same_ctor (cx, e, b), "")))
        false)))
 
@@ -2900,7 +2898,7 @@ $decl ctor_choice $func ($decl cx proto_ctx, $decl e env.node, $decl b Pa.proto_
 // which carries no deferral (§4.15a).
 $decl ctor_new $func ($decl b Pa.proto_node)
   $if ($call is_form (b, "new")) ($call op (b, 0))
-  ($if ($call P.or ($call is_form (b, "mut"), $call is_form (b, "const")))
+  ($if ($or $call is_form (b, "mut") $call is_form (b, "const"))
        ($call ctor_new ($call op (b, 0))) ($call Pa.n_unit (0, 0)))
 
 // §4.15a: a constructed block's deferrals run after the constructor has returned, so a name
@@ -2926,7 +2924,7 @@ $decl dfr_names $func ($decl cx proto_ctx, $decl e env.node, $decl xs Pa.pstrs.n
 $decl item_names $func ($decl xs Pa.nodes.node, $decl acc Pa.pstrs.node) $match xs (
   $case {$prop tag "cons"}
     $call item_names ($call Pa.nodes.val (xs.tail),
-        $if ($call P.or ($call is_form (xs.head, "decl"), $call is_form (xs.head, "fwd")))
+        $if ($or $call is_form (xs.head, "decl") $call is_form (xs.head, "fwd"))
             ($call Pa.pstrs.cons ($call name_of ($call op (xs.head, 0)), acc)) acc),
   $case xs acc
 )
@@ -3056,7 +3054,7 @@ $decl arg_escapes_at $func ($decl cx proto_ctx, $decl e env.node, $decl x Pa.pro
     $decl raw T.proto_ty, $decl want T.proto_ty, $decl i 0, $decl marks P.boolean, $decl lim 0) {
   $decl v   $call deref_ty (raw)
   $decl fb  $if ($call T.frame_bound (raw, 0)) true
-                ($if ($call and ($call T.is_trait (want), $call not ($call T.is_trait (v))))
+                ($if ($and $call T.is_trait (want) $call not ($call T.is_trait (v)))
                      ($call traitsof_frame (cx, e, x, raw)) false)
   $decl ret $if fb
       ($call err (cx, $call concat ("argument ", $call concat ($call int_to_str (i),
@@ -3204,7 +3202,7 @@ $decl storage_defer $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_f
 // (not in `nonroot`) and is one lowering can ask (`root_callee`); a local, from its mark.
 $decl is_alloc_init $func ($decl n Pa.proto_node)
   $if ($call is_form (n, "alloc")) true
-      ($if ($call P.or ($call is_form (n, "mut"), $call is_form (n, "const")))
+      ($if ($or $call is_form (n, "mut") $call is_form (n, "const"))
            ($call is_form ($call op (n, 0), "alloc")) false)
 // A callee whose facts lowering reads (`call_root`): a global, or a member of a module —
 // `M.f`, or `f` inside its module, which is a global there. A local function's type is
@@ -3327,12 +3325,12 @@ $decl infer_set $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form)
         // must be referable, and storage that outlives its frame (§5.3a) cannot hold one that
         // refers to frame storage.
         $decl cw   $call coerce_why (x, raw, tgt.inner)
-        $decl fr   $call P.and ($call P.not ($call T.is_trait (val)),
-                       $call traitsof_frame (cx, e, x, raw))
+        $decl fr   $and $call P.not ($call T.is_trait (val))
+                       $call traitsof_frame (cx, e, x, raw)
         // §5.3a's A0: a trait object referring to frame storage is a place. Allocated
         // storage outlives every frame, and at the top level there is no close to decide it
         // at, so both refuse it here; into a frame's storage it is `set_walk`'s question.
-        $decl tf   $call P.and ($call T.is_trait (tgt.inner), fr)
+        $decl tf   $and $call T.is_trait (tgt.inner) fr
         $decl late $if tf ($if ($call T.is_alloc (tgt.kind)) false
                               ($call lt (0, $call ival (cx.fdepth)))) false
         $decl rec  $if late ($set cx.settrait ($call strs.cons ($call fn_key_of (cx, x),
@@ -3354,7 +3352,7 @@ $decl infer_set $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form)
         ($do ($if ($call T.is_alloc (tgt.kind))
                  ($call escapes (cx, val, "this value", n)) ($call note_set (cx, val, n)))
         ($if ($call T.sub ($if ($call T.is_trait (tgt.inner)) raw val, tgt.inner)) val
-            ($if ($call or ($call has_free_var (val), $call has_free_var (tgt.inner)))
+            ($if ($or $call has_free_var (val) $call has_free_var (tgt.inner))
                 ($do ($call defer_check (cx, val, tgt.inner, "cannot write ", n)) val)
                 ($call err (cx, $call concat ("cannot write ", $call concat ($call T.show (val),
                              $call concat (" into storage of ", $call T.show (tgt.inner)))), n))))))
@@ -3517,9 +3515,9 @@ $decl fwd_follow $func ($decl c Pa.proto_node, $decl pend Pa.pstrs.node, $decl f
       ($call fwd_reach ($call op (c, 1), pend, fns, $call Pa.bound_names (c, bound), st, via)) {
         $decl nm $call name_of (c)
         $decl f  $call find_fnlit (fns, nm)
-        $decl go $call and ($call not ($call eq_str (f.name, "")),
-                 $call and ($call not ($call Pa.mem_pstr (bound, nm)),
-                            $call not ($call Pa.mem_pstr (st.seen, nm))))
+        $decl go $and $call not ($call eq_str (f.name, ""))
+                 $and $call not ($call Pa.mem_pstr (bound, nm))
+                      $call not ($call Pa.mem_pstr (st.seen, nm))
         $decl ret $if go
             ($do ($set st.seen ($call Pa.pstrs.cons (nm, st.seen)))
                  ($call fwd_reach ($call op (f.lit, 1), pend, fns,
@@ -3538,8 +3536,8 @@ $decl fwd_reach_call $func ($decl c Pa.proto_node, $decl ops Pa.nodes.node,
 $decl fwd_reach $func ($decl n Pa.proto_node, $decl pend Pa.pstrs.node, $decl fns fnlit_list.node,
                        $decl bound Pa.pstrs.node, $decl st proto_fwd_st, $decl via "") $match n (
   $case {$prop tag "name"}
-    $if ($call and ($call Pa.mem_pstr (pend, n.text), $call not ($call Pa.mem_pstr (bound,
-        n.text))))
+    $if ($and $call Pa.mem_pstr (pend, n.text) $call not ($call Pa.mem_pstr (bound,
+        n.text)))
         ($call fwd_hit (n.text, via)) no_hit,
   $case {$prop tag "group"}      ($call fwd_reach_list (n.items, pend, fns, bound, st, via)),
   $case {$prop tag "block"}      ($call fwd_reach_list (n.items, pend, fns, bound, st, via)),
@@ -3603,10 +3601,10 @@ $decl check_fwd_go $func ($decl cx proto_ctx, $decl items Pa.nodes.node, $decl f
     $decl nm $call binder_name (it)
     $decl k  $call binder_kind (it)
     // A `$defer` runs when the block is done (§4.15a), after every completion in it.
-    $decl live $call and ($call not ($call eq_str (k, "fwd")),
-               $call and ($call not ($call eq_str (k, "prop")),
-               $call and ($call not ($call is_form (it, "defer")),
-                          $call lt (0, $call Pa.pstrs.length (pend, 0)))))
+    $decl live $and $call not ($call eq_str (k, "fwd"))
+               $and $call not ($call eq_str (k, "prop"))
+               $and $call not ($call is_form (it, "defer"))
+                    $call lt (0, $call Pa.pstrs.length (pend, 0))
     $decl e    $if ($call eq_str (k, "decl")) ($call op (it, 1)) it
     $decl h    $if live
         ($call fwd_reach (e, pend, fns, $call Pa.bound_names (e, Pa.pstrs.nil), $call fwd_st (),
@@ -3747,7 +3745,7 @@ $decl takes_ref $func ($decl p0 T.proto_ty) {
                       $case p false)
 }.ret
 $decl arg_as $func ($decl p T.proto_ty, $decl raw T.proto_ty)
-  $if ($call or ($call takes_ref (p), $call T.is_trait (p))) raw ($call deref_ty (raw))
+  $if ($or $call takes_ref (p) $call T.is_trait (p)) raw ($call deref_ty (raw))
 
 $fwd over_fits
 
@@ -3758,7 +3756,7 @@ $decl arg_fits $func ($decl p T.proto_ty, $decl raw T.proto_ty) {
   $decl a   $call arg_as (p, raw)
   $decl ret $if ($call has_free_var (a)) true
       ($if ($call T.sub (a, p)) true
-      ($if ($call and ($call is_over (a), $call not ($call is_over (p))))
+      ($if ($and $call is_over (a) $call not ($call is_over (p)))
            ($call over_fits (p, a)) false))
 }.ret
 
@@ -3899,7 +3897,7 @@ $decl check_one $func ($decl cx proto_ctx, $decl e env.node, $decl p T.proto_ty,
   $decl at0 $call arg_as (p, raw)
   // §4.8: an overload passed where one type is expected resolves to the first
   // candidate the parameter accepts; passed to an overload parameter it stays one.
-  $decl at  $if ($call and ($call is_over (at0), $call not ($call is_over (p))))
+  $decl at  $if ($and $call is_over (at0) $call not ($call is_over (p)))
                 ($match at0 (
                     $case {$prop tag "over"} ($call cand_for ($call T.tys.val (at0.cands), p)),
                     $case at0 at0))
@@ -3910,8 +3908,8 @@ $decl check_one $func ($decl cx proto_ctx, $decl e env.node, $decl p T.proto_ty,
   // A value coerced to a trait object passes the object, which refers to the value's own
   // storage (`tobj_of`): frame-bound as `traitsof_frame` says, and own as `owns_arg` says.
   $decl tco $if ($call T.is_trait (p))
-                ($call P.and ($call not ($call T.is_trait ($call deref_ty (raw))),
-                              $match raw ($case {$prop tag "ref"} false, $case raw true)))
+                ($and $call not ($call T.is_trait ($call deref_ty (raw)))
+                      $match raw ($case {$prop tag "ref"} false, $case raw true))
                 false
   $decl pl  $if tco
                 ($if ($call traitsof_frame (cx, e, x, raw))
@@ -3929,7 +3927,7 @@ $decl check_one $func ($decl cx proto_ctx, $decl e env.node, $decl p T.proto_ty,
   // Asked of the raw type, a `$call cons ($call at (a, i), acc)` lent its result the
   // array's frame and refused passing it on. A trait object read out of storage is a copy
   // too (§6 makes one over storage only of what is not one already, as `note_barg` asks).
-  $decl as  $if ($call and ($call T.is_trait (p), $call T.is_trait ($call deref_ty (raw))))
+  $decl as  $if ($and $call T.is_trait (p) $call T.is_trait ($call deref_ty (raw)))
                 ($call deref_ty (raw)) ($call arg_as (p, raw))
   $decl ae  $if ($call T.ci_mem (es, $call sub (i, 1)))
                 ($call arg_escapes (cx, e, x, as, p, i)) raw
@@ -3956,7 +3954,7 @@ $decl check_one $func ($decl cx proto_ctx, $decl e env.node, $decl p T.proto_ty,
       // §5.5: a constraint on an unresolved `R` is checked after the knot is tied, not
       // now — otherwise every call inside a recursive group would fail against its own
       // placeholder.
-      ($if ($call or ($call has_free_var (at), $call has_free_var (p)))
+      ($if ($or $call has_free_var (at) $call has_free_var (p))
           ($do ($call defer_check (cx, at, p, why, x)) true)
           ($do ($call T.explain (at, p))
                ($do ($call err (cx, $call concat (why, $call concat ($call T.show (at),
@@ -4138,11 +4136,11 @@ $decl infer_call_std $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_
 // marker, so a user's own `unbox` shadows it as it shadows any other name; `$primitives.unbox`
 // and the others are the intrinsic wherever they are written (§2.1).
 $decl ffi_member $func ($decl nm "")
-  $if ($call P.or ($call P.or ($call eq_str (nm, "box_ptr"),
-                              $call P.or ($call eq_str (nm, "unbox"), $call eq_str (nm, "array_ptr"))),
-                  $call P.or ($call eq_str (nm, "array"),
-                              $call P.or ($call eq_str (nm, "size_of"),
-                                          $call eq_str (nm, "array_view"))))) nm ""
+  $if ($or $or $call eq_str (nm, "box_ptr")
+               $or $call eq_str (nm, "unbox") $call eq_str (nm, "array_ptr")
+           $or $call eq_str (nm, "array")
+              $or $call eq_str (nm, "size_of")
+                  $call eq_str (nm, "array_view")) nm ""
 // The intrinsic a marker type stands for, or "".
 $decl ffi_marker $func ($decl t T.proto_ty)
   $if ($call T.same (t, T.ffi_box)) "box_ptr"
@@ -4211,7 +4209,7 @@ $decl want_int $func ($decl cx proto_ctx, $decl t T.proto_ty, $decl what "", $de
 // `at (a, i)` is the element's storage, `&mut T`; `alen (a)` and `array_ptr (a)` are `Int`.
 $decl infer_arr $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form, $decl w "",
                        $decl args Pa.nodes.node, $decl na 0) {
-  $decl need $if ($call or ($call eq_str (w, "array"), $call eq_str (w, "at"))) 2 1
+  $decl need $if ($or $call eq_str (w, "array") $call eq_str (w, "at")) 2 1
   $decl ret  $if ($call not ($call eq_int (na, need)))
       ($call err (cx, $call concat (w, $call concat (" takes ", $call concat ($call int_to_str (need),
           $if ($call eq_int (need, 1)) " argument" " arguments"))), n))
@@ -4264,7 +4262,7 @@ $decl infer_aview $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_for
 $decl infer_ffi $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form, $decl w "") {
   $decl args $call group_items ($call op (n, 1))
   $decl na   $call Pa.nodes.length (args, 0)
-  $decl ret  $if ($call P.or ($call eq_str (w, "size_of"), $call eq_str (w, "array_view")))
+  $decl ret  $if ($or $call eq_str (w, "size_of") $call eq_str (w, "array_view"))
       ($call infer_aview (cx, e, n, w, args, na))
       ($if ($if ($call eq_str (w, "box_ptr")) false ($call not ($call eq_str (w, "unbox"))))
       ($call infer_arr (cx, e, n, w, args, na))
@@ -4414,7 +4412,7 @@ $decl infer_arms $func ($decl cx proto_ctx, $decl e env.node, $decl scrut Pa.pro
     $decl tok $if tro ($call T.sub (st, pt)) false
     $decl tck $if tro
         ($if tok
-             ($if ($call or ($call Pa.nodes.is_nil (rest), $call T.same (pt, st))) 0
+             ($if ($or $call Pa.nodes.is_nil (rest) $call T.same (pt, st)) 0
                   ($do ($call err (cx, "this arm always matches a trait object (§4.7), so the arms after it cannot be reached", a)) 0))
              ($do ($call err (cx, "a trait object is not inspected (§4.7): this pattern is not a supertype of its trait, so the arm can never match; match on a union holding it, or ask it through a member", a)) 0))
         0
@@ -4643,8 +4641,8 @@ $decl lint_arity_one $func ($decl cx proto_ctx, $decl ones T.tys.node, $decl r p
   $case {$prop tag "cons"} {
     $decl b1   $call first_bound (cx, $call rec_of (cx, $call T.tval (ones.head)))
     $decl b2   $call first_bound (cx, r)
-    $decl kn   $call P.not ($call P.or ($call T.same (b1, T.t_bot), $call T.same (b2, T.t_bot)))
-    $decl hit  $if kn ($call P.or ($call T.sub (b1, b2), $call T.sub (b2, b1))) false
+    $decl kn   $call P.not ($or $call T.same (b1, T.t_bot) $call T.same (b2, T.t_bot))
+    $decl hit  $if kn ($or $call T.sub (b1, b2) $call T.sub (b2, b1)) false
     $decl ret  $if hit ($call err (cx, $call arity_msg ($call strs.length (r.generics, 0)), n))
                    ($call lint_arity_one (cx, $call T.tys.val (ones.tail), r, n))
   }.ret,
@@ -4705,7 +4703,7 @@ $decl bounds_cover $func ($decl cx proto_ctx, $decl a proto_tmpl, $decl b proto_
       $case {$prop tag "cons"} {
         $decl ta   $call bound_of (cx, a, xs.head)
         $decl tb   $call bound_of (cx, b, ys.head)
-        $decl ret2 $if ($call P.or ($call T.same (ta, T.t_bot), $call T.same (tb, T.t_bot))) false
+        $decl ret2 $if ($or $call T.same (ta, T.t_bot) $call T.same (tb, T.t_bot)) false
             ($if ($call T.sub (tb, ta))
                  ($call bounds_cover (cx, a, b, $call Pa.nodes.val (xs.tail),
                       $call Pa.nodes.val (ys.tail)))
@@ -4785,9 +4783,9 @@ $decl ctg_fix $func ($decl cx proto_ctx, $decl e env.node, $decl own 0, $decl gs
                      $decl body Pa.proto_node, $decl cur Pa.ctgs.node, $decl k 0) {
   $decl rs $func ($decl x Pa.proto_node) $call ctg_target (cx, e, own, gs, cur, x)
   $decl nx $call Pa.ct_generics (body, gs, rs)
-  $decl ret $if ($call or ($call eq_int ($call Pa.ctgs.length (nx, 0), $call Pa.ctgs.length (cur,
-      0)),
-                          $call lt (k, 1)))
+  $decl ret $if ($or $call eq_int ($call Pa.ctgs.length (nx, 0), $call Pa.ctgs.length (cur,
+      0))
+                     $call lt (k, 1))
       nx ($call ctg_fix (cx, e, own, gs, body, nx, $call sub (k, 1)))
 }.ret
 
@@ -5070,8 +5068,8 @@ $decl subst_ct $func ($decl body Pa.proto_node, $decl gs strs.node, $decl args P
   $case {$prop tag "cons"} $match args (
     $case {$prop tag "cons"}
       $call subst_ct (
-          $if ($call and ($call not ($call eq_str ($call Pa.ctg_prop (cg, gs.head), "")),
-                          $call not ($call eq_str ($call Pa.lit_key (args.head), ""))))
+          $if ($and $call not ($call eq_str ($call Pa.ctg_prop (cg, gs.head), ""))
+                    $call not ($call eq_str ($call Pa.lit_key (args.head), "")))
               ($call Pa.subst_lit (body, gs.head, args.head)) body,
           gs.tail, $call Pa.nodes.val (args.tail), cg),
     $case args body),
@@ -5111,8 +5109,8 @@ $decl check_bounds $func ($decl cx proto_ctx, $decl benv env.node, $decl gs strs
         $decl bt   $if ($call is_unit_node (b)) T.t_bot
                        ($call deref_ty ($call type_only (cx, benv, b)))
         $decl live $if ($call is_unit_node (b)) false
-                       ($call not ($call or ($call has_free_var (ats.head),
-                                            $call has_free_var (bt))))
+                       ($call not ($or $call has_free_var (ats.head)
+                                       $call has_free_var (bt)))
         $decl ok   $if live ($call T.sub (ats.head, bt)) true
         $decl say  $if ok T.t_unit
             ($do ($call T.explain (ats.head, bt))
@@ -5158,7 +5156,7 @@ $decl gen_shared $func ($decl e env.node, $decl gs strs.node, $decl ats T.tys.no
           $case {$prop tag "over"} true,
           $case at false)
       $decl ct  $call not ($call eq_str ($call Pa.ctg_prop (cg, gs.head), ""))
-      $decl e2  $if ($call P.or (tm, ct)) e ($call bind (e, $call gv_mark (gs.head), T.t_unit))
+      $decl e2  $if ($or tm ct) e ($call bind (e, $call gv_mark (gs.head), T.t_unit))
       $decl ret $call gen_shared (e2, gs.tail, ats.tail, cg)
     }.ret,
     $case ats e),
@@ -5742,7 +5740,7 @@ $decl tmpl_in_all $func ($decl xs Pa.nodes.node) $match xs (
 )
 $decl tmpl_in $func ($decl n Pa.proto_node) $match n (
   $case {$prop tag "form"}
-    $if ($call P.or ($call eq_str (n.keyword, "template"), $call eq_str (n.keyword, "override")))
+    $if ($or $call eq_str (n.keyword, "template") $call eq_str (n.keyword, "override"))
         true ($call tmpl_in_all ($call Pa.nodes.val (n.operands))),
   $case {$prop tag "group"}      $call tmpl_in_all ($call Pa.nodes.val (n.items)),
   $case {$prop tag "block"}      $call tmpl_in_all ($call Pa.nodes.val (n.items)),
@@ -5868,8 +5866,8 @@ $decl load_go $func ($decl cx proto_ctx, $decl key "", $decl nm "", $decl n Pa.p
           // never inferred. A miss infers it and writes the interface for next
           // time. `cacheable` excludes `prelude`, whose `$template` makes its
           // interface its body (§10.7).
-          $decl ok  $call and ($call cache_on (cx),
-                        $call cacheable (key, $call Pa.nodes.val (p.exprs)))
+          $decl ok  $and $call cache_on (cx)
+                        $call cacheable (key, $call Pa.nodes.val (p.exprs))
           // The imports first, whether or not this module is cacheable: they are
           // what the key is made of, and inferring this body would load them
           // anyway.
@@ -6404,7 +6402,7 @@ $decl ct_args_why $func ($decl cx proto_ctx, $decl pe env.node, $decl xs Pa.node
 
 $decl ct_form_why $func ($decl cx proto_ctx, $decl pe env.node, $decl n proto_form) {
   $decl k n.keyword
-  $decl ret $if ($call or ($call eq_str (k, "func"), $call eq_str (k, "template"))) ""
+  $decl ret $if ($or $call eq_str (k, "func") $call eq_str (k, "template")) ""
     // §4.8a: the first member is the value; the rest are type-only (§5.7).
     ($if ($call eq_str (k, "union"))
          ($call ct_why (cx, pe, $call Pa.nodes.nth ($call Pa.group_list ($call op (n, 0)), 0)))
@@ -6592,7 +6590,7 @@ $decl gp_keep $func ($decl cx proto_ctx, $decl id 0, $decl ds Pa.diags.node) $ma
 // candidate a `$func` that names the receiver as a lone member does, the overload resolved
 // at the call and the receiver passed to the candidate it chose.
 $decl is_member_init $func ($decl n Pa.proto_node)
-  $call P.or ($call is_form (n, "func"), $call is_form (n, "overload"))
+  $or $call is_form (n, "func") $call is_form (n, "overload")
 
 // The type of one prop. §4.10: the initializer sees other props and enclosing
 // scopes, but *not* ordered siblings — hence the prop-only environment.
@@ -6715,8 +6713,8 @@ $decl infer_fwd_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl all Pa.
 
 $decl find_completing $func ($decl items Pa.nodes.node, $decl nm "") $match items (
   $case {$prop tag "cons"}
-    $if ($call and ($call is_form (items.head, "decl"),
-                    $call eq_str ($call name_of ($call op (items.head, 0)), nm)))
+    $if ($and $call is_form (items.head, "decl")
+              $call eq_str ($call name_of ($call op (items.head, 0)), nm))
         items.head
         ($call find_completing (items.tail, nm)),
   $case items Pa.proto_node
@@ -6813,7 +6811,7 @@ $decl infer_items $func ($decl cx proto_ctx, $decl s proto_bst, $decl pe env.nod
 $decl recheck_one $func ($decl cx proto_ctx, $decl d proto_def, $decl rs T.vsubs.node) {
   $decl a $call subst_all (d.sub, rs)
   $decl b $call subst_all (d.sup, rs)
-  $decl ret $if ($call or ($call has_free_var (a), $call has_free_var (b)))
+  $decl ret $if ($or $call has_free_var (a) $call has_free_var (b))
       // Still unresolved: it belongs to an enclosing knot, so hand it on.
       ($set cx.defer ($call def_list.cons ($call def_ent (d.line, d.col, d.msg, a, b),
                                            $call eval_defer (cx.defer))))
@@ -6913,7 +6911,7 @@ $decl recv_one $func ($decl cx proto_ctx, $decl pe env.node, $decl it Pa.proto_n
   $decl rpe  $call bind (pe, rn, $call T.t_ref ("const", bt))
   $decl ty0  $call recv_init_ty (cx, rpe, nm, init, dpe, rn)
   $decl bad  $call lt ($call Pa.diags.length (e0, 0), $call Pa.diags.length (cx.errs, 0))
-  $decl ty   $if ($call and (bad, mutok)) {
+  $decl ty   $if ($and bad mutok) {
     $decl back $do ($call errs_back (cx, e0, k0)) ($do ($call notes_put (cx, nt0))
                    ($set cx.memo ($call memo_back (cx, $call bval (cx.quiet), mm0, lq0))))
     $decl mpe  $call bind (pe, rn, $call T.t_ref ("mut", bt))
@@ -6982,7 +6980,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl uniq   $call check_unique (cx, items, ix_nil, "bound in this block")
   $decl fwdr   $call check_fwd_reads (cx, items)
   $decl oaf    $call bval (cx.atfile)
-  $decl saf    $set cx.atfile ($call P.and ($call eq_int (x.line, 0), $call eq_int (x.col, 0)))
+  $decl saf    $set cx.atfile ($and $call eq_int (x.line, 0) $call eq_int (x.col, 0))
   // A block of many props — a template's body — binds each with its marks before any item,
   // and every prop body reads past them, so they are indexed (`ix_after`) as a file is.
   $decl pe0    $if ($call props_at_least (items, 10))
@@ -6990,9 +6988,9 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
                    ($call prebind_props (cx, items, e0))
   // §4.10: the block a `$decl` is declaring claims its receiver, and only that block —
   // a block nested inside it has a span of its own.
-  $decl mine   $call P.and ($call P.not ($call eq_str ($call sval (cx.rname), "")),
-                   $call P.and ($call eq_int ($call ival (cx.rline), x.line),
-                               $call eq_int ($call ival (cx.rcol), x.col)))
+  $decl mine   $and $call P.not ($call eq_str ($call sval (cx.rname), ""))
+                   $and $call eq_int ($call ival (cx.rline), x.line)
+                    $call eq_int ($call ival (cx.rcol), x.col)
   $decl rn     $if mine ($call sval (cx.rname)) ""
   $decl rq     $call sval (cx.rqual)
   // Design point 7: this block's `$traitsof rn` is a placeholder until the block is done.
@@ -7006,8 +7004,8 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl su1    $set cx.stuse ($if ($call eq_str (rn, "")) so_u false)
   $decl sb1    $set cx.stblk ($if ($call eq_str (rn, "")) so_b T.t_bot)
   // Read now: typing the items may reach another `$impl`, which sets these afresh.
-  $decl isimp  $call P.and ($call eq_int ($call ival (cx.rbline), x.line),
-                   $call eq_int ($call ival (cx.rbcol), x.col))
+  $decl isimp  $and $call eq_int ($call ival (cx.rbline), x.line)
+                   $call eq_int ($call ival (cx.rbcol), x.col)
   $decl rbase  $call T.tval (cx.rbase)
   $decl isov   $call bval (cx.rbov)
   // Restored, not cleared: this block may itself sit inside a quiet pass — a member's
@@ -7228,7 +7226,7 @@ $decl infer_form $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form
       $decl ret2 $if ($call alloc_ctor (cx, $call op (n, 0))) ($call T.to_alloc (r0))
                      ($call T.t_ref_k ("", v, T.k_alloc))
     }.ret2
-    ($if ($call or ($call eq_str (k, "mut"), $call eq_str (k, "const")))
+    ($if ($or $call eq_str (k, "mut") $call eq_str (k, "const"))
                                      ($call infer_mut (cx, e, n, k))
     ($if ($call eq_str (k, "set"))   ($call infer_set (cx, e, n))
     ($if ($call eq_str (k, "func"))  ($call infer_func (cx, e, n))
@@ -7341,8 +7339,8 @@ $decl dry_scan $func ($decl cx proto_ctx, $decl xs tmpl_list.node, $decl seen Pa
   $case {$prop tag "cons"} {
     $decl r   xs.head
     $decl k   $call dry_key (r)
-    $decl ret $if ($call and ($call eq_str (r.file, $call sval (cx.ientry)),
-                             $call not ($call Pa.mem_pstr (seen, k))))
+    $decl ret $if ($and $call eq_str (r.file, $call sval (cx.ientry))
+                        $call not ($call Pa.mem_pstr (seen, k)))
                   ($do ($call dry_one (cx, r))
                        ($call dry_scan (cx, $call eval_tmpls (cx.tmpls), $call Pa.pstrs.cons (k,
                            seen))))

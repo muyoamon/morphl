@@ -700,8 +700,8 @@ $decl mk_fold $func ($decl ps strs.node, $decl memo mk_ents.node, $decl h 0) $ma
 // which `check` refuses anyway, ends.
 $decl mk_go $func ($decl p "", $decl base "", $decl rs strs.node, $decl h0 0, $decl vis strs.node,
                    $decl memo mk_ents.node)
-  $if ($call P.or ($call P.not ($call mk_ents.is_nil ($call mk_find (memo, p))),
-                   $call mem (vis, p)))
+  $if ($or $call P.not ($call mk_ents.is_nil ($call mk_find (memo, p)))
+           $call mem (vis, p))
       memo {
     $decl rf   $call read_file (p)
     $decl t    $match rf ($case {$prop tag "some"} rf.v, $case rf "")
@@ -731,7 +731,7 @@ $decl ec_de $func ($decl s "", $decl i 0, $decl acc IR.ofiles.node)
       $decl k    $call str_to_int ($call slice (s, $call add (a, 1), b))
       $decl e    $match k ($case {$prop tag "some"} ($call add ($call add (b, 1), k.v)),
                            $case k -1)
-      $decl ret3 $if ($call P.or ($call lt (e, 0), $call lt ($call len (s), e))) IR.ofiles.nil
+      $decl ret3 $if ($or $call lt (e, 0) $call lt ($call len (s), e)) IR.ofiles.nil
           ($call ec_de (s, e, $call IR.ofiles.cons ($call IR.ofile ($call slice (s, i, a),
               $call slice (s, $call add (b, 1), e)), acc)))
     }.ret3
@@ -758,7 +758,7 @@ $decl ec_hits $func ($decl ec no_ec, $decl ks mk_ents.node, $decl acc proto_hr) 
 $decl of_mod $func ($decl p "", $decl m "") {
   $decl pre $call concat (m, ".")
   $decl ret $if ($call eq_str (p, $call concat (m, ".c"))) true
-      ($if ($call P.and ($call starts_with (p, pre), $call ends_with (p, ".c")))
+      ($if ($and $call starts_with (p, pre) $call ends_with (p, ".c"))
            ($call I.all_digits ($call slice (p, $call len (pre), $call sub ($call len (p), 2)), 0))
            false)
 }.ret
@@ -779,7 +779,7 @@ $decl ec_store $func ($decl ec no_ec, $decl ks mk_ents.node, $decl hs C.ehits.no
     $match ks (
   $case {$prop tag "cons"} {
     $decl m   ks.head.name
-    $decl os  $if ($call P.or ($call hit_of (hs, m), $call mem (dirty, m))) IR.ofiles.nil
+    $decl os  $if ($or $call hit_of (hs, m) $call mem (dirty, m)) IR.ofiles.nil
                   ($call mod_outs (fs, m, IR.ofiles.nil))
     $decl w   $if ($call IR.ofiles.is_nil (os)) false {
       $decl wr   $call write_file ($call ec_file (ec, ks.head.key),
@@ -850,7 +850,7 @@ $decl proto_lg $call lr_got (C.lcrecs.nil, strs.nil, strs.nil)
 // (`text_imports`), which takes an `$import` in a comment too, so one can name the module itself.
 $decl all_in $func ($decl xs strs.node, $decl ys strs.node, $decl me "") $match xs (
   $case {$prop tag "cons"}
-    $if ($call P.or ($call eq_str (xs.head, me), $call mem (ys, xs.head)))
+    $if ($or $call eq_str (xs.head, me) $call mem (ys, xs.head))
         ($call all_in ($call strs.val (xs.tail), ys, me)) false,
   $case xs true
 )
@@ -889,8 +889,8 @@ $decl lr_store $func ($decl ec no_ec, $decl ks mk_ents.node, $decl got strs.node
     $match ks (
   $case {$prop tag "cons"} {
     $decl e   ks.head
-    $decl r   $if ($call P.or ($call mem (got, e.path),
-                               $call P.not ($call mem (outs, $call ec_name (e.key)))))
+    $decl r   $if ($or $call mem (got, e.path)
+                       $call P.not ($call mem (outs, $call ec_name (e.key))))
                   C.lcrecs.nil ($call lr_find (rs, e.path))
     $decl w   $match r (
         $case {$prop tag "cons"}
@@ -1357,7 +1357,7 @@ $decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots
         $decl sum  $call self_sum (r)
         $decl k    $call compile_objs (entry, roots, lv, exe, obj, cc, $call iface_dir (r), pipe,
                        v, own, key, $call ecx (obj, roots, sum,
-                           $call P.and (ec, $call P.not ($call lt (sum, 0)))))
+                           $and ec $call P.not ($call lt (sum, 0))))
         $decl g    $if ($call eq_str (k.msg, "")) ()
             ($call fail ($call concat ("mplc build: ", $call concat (nm,
                 $call concat (": ", k.msg)))))

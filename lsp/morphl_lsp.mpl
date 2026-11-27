@@ -263,7 +263,7 @@ $decl own $func ($decl s "")
 $decl more $func () {
   $decl n   $call I.c_read (0, inbuf, 65536)
   $decl ret $if ($call lt (0, n)) ($do ($call carry.write ($call $primitives.view (inbuf, n))) true)
-      ($if ($call Co.and ($call lt (n, 0), $call eq ($call errno (), e_intr))) ($call more ())
+      ($if ($and $call lt (n, 0) $call eq ($call errno (), e_intr)) ($call more ())
            false)
 }.ret
 
@@ -278,7 +278,7 @@ $decl read_head $func () {
 // Whether `h` starts with `k` from byte `i`, an ASCII capital in `h` read as small, as header
 // names are compared (RFC 9110); `k` is small already.
 $decl small $func ($decl c 0)
-  $if ($call Co.and ($call lt (64, c), $call lt (c, 91))) ($call add (c, 32)) c
+  $if ($and $call lt (64, c) $call lt (c, 91)) ($call add (c, 32)) c
 $decl starts_nocase $func ($decl h "", $decl k "", $decl i 0)
   $if ($call lt (i, $call len (k)))
       ($if ($call lt (i, $call len (h)))
@@ -400,13 +400,13 @@ $decl hex2 $func ($decl s "", $decl i 0)
   $if ($call lt ($call len (s), $call add (i, 2))) -1 {
     $decl hi   $call J.hex_val ($call byte (s, i))
     $decl lo   $call J.hex_val ($call byte (s, $call add (i, 1)))
-    $decl ret2 $if ($call Co.or ($call lt (hi, 0), $call lt (lo, 0))) -1
+    $decl ret2 $if ($or $call lt (hi, 0) $call lt (lo, 0)) -1
                    ($call add ($call mul (hi, 16), lo))
   }.ret2
 
 // The byte the escape `%XX` at `i` stands for, or -1 when there is none there.
 $decl esc_byte $func ($decl s "", $decl i 0)
-  $if ($call Co.and ($call lt (i, $call len (s)), $call eq ($call byte (s, i), 37)))
+  $if ($and $call lt (i, $call len (s)) $call eq ($call byte (s, i), 37))
       ($call hex2 (s, $call add (i, 1))) -1
 
 // A URI's escapes are bytes (RFC 3986), and a `Str` is UTF-8 (§3.1): a code point past
@@ -416,7 +416,7 @@ $decl esc_byte $func ($decl s "", $decl i 0)
 $decl utf8_go $func ($decl s "", $decl i 0, $decl k 0, $decl acc 0)
   $if ($call eq (k, 0)) { $decl cp acc  $decl next i } {
     $decl c    $call esc_byte (s, i)
-    $decl ret2 $if ($call Co.and ($call lt (127, c), $call lt (c, 192)))
+    $decl ret2 $if ($and $call lt (127, c) $call lt (c, 192))
                    ($call utf8_go (s, $call add (i, 3), $call sub (k, 1),
                                    $call add ($call mul (acc, 64), $call sub (c, 128))))
                    { $decl cp -1  $decl next i }
@@ -431,9 +431,9 @@ $decl utf8_at $func ($decl s "", $decl i 0, $decl c 0) {
   $decl r   $if ($call eq (w, 0)) { $decl cp -1  $decl next i }
                 ($call utf8_go (s, $call add (i, 3), $call sub (w, 1),
                     $call band (c, $if ($call eq (w, 2)) 31 ($if ($call eq (w, 3)) 15 7))))
-  $decl ok  $call Co.and ($call Co.not ($call lt (r.cp, lo)),
-                $call Co.and ($call lt (r.cp, 1114112),
-                    $call Co.not ($call Co.and ($call lt (55295, r.cp), $call lt (r.cp, 57344)))))
+  $decl ok  $and $call Co.not ($call lt (r.cp, lo))
+                $and $call lt (r.cp, 1114112)
+                 $call Co.not ($and $call lt (55295, r.cp) $call lt (r.cp, 57344))
   $decl ret $if ok r { $decl cp -1  $decl next i }
 }.ret
 
@@ -460,7 +460,7 @@ $decl uri_path $func ($decl uri "")
 // The byte where line `l` (from 1) starts, and where the line at `i` ends.
 $decl c_nl 10
 $decl line_start $func ($decl s "", $decl l 0, $decl i 0)
-  $if ($call Co.or ($call lt (l, 2), $call Co.not ($call lt (i, $call len (s))))) i
+  $if ($or $call lt (l, 2) $call Co.not ($call lt (i, $call len (s)))) i
       ($call line_start (s, $if ($call eq ($call byte (s, i), c_nl)) ($call sub (l, 1)) l,
                          $call add (i, 1)))
 $decl line_end $func ($decl s "", $decl i 0)
@@ -506,7 +506,7 @@ $decl token_range $func ($decl text "", $decl l 0, $decl c 0)
     $decl le   $call line_end (text, ls)
     $decl sb0  $call Co.min ($call add (ls, $call Co.max ($call sub (c, 1), 0)), le)
     $decl te   $call tok_end (text, sb0, le)
-    $decl tb   $if ($call Co.and ($call eq (te, sb0), $call lt (sb0, le)))
+    $decl tb   $if ($and $call eq (te, sb0) $call lt (sb0, le))
                    ($call Co.min ($call add (sb0, $call S.width ($call byte (text, sb0))), le)) te
     $decl ret2 $call range ($call position ($call sub (l, 1), $call units (text, ls, sb0, 0)),
                             $call position ($call sub (l, 1), $call units (text, ls, tb, 0)))
@@ -663,17 +663,17 @@ $decl flush $func () $do ($call flush_go (0)) ($call dirty.clear ())
 // when it does not, the line is replaced by that name alone, after the `a.b.` it follows.
 $decl sentinel "mpl__cursor__"
 $decl is_word $func ($decl c 0)
-  $if ($call Co.or ($call Co.and ($call lt (96, c), $call lt (c, 123)),
-                    $call Co.and ($call lt (64, c), $call lt (c, 91)))) true
-      ($if ($call Co.and ($call lt (47, c), $call lt (c, 58))) true ($call eq (c, 95)))
+  $if ($or $and $call lt (96, c) $call lt (c, 123)
+           $and $call lt (64, c) $call lt (c, 91)) true
+      ($if ($and $call lt (47, c) $call lt (c, 58)) true ($call eq (c, 95)))
 // Where the run of word bytes (and, `dots`, dots) ending at `i` starts, not before `lo`.
 $decl word_from $func ($decl s "", $decl i 0, $decl lo 0, $decl dots $union (false, true))
-  $if ($call Co.and ($call lt (lo, i),
-                     $call Co.or ($call is_word ($call byte (s, $call sub (i, 1))),
-                         $call Co.and (dots, $call eq ($call byte (s, $call sub (i, 1)), 46)))))
+  $if ($and $call lt (lo, i)
+            $or $call is_word ($call byte (s, $call sub (i, 1)))
+                $and dots $call eq ($call byte (s, $call sub (i, 1)), 46))
       ($call word_from (s, $call sub (i, 1), lo, dots)) i
 $decl word_end $func ($decl s "", $decl i 0, $decl e 0)
-  $if ($call Co.and ($call lt (i, e), $call is_word ($call byte (s, i))))
+  $if ($and $call lt (i, e) $call is_word ($call byte (s, i)))
       ($call word_end (s, $call add (i, 1), e)) i
 $decl spliced $func ($decl a "", $decl b "", $decl c "") {
   $decl t   $call S.text ()
@@ -783,7 +783,7 @@ $decl int_at $func ($decl s "", $decl k 0)
 // The byte column (from 1) of UTF-16 unit `ch` of line `l` (from 0): LSP counts a
 // position in units, the checker in bytes.
 $decl byte_go $func ($decl s "", $decl i 0, $decl e 0, $decl u 0)
-  $if ($call Co.and ($call lt (i, e), $call lt (0, u)))
+  $if ($and $call lt (i, e) $call lt (0, u))
       ($call byte_go (s, $call add (i, $call S.width ($call byte (s, i))), e,
                       $call sub (u, $call units_of ($call byte (s, i)))))
       i
@@ -808,9 +808,9 @@ $decl spelt $func ($decl text "", $decl e "")
 // The first entry whose name covers line `l`, byte column `c` (both from 1), or "".
 $decl entry_hit $func ($decl e "", $decl l 0, $decl c 0) {
   $decl ec  $call int_at (e, 1)
-  $decl ret $call Co.and ($call eq ($call int_at (e, 0), l),
-                $call Co.and ($call Co.not ($call lt (c, ec)),
-                              $call lt (c, $call add (ec, $call int_at (e, 2)))))
+  $decl ret $and $call eq ($call int_at (e, 0), l)
+                $and $call Co.not ($call lt (c, ec))
+                 $call lt (c, $call add (ec, $call int_at (e, 2)))
 }.ret
 $decl entry_at $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us (
   $case {$prop tag "cons"}
@@ -849,8 +849,8 @@ $decl refs_go $func ($decl us Pa.pstrs.node, $decl site "", $decl nm "", $decl s
   $case {$prop tag "cons"} {
     $decl p    $call pos_of (us.head)
     // Nested, not `Co.and`: finding the place walks the buffer, so only for this name's uses.
-    $decl hit  $if ($call Co.and ($call eq_str ($call site_of (us.head), site),
-                        $call Co.not ($call Pa.mem_pstr (seen, p))))
+    $decl hit  $if ($and $call eq_str ($call site_of (us.head), site)
+                        $call Co.not ($call Pa.mem_pstr (seen, p)))
                    ($call eq_str ($call spelt_at (src, us.head), nm)) false
     $decl w    $if hit ($call a.push ($call J.str (p))) ()
     $decl ret2 $call refs_go (us.tail, site, nm, src, $if hit ($call Pa.pstrs.cons (p, seen)) seen,
@@ -903,7 +903,7 @@ $decl sym_obj $func ($decl it Pa.proto_node) {
 }.ret
 $decl syms_json $func ($decl xs Pa.nodes.node, $decl a abuild) $match xs (
   $case {$prop tag "cons"}
-    $do ($if ($call Co.or ($call Pa.is_kw (xs.head, "decl"), $call Pa.is_kw (xs.head, "prop")))
+    $do ($if ($or $call Pa.is_kw (xs.head, "decl") $call Pa.is_kw (xs.head, "prop"))
              ($call a.push ($call sym_obj (xs.head))) ())
         ($call syms_json ($call Pa.nodes.val (xs.tail), a)),
   $case xs ()
@@ -944,8 +944,8 @@ $decl fold_zero $func ($decl f ($call fold_st (0)), $decl n 0)
 // The range from line `s` to line `l`, of kind `k`, kept if it is the longest from `s`.
 $decl fold_put $func ($decl f ($call fold_st (0)), $decl s 0, $decl l 0, $decl k 0) {
   $decl e   $if ($call eq ($call f.shut.get (l), 1)) ($call sub (l, 1)) l
-  $decl ret $if ($call Co.and ($call lt (0, s),
-                               $call Co.and ($call lt (s, e), $call lt ($call f.ends.get (s), e))))
+  $decl ret $if ($and $call lt (0, s)
+                      $and $call lt (s, e) $call lt ($call f.ends.get (s), e))
                 ($do ($call f.ends.set (s, e)) ($call f.kinds.set (s, k))) 0
 }.ret
 
@@ -960,9 +960,9 @@ $decl fold_pop $func ($decl xs fold_lines.node) $match xs (
 // Whether token `t` is at or after the next item's start.
 $decl fold_reached $func ($decl ss fposes.node, $decl t Lx.proto_token) $match ss (
   $case {$prop tag "cons"}
-    $call Co.or ($call lt (ss.head.line, t.line),
-                 $call Co.and ($call eq (ss.head.line, t.line),
-                               $call Co.not ($call lt (t.col, ss.head.col)))),
+    $or $call lt (ss.head.line, t.line)
+        $and $call eq (ss.head.line, t.line)
+             $call Co.not ($call lt (t.col, ss.head.col)),
   $case ss false
 )
 $decl fold_rest $func ($decl ss fposes.node) $match ss (
@@ -977,8 +977,8 @@ $decl fold_step $func ($decl f ($call fold_st (0)), $decl t Lx.proto_token,
                        $decl open fold_lines.node, $decl ss fposes.node, $decl cur 0,
                        $decl prev 0, $decl last 0) {
   $decl k   t.kind
-  $decl op  $call Co.or ($call eq_str (k, "lparen"), $call eq_str (k, "lbrace"))
-  $decl cl  $call Co.or ($call eq_str (k, "rparen"), $call eq_str (k, "rbrace"))
+  $decl op  $or $call eq_str (k, "lparen") $call eq_str (k, "lbrace")
+  $decl cl  $or $call eq_str (k, "rparen") $call eq_str (k, "rbrace")
   $decl nx  $call fold_reached (ss, t)
   $decl w0  $if nx ($call fold_put (f, cur, last, 0)) 0
   $decl c2  $match ss ($case {$prop tag "cons"} $if nx ss.head.line cur, $case ss cur)
@@ -1027,9 +1027,9 @@ $decl fold_imports $func ($decl f ($call fold_st (0)), $decl xs Pa.nodes.node, $
 
 // Each run of lines whose first non-blank bytes are `//`, the line at byte `i` being `l`.
 $decl skip_blank $func ($decl s "", $decl i 0)
-  $if ($call Co.and ($call lt (i, $call len (s)),
-                     $call Co.or ($call eq ($call byte (s, i), 32),
-                                  $call eq ($call byte (s, i), 9))))
+  $if ($and $call lt (i, $call len (s))
+            $or $call eq ($call byte (s, i), 32)
+                $call eq ($call byte (s, i), 9))
       ($call skip_blank (s, $call add (i, 1))) i
 $decl next_line $func ($decl s "", $decl i 0)
   $if ($call lt (i, $call len (s)))
@@ -1039,8 +1039,8 @@ $decl next_line $func ($decl s "", $decl i 0)
 $decl is_comment $func ($decl s "", $decl i 0) {
   $decl j   $call skip_blank (s, i)
   $decl ret $if ($call lt ($call add (j, 1), $call len (s)))
-                ($call Co.and ($call eq ($call byte (s, j), 47),
-                               $call eq ($call byte (s, $call add (j, 1)), 47))) false
+                ($and $call eq ($call byte (s, j), 47)
+                      $call eq ($call byte (s, $call add (j, 1)), 47)) false
 }.ret
 $decl fold_comments $func ($decl f ($call fold_st (0)), $decl s "", $decl i 0, $decl l 1,
                            $decl rs 0)
@@ -1149,8 +1149,8 @@ $decl sem_kinds $func ($decl m ($call kmap.new (S.less)), $decl f "", $decl n Pa
   $case {$prop tag "form"} {
     $decl k    n.keyword
     $decl ops  $call Pa.nodes.val (n.operands)
-    $decl bind $call Co.or ($call eq_str (k, "decl"),
-                            $call Co.or ($call eq_str (k, "prop"), $call eq_str (k, "fwd")))
+    $decl bind $or $call eq_str (k, "decl")
+                   $or $call eq_str (k, "prop") $call eq_str (k, "fwd")
     $decl ret  $if bind
         ($do ($call kind_put (m, f, $call Pa.operand (n, 0), $call binder_kind (n, ctx)))
              ($match ops ($case {$prop tag "cons"}
@@ -1178,8 +1178,8 @@ $decl sem_files $func ($decl m ($call kmap.new (S.less)), $decl us Pa.pstrs.node
   $case {$prop tag "cons"} $do {
     $decl f    $call field_at (us.head, 4, 0)
     $decl mark $call spliced ("\u{1}", "", f)
-    $decl go   $call Co.not ($call Co.or ($call eq_str (f, ""),
-                   $call Co.or ($call eq_str (f, me), $call m.has (mark))))
+    $decl go   $call Co.not ($or $call eq_str (f, "")
+                   $or $call eq_str (f, me) $call m.has (mark))
     $decl w    $if go {
         $decl d    $call m.put (mark, 0)
         $decl p    $call Pa.parse ($call read_text (f))
@@ -1198,12 +1198,12 @@ $decl sem_files $func ($decl m ($call kmap.new (S.less)), $decl us Pa.pstrs.node
 $decl str_close $func ($decl s "", $decl i 0)
   $if ($call Co.not ($call lt (i, $call len (s)))) i
   ($if ($call eq ($call byte (s, i), 92)) ($call str_close (s, $call add (i, 2)))
-  ($if ($call Co.or ($call eq ($call byte (s, i), 34), $call eq ($call byte (s, i), 10))) i
+  ($if ($or $call eq ($call byte (s, i), 34) $call eq ($call byte (s, i), 10)) i
        ($call str_close (s, $call add (i, 1)))))
 $decl at2 $func ($decl s "", $decl i 0, $decl a 0, $decl b 0)
   $if ($call lt ($call add (i, 1), $call len (s)))
-      ($call Co.and ($call eq ($call byte (s, i), a),
-                     $call eq ($call byte (s, $call add (i, 1)), b)))
+      ($and $call eq ($call byte (s, i), a)
+            $call eq ($call byte (s, $call add (i, 1)), b))
       false
 $fwd sem_comments
 // Inside a block comment from byte `i`, its piece on this line starting at `from`.
@@ -1262,7 +1262,7 @@ $decl sem_name $func ($decl ks ($call kmap.new (S.less)), $decl e "", $decl path
   $if ($call eq_str (e, "")) acc {
     $decl site $call site_of (e)
     $decl k0   $call ks.get_or (site, sk_variable)
-    $decl k    $if ($call Co.and (proj, $call eq (k0, sk_variable))) sk_property k0
+    $decl k    $if ($and proj $call eq (k0, sk_variable)) sk_property k0
     // With no site: the root block's, or a field read through a value, which nothing names.
     $decl ret2 $call sem_toks.cons ($if ($call eq_str (site, ""))
         ($if proj ($call sem_tok (l, c, n, $if call sk_method sk_property, 0))
@@ -1279,9 +1279,9 @@ $decl sem_add $func ($decl t Lx.proto_token, $decl s "", $decl path "",
   $decl ret $if ($call eq_str (k, "keyword"))
       ($call sem_toks.cons ($call sem_tok (t.line, t.col, $call add ($call len (t.text), 1),
                                            sk_keyword, 0), acc))
-    ($if ($call Co.or ($call eq_str (k, "true"), $call eq_str (k, "false")))
+    ($if ($or $call eq_str (k, "true") $call eq_str (k, "false"))
       ($call sem_toks.cons ($call sem_tok (t.line, t.col, $call len (t.text), sk_keyword, 0), acc))
-    ($if ($call Co.or ($call eq_str (k, "int"), $call eq_str (k, "float")))
+    ($if ($or $call eq_str (k, "int") $call eq_str (k, "float"))
       ($call sem_toks.cons ($call sem_tok (t.line, t.col, $call len (t.text), sk_number, 0), acc))
     ($if ($call eq_str (k, "str")) {
         $decl o    $call add (ls, $call sub (t.col, 1))
@@ -1307,7 +1307,7 @@ $decl ls_at $func ($decl s "", $decl cl 0, $decl ls 0, $decl l 0)
 // through the names and projections the callee is written with (`b.get`).
 $decl in_callee $func ($decl t Lx.proto_token, $decl call $union (false, true))
   $if ($call eq_str (t.kind, "keyword")) ($call eq_str (t.text, "call"))
-      ($if call ($call Co.or ($call eq_str (t.kind, "name"), $call eq_str (t.kind, "proj_name")))
+      ($if call ($or $call eq_str (t.kind, "name") $call eq_str (t.kind, "proj_name"))
            false)
 $fwd sem_walk
 $decl sem_step $func ($decl ts Lx.toks.node, $decl t Lx.proto_token, $decl s "", $decl path "",
@@ -1328,9 +1328,9 @@ $decl sem_walk $func ($decl ts Lx.toks.node, $decl s "", $decl path "",
 $decl sem_later $func ($decl a sem_toks.node, $decl b sem_toks.node) $match a (
   $case {$prop tag "cons"} $match b (
     $case {$prop tag "cons"}
-      $call Co.or ($call lt (b.head.line, a.head.line),
-                   $call Co.and ($call eq (b.head.line, a.head.line),
-                                 $call lt (b.head.col, a.head.col))),
+      $or $call lt (b.head.line, a.head.line)
+          $and $call eq (b.head.line, a.head.line)
+               $call lt (b.head.col, a.head.col),
     $case b true),
   $case a false
 )
@@ -1387,20 +1387,20 @@ $decl imp_max 8
 $decl imp_name $func ($decl f "", $decl rs Pa.pstrs.node, $decl best "") $match rs (
   $case {$prop tag "cons"} {
     $decl pre  $call spliced (rs.head, "/", "")
-    $decl ok   $call Co.and ($call S.starts_with (f, pre), $call S.ends_with (f, ".mpl"))
+    $decl ok   $and $call S.starts_with (f, pre) $call S.ends_with (f, ".mpl")
     $decl nm   $if ok ($call slice (f, $call len (pre), $call sub ($call len (f), 4))) ""
     $decl ret2 $call imp_name (f, rs.tail,
-                   $if ($call Co.and (ok, $call Co.or ($call eq_str (best, ""),
-                           $call lt ($call len (nm), $call len (best))))) nm best)
+                   $if ($and ok $or $call eq_str (best, "")
+                           $call lt ($call len (nm), $call len (best))) nm best)
   }.ret2,
   $case rs best
 )
 // Whether a top-level item of `xs` binds `nm`.
 $decl binds_top $func ($decl xs Pa.nodes.node, $decl nm "") $match xs (
   $case {$prop tag "cons"}
-    $if ($if ($call Co.or ($call Pa.is_kw (xs.head, "decl"),
-                           $call Co.or ($call Pa.is_kw (xs.head, "prop"),
-                                        $call Pa.is_kw (xs.head, "fwd"))))
+    $if ($if ($or $call Pa.is_kw (xs.head, "decl")
+                  $or $call Pa.is_kw (xs.head, "prop")
+                      $call Pa.is_kw (xs.head, "fwd"))
              ($call eq_str ($call Pa.name_text ($call Pa.operand (xs.head, 0)), nm)) false)
         true ($call binds_top ($call Pa.nodes.val (xs.tail), nm)),
   $case xs false
@@ -1429,7 +1429,7 @@ $decl imp_files $func ($decl i 0, $decl k 0, $decl field "", $decl me "", $decl 
   $if ($call lt (0, k)) {
     $decl f    $call arg_at (i)
     $decl nm   $call imp_name (f, rs, "")
-    $decl hit  $if ($call Co.or ($call eq_str (nm, ""), $call eq_str (f, me))) false
+    $decl hit  $if ($or $call eq_str (nm, "") $call eq_str (f, me)) false
                    ($call defines (f, field))
     $decl ret2 $call imp_files ($call add (i, 1), $call sub (k, 1), field, me, rs,
                    $if hit ($call imp_insert (nm, acc)) acc)
@@ -1477,7 +1477,7 @@ $decl imports_mode $func () {
 // with `--symbols`. The buffer and path are unused.
 $decl ws_max 500
 $decl lower_b $func ($decl c 0)
-  $if ($call Co.and ($call lt (64, c), $call lt (c, 91))) ($call add (c, 32)) c
+  $if ($and $call lt (64, c) $call lt (c, 91)) ($call add (c, 32)) c
 // Whether `q`'s characters from `i` occur in order in `s` from `j`.
 $decl subseq $func ($decl q "", $decl s "", $decl i 0, $decl j 0)
   $if ($call eq (i, $call len (q))) true
@@ -1516,7 +1516,7 @@ $decl ws_walk $func ($decl q "", $decl src "", $decl label "", $decl xs Pa.nodes
   $case {$prop tag "cons"}
     $if ($call Co.not ($call lt (n, ws_max))) n {
       $decl it   xs.head
-      $decl sym  $call Co.or ($call Pa.is_kw (it, "decl"), $call Pa.is_kw (it, "prop"))
+      $decl sym  $or $call Pa.is_kw (it, "decl") $call Pa.is_kw (it, "prop")
       $decl nm   $if sym ($call Pa.name_text ($call Pa.operand (it, 0))) ""
       $decl hit  $if sym ($call subseq (q, nm, 0, 0)) false
       $decl h    $if hit ($call ws_hit (src, label, it, cont, a)) ()
@@ -1530,7 +1530,7 @@ $decl ws_walk $func ($decl q "", $decl src "", $decl label "", $decl xs Pa.nodes
 )
 // The `k` files from argument `i`, as `<label> <file>` pairs.
 $decl ws_files_go $func ($decl q "", $decl i 0, $decl k 0, $decl a abuild, $decl n 0)
-  $if ($call Co.or ($call lt (k, 1), $call Co.not ($call lt (n, ws_max)))) () {
+  $if ($or $call lt (k, 1) $call Co.not ($call lt (n, ws_max))) () {
     $decl src  $call read_text ($call arg_at ($call add (i, 1)))
     $decl p    $call Pa.parse (src)
     $decl n1   $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.errs)))
@@ -1562,8 +1562,8 @@ $decl wsym_mode $func () {
 // once — read as a field and was left out of a rename of a top-level name.
 $decl entry_exact $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us (
   $case {$prop tag "cons"}
-    $if ($call Co.and ($call eq ($call int_at (us.head, 0), l),
-                       $call eq ($call int_at (us.head, 1), c)))
+    $if ($and $call eq ($call int_at (us.head, 0), l)
+              $call eq ($call int_at (us.head, 1), c))
         us.head ($call entry_exact (us.tail, l, c)),
   $case us ""
 )
@@ -1575,7 +1575,7 @@ $decl occ_walk $func ($decl ts Lx.toks.node, $decl nm "", $decl us Pa.pstrs.node
   $case {$prop tag "cons"} {
     $decl t    ts.head
     $decl pj   $call eq_str (t.kind, "proj_name")
-    $decl isn  $call Co.and ($call eq_str (t.text, nm), $call Co.or (pj, $call eq_str (t.kind, "name")))
+    $decl isn  $and $call eq_str (t.text, nm) $or pj $call eq_str (t.kind, "name")
     $decl c    $if pj ($call add (t.col, 1)) t.col
     $decl e    $if isn ($call entry_exact (us, t.line, c)) ""
     $decl p    $call J.str ($call lc_str (t.line, c))
@@ -1583,7 +1583,7 @@ $decl occ_walk $func ($decl ts Lx.toks.node, $decl nm "", $decl us Pa.pstrs.node
                    ($if ($call eq_str (e, "")) ($call ka.push (p))
                    ($if ($call eq_str ($call site_of (e), site)) ($call ua.push (p))
                    ($if ($call eq_str ($call site_of (e), ""))
-                        ($if ($call Co.or (pj, root)) ($call fa.push (p)) ($call ka.push (p)))
+                        ($if ($or pj root) ($call fa.push (p)) ($call ka.push (p)))
                         ()))) ()
     $decl ret2 $call occ_walk ($call Lx.toks.val (ts.tail), nm, us, site, root, ua, fa, ka)
   }.ret2,
@@ -1593,9 +1593,9 @@ $decl occ_walk $func ($decl ts Lx.toks.node, $decl nm "", $decl us Pa.pstrs.node
 $decl top_at $func ($decl xs Pa.nodes.node, $decl l 0, $decl c 0) $match xs (
   $case {$prop tag "cons"} {
     $decl it   xs.head
-    $decl hit  $if ($call Co.or ($call Pa.is_kw (it, "decl"), $call Pa.is_kw (it, "prop"))) {
+    $decl hit  $if ($or $call Pa.is_kw (it, "decl") $call Pa.is_kw (it, "prop")) {
                    $decl nn   $call Pa.operand (it, 0)
-                   $decl ret3 $call Co.and ($call eq (nn.line, l), $call eq (nn.col, c))
+                   $decl ret3 $and $call eq (nn.line, l) $call eq (nn.col, c)
                  }.ret3 false
     $decl ret2 $if hit true ($call top_at ($call Pa.nodes.val (xs.tail), l, c))
   }.ret2,
@@ -1615,9 +1615,9 @@ $decl uses_mode $func () {
   $decl ka   $call J.array_of ()
   $decl root ($call C.I.lookup (C.I.root_env, nm)).ok
   $decl w    $call occ_walk ($call Lx.tokenize (src), nm, us, site, root, ua, fa, ka)
-  $decl top  $call Co.and ($call eq_str ($call arg_at (5), path),
+  $decl top  $and $call eq_str ($call arg_at (5), path)
                  $call top_at (p.ast, $call Co.or_else ($call str_to_int ($call arg_at (6)), 0),
-                     $call Co.or_else ($call str_to_int ($call arg_at (7)), 0)))
+                  $call Co.or_else ($call str_to_int ($call arg_at (7)), 0))
   $decl o    $call J.object ()
   $decl o1   $call o.put ("errors", $call J.num ($call Pa.diags.length (r.diagnostics, 0)))
   $decl o2   $call o.put ("top", $call J.boolean (top))
@@ -1647,7 +1647,7 @@ $decl frame $func ($decl iscall $union (false, true), $decl nl 0, $decl nc 0, $d
     $decl name callee  $decl brace isbrace }
 $decl frames $specialize Pr.list ($call frame (false, 0, 0, 0, 0, 0, "", false))
 $decl before $func ($decl t Lx.proto_token, $decl l 0, $decl c 0)
-  $call Co.or ($call lt (t.line, l), $call Co.and ($call eq (t.line, l), $call lt (t.col, c)))
+  $or $call lt (t.line, l) $and $call eq (t.line, l) $call lt (t.col, c)
 $decl bump_args $func ($decl fs frames.node) $match fs (
   $case {$prop tag "cons"} {
     $decl f    fs.head
@@ -1675,15 +1675,15 @@ $decl sig_walk $func ($decl ts Lx.toks.node, $decl l 0, $decl c 0, $decl fs fram
       ($if ($call eq_str (k, "lbrace"))
            ($call sig_walk (rest, l, c, $call frames.cons ($call frame (false, 0, 0, t.line, t.col,
                 0, "", true), fs), 0, "", 0, 0))
-      ($if ($call Co.or ($call eq_str (k, "rparen"), $call eq_str (k, "rbrace")))
+      ($if ($or $call eq_str (k, "rparen") $call eq_str (k, "rbrace"))
            ($call sig_walk (rest, l, c, $call pop_frame (fs), 0, "", 0, 0))
       ($if ($call eq_str (k, "comma"))
            ($call sig_walk (rest, l, c, $call bump_args (fs), 0, "", 0, 0))
-      ($if ($call Co.and ($call eq_str (k, "keyword"), $call eq_str (t.text, "call")))
+      ($if ($and $call eq_str (k, "keyword") $call eq_str (t.text, "call"))
            ($call sig_walk (rest, l, c, fs, 1, "", 0, 0))
-      ($if ($call Co.and ($call eq_str (k, "name"), $call eq (pend, 1)))
+      ($if ($and $call eq_str (k, "name") $call eq (pend, 1))
            ($call sig_walk (rest, l, c, fs, 2, t.text, t.line, t.col))
-      ($if ($call Co.and ($call eq_str (k, "proj_name"), $call eq (pend, 2)))
+      ($if ($and $call eq_str (k, "proj_name") $call eq (pend, 2))
            ($call sig_walk (rest, l, c, fs, 2, $call spliced (nm, ".", t.text), t.line,
                 $call add (t.col, 1)))
            ($call sig_walk (rest, l, c, fs, 0, "", 0, 0)))))))))
@@ -1708,16 +1708,16 @@ $decl closers $func ($decl fs frames.node, $decl t S.proto_text) $match fs (
 // How many more brackets the tokens after line `pl`, column `pc` and up to line `l` open than
 // close.
 $decl after_paren $func ($decl t Lx.proto_token, $decl pl 0, $decl pc 0)
-  $call Co.or ($call lt (pl, t.line), $call Co.and ($call eq (t.line, pl), $call lt (pc, t.col)))
+  $or $call lt (pl, t.line) $and $call eq (t.line, pl) $call lt (pc, t.col)
 $decl balance $func ($decl ts Lx.toks.node, $decl pl 0, $decl pc 0, $decl l 0, $decl acc 0)
     $match ts (
   $case {$prop tag "cons"} {
     $decl t    ts.head
     $decl k    t.kind
-    $decl d    $if ($call Co.not ($call Co.and ($call after_paren (t, pl, pc),
-                       $call Co.not ($call lt (l, t.line))))) 0
-                   ($if ($call Co.or ($call eq_str (k, "lparen"), $call eq_str (k, "lbrace"))) 1
-                   ($if ($call Co.or ($call eq_str (k, "rparen"), $call eq_str (k, "rbrace"))) -1 0))
+    $decl d    $if ($call Co.not ($and $call after_paren (t, pl, pc)
+                       $call Co.not ($call lt (l, t.line)))) 0
+                   ($if ($or $call eq_str (k, "lparen") $call eq_str (k, "lbrace")) 1
+                   ($if ($or $call eq_str (k, "rparen") $call eq_str (k, "rbrace")) -1 0))
     $decl ret2 $if ($call lt (l, t.line)) acc
                    ($call balance ($call Lx.toks.val (ts.tail), pl, pc, l, $call add (acc, d)))
   }.ret2,
@@ -1746,8 +1746,8 @@ $decl def_list $func ($decl xs Pa.nodes.node, $decl l 0, $decl c 0) $match xs (
 $decl def_params $func ($decl n Pa.proto_node, $decl l 0, $decl c 0) $match n (
   $case {$prop tag "form"} {
     $decl nn   $call Pa.operand (n, 0)
-    $decl here $call Co.and ($call Co.or ($call Pa.is_kw (n, "decl"), $call Pa.is_kw (n, "prop")),
-                   $call Co.and ($call eq (nn.line, l), $call eq (nn.col, c)))
+    $decl here $and $or $call Pa.is_kw (n, "decl") $call Pa.is_kw (n, "prop")
+                   $and $call eq (nn.line, l) $call eq (nn.col, c)
     $decl ret2 $if here {
                    $decl init $call Pa.operand (n, 1)
                    $decl ret3 $if ($call Pa.is_kw (init, "func"))
@@ -1847,7 +1847,7 @@ $decl request_at $func ($decl ps J.null) {
   $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
   $decl open $call docs.has (uri)
   $decl text $call docs.get_or (uri, "")
-  $decl e    $if ($call Co.and (open, $call Co.not ($call lt (l, 0))))
+  $decl e    $if ($and open $call Co.not ($call lt (l, 0)))
                  ($call entry_in ($call index_of (uri, text, $call add (l, 1)),
                      $call add (l, 1), $call byte_col (text, l, ch), text))
                  ""
@@ -1902,7 +1902,7 @@ $decl completion $func ($decl id J.null, $decl ps J.null) {
   $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
   $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
   $decl text $call docs.get_or (uri, "")
-  $decl xs   $if ($call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0))))
+  $decl xs   $if ($and $call docs.has (uri) $call Co.not ($call lt (l, 0)))
                  ($call J.items ($call child_json ("--complete", uri, text,
                      $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
                          $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
@@ -1981,7 +1981,7 @@ $decl signature_help $func ($decl id J.null, $decl ps J.null) {
   $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
   $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
   $decl text $call docs.get_or (uri, "")
-  $decl got  $if ($call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0))))
+  $decl got  $if ($and $call docs.has (uri) $call Co.not ($call lt (l, 0)))
                  ($call child_json ("--sig", uri, text,
                      $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
                          $call Pa.pstrs.cons ($call $primitives.int_to_str ($call byte_col (text, l,
@@ -2023,7 +2023,7 @@ $decl refs_at $func ($decl uri "", $decl text "", $decl ps J.null) {
   $decl pos  $call J.get (ps, "position")
   $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
   $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
-  $decl ok   $call Co.and ($call docs.has (uri), $call Co.not ($call lt (l, 0)))
+  $decl ok   $and $call docs.has (uri) $call Co.not ($call lt (l, 0))
   $decl ret  $call J.items ($if ok
                  ($call child_json ("--refs", uri, text,
                      $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
@@ -2221,9 +2221,9 @@ $decl semantic_tokens $func ($decl id J.null, $decl ps J.null) {
 // A `file://` URI for a path: every byte but an unreserved one and `/` escaped (RFC 3986).
 $decl hex_digit $func ($decl d 0) $call slice ("0123456789ABCDEF", d, $call add (d, 1))
 $decl plain_byte $func ($decl b 0)
-  $if ($call Co.or ($call Co.and ($call lt (96, b), $call lt (b, 123)),
-                    $call Co.and ($call lt (64, b), $call lt (b, 91)))) true
-  ($if ($call Co.and ($call lt (47, b), $call lt (b, 58))) true
+  $if ($or $and $call lt (96, b) $call lt (b, 123)
+           $and $call lt (64, b) $call lt (b, 91)) true
+  ($if ($and $call lt (47, b) $call lt (b, 58)) true
   ($if ($call eq (b, 45)) true ($if ($call eq (b, 46)) true ($if ($call eq (b, 95)) true
   ($if ($call eq (b, 126)) true ($call eq (b, 47)))))))
 $decl uri_go $func ($decl p "", $decl i 0, $decl t S.proto_text)
@@ -2312,15 +2312,15 @@ $decl valid_name $func ($decl s "", $decl i 0)
       ($if ($if ($call eq (i, 0)) ($call Lx.is_ident_start ($call byte (s, i)))
                 ($call Lx.is_ident_cont ($call byte (s, i))))
            ($call valid_name (s, $call add (i, 1))) false)
-      ($call Co.and ($call lt (0, $call len (s)),
-          $call Co.not ($call Co.or ($call eq_str (s, "true"), $call eq_str (s, "false")))))
+      ($and $call lt (0, $call len (s))
+          $call Co.not ($or $call eq_str (s, "true") $call eq_str (s, "false")))
 
 // The name around byte `b` of `text`: where it starts and ends, `s` = `e` for none.
 $decl word_back $func ($decl t "", $decl ls 0, $decl i 0)
-  $if ($call Co.and ($call lt (ls, i), $call Lx.is_ident_cont ($call byte (t, $call sub (i, 1)))))
+  $if ($and $call lt (ls, i) $call Lx.is_ident_cont ($call byte (t, $call sub (i, 1))))
       ($call word_back (t, ls, $call sub (i, 1))) i
 $decl word_fwd $func ($decl t "", $decl i 0)
-  $if ($call Co.and ($call lt (i, $call len (t)), $call Lx.is_ident_cont ($call byte (t, i))))
+  $if ($and $call lt (i, $call len (t)) $call Lx.is_ident_cont ($call byte (t, i)))
       ($call word_fwd (t, $call add (i, 1))) i
 $decl word_at $func ($decl text "", $decl l 0, $decl ch 0) {
   $decl ls  $call line_start (text, $call add (l, 1), 0)
@@ -2337,10 +2337,10 @@ $decl rename_target $func ($decl ps J.null) {
   $decl l    $call J.int_or ($call J.get (pos, "line"), -1)
   $decl ch   $call J.int_or ($call J.get (pos, "character"), 0)
   $decl tx   $call docs.get_or (u, "")
-  $decl ok   $call Co.and ($call docs.has (u), $call Co.not ($call lt (l, 0)))
+  $decl ok   $and $call docs.has (u) $call Co.not ($call lt (l, 0))
   $decl w    $call word_at (tx, $if ok l 0, ch)
   $decl nm   $call slice (tx, w.s, w.e)
-  $decl got  $if ($call Co.and (ok, $call lt (w.s, w.e)))
+  $decl got  $if ($and ok $call lt (w.s, w.e))
                  ($call child_json ("--refs", u, tx,
                      $call Pa.pstrs.cons ($call $primitives.int_to_str ($call add (l, 1)),
                          $call Pa.pstrs.cons ($call $primitives.int_to_str (
@@ -2534,7 +2534,7 @@ $decl clash $func ($decl path "", $decl text "", $decl v J.null, $decl site "", 
   $decl fr   $call release (r.txt)
   $decl xs   $call J.items ($call J.get (v2, "unknown"))
   $decl ks2  $call keys_of ($call J.items ($call J.get (v2, "uses")), keys.nil)
-  $decl ok   $call Co.and ($call Co.not ($call J.is_null (v2)), $call same_keys (ks2, r.places))
+  $decl ok   $and $call Co.not ($call J.is_null (v2)) $call same_keys (ks2, r.places)
   $decl fk2  $do ($call keys_free (ks2)) ($call keys_free (r.places))
   $decl ret  $if ($call Co.not (ok))
                  ($call why ("cannot rename '", old, "' to '", $call why (nw, "': in ", path,
@@ -2593,7 +2593,7 @@ $decl may_name $func ($decl fs Pa.pstrs.node, $decl old "", $decl key "", $decl 
     $decl uri  $call doc_for (fs.head, 0)
     $decl text $if ($call eq_str (uri, "")) ($call read_text (fs.head))
                    ($call docs.get_or (uri, ""))
-    $decl hit  $call Co.and ($call S.contains (text, old), $call S.contains (text, key))
+    $decl hit  $and $call S.contains (text, old) $call S.contains (text, key)
     // A file read from disk is given back once it is searched.
     $decl f    $if ($call eq_str (uri, "")) ($call release (text)) ()
     $decl ret2 $call may_name (fs.tail, old, key, $if hit ($call Pa.pstrs.cons (fs.head, acc)) acc)
@@ -2633,7 +2633,7 @@ $decl rename $func ($decl id J.null, $decl ps J.null) {
       $decl top  $call J.bool_or ($call J.get (v, "top"), false)
       $decl no0  $call refusal (path, v, r.name, top)
       $decl same $call eq_str (nw, r.name)
-      $decl no1  $if ($call Co.or ($call Co.not ($call eq_str (no0, "")), same)) no0
+      $decl no1  $if ($or $call Co.not ($call eq_str (no0, "")) same) no0
                      ($call clash (path, ftxt, v, r.site, r.name, nw))
       $decl ch   $call J.object ()
       $decl fs   $if top ($call ws_files ()) Pa.pstrs.nil
@@ -2642,7 +2642,7 @@ $decl rename $func ($decl id J.null, $decl ps J.null) {
       $decl fl   $do ($call strs_free (fs, 0)) ($call release (ik))
       $decl up   $call uri_path (r.uri)
       $decl all  $call Pa.pstrs.cons (path, $call Pa.pstrs.cons (up, more))
-      $decl no   $if ($call Co.or ($call Co.not ($call eq_str (no1, "")), same)) no1
+      $decl no   $if ($or $call Co.not ($call eq_str (no1, "")) same) no1
                      ($call rename_files (all, r.name, nw, r.site, top, ch, Pa.pstrs.nil))
       $decl fa   $do ($call strs_free (all, 0)) ($call release_path (up, r.uri))
       $decl o    $call J.object ()
@@ -2745,7 +2745,7 @@ $decl unknown_of $func ($decl m "")
   }.ret2 ""
 // The identifier at byte `i` of `t`, ending where its characters do.
 $decl ident_end $func ($decl t "", $decl i 0)
-  $if ($call Co.and ($call lt (i, $call len (t)), $call Lx.is_ident_cont ($call byte (t, i))))
+  $if ($and $call lt (i, $call len (t)) $call Lx.is_ident_cont ($call byte (t, i)))
       ($call ident_end (t, $call add (i, 1))) i
 // The field projected off `X` written at the diagnostic's start, or "".
 $decl field_after $func ($decl text "", $decl d J.null, $decl x "") {
@@ -2754,8 +2754,8 @@ $decl field_after $func ($decl text "", $decl d J.null, $decl x "") {
   $decl ls   $call line_start (text, $call add (l, 1), 0)
   $decl b    $call add ($call add (ls, $call sub ($call byte_col (text, l,
                  $call J.int_or ($call J.get (st, "character"), 0)), 1)), $call len (x))
-  $decl dot  $call Co.and ($call lt ($call add (b, 1), $call len (text)),
-                 $call eq ($call byte (text, b), 46))
+  $decl dot  $and $call lt ($call add (b, 1), $call len (text))
+                 $call eq ($call byte (text, b), 46)
   $decl ret  $if ($if dot ($call Lx.is_ident_start ($call byte (text, $call add (b, 1)))) false)
                  ($call slice (text, $call add (b, 1), $call ident_end (text, $call add (b, 1))))
                  ""
@@ -3010,7 +3010,7 @@ $decl leave $func () {
 // and after a few hundred messages, since what a message leaves behind is kept for good.
 $decl digits_to $func ($decl s "", $decl i 0)
   $if ($call lt (i, $call len (s)))
-      ($if ($call Co.and ($call lt (47, $call byte (s, i)), $call lt ($call byte (s, i), 58)))
+      ($if ($and $call lt (47, $call byte (s, i)) $call lt ($call byte (s, i), 58))
            ($call digits_to (s, $call add (i, 1))) i)
       i
 $decl spaces_to $func ($decl s "", $decl i 0)

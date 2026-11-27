@@ -29,8 +29,6 @@ $decl int_to_str $primitives.int_to_str
 $decl array      $primitives.array
 
 $decl not P.not
-$decl and P.and
-$decl or  P.or
 
 $decl strs $specialize P.list ""
 
@@ -1589,7 +1587,7 @@ $decl same_ref $func ($decl a proto_ty, $decl b proto_ty)
 
 $decl same_checked $func ($decl ca 0, $decl cb 0, $decl a proto_ty, $decl b proto_ty) {
   $decl ref  $call same_ref (a, b)
-  $decl both $call and ($call lt (-1, ca), $call lt (-1, cb))
+  $decl both $and $call lt (-1, ca) $call lt (-1, cb)
   $decl k    $if both {
     $decl n    $call pz_bump (pz_class)
     $decl eq   $call eq_int (ca, cb)
@@ -1604,7 +1602,7 @@ $decl same $func ($decl a proto_ty, $decl b proto_ty) {
   $decl ca $call cid_of (a)
   $decl cb $call cid_of (b)
   $decl ret  $if ($call P.bval (paranoid)) ($call same_checked (ca, cb, a, b))
-      ($if ($call and ($call lt (-1, ca), $call lt (-1, cb))) ($call eq_int (ca, cb))
+      ($if ($and $call lt (-1, ca) $call lt (-1, cb)) ($call eq_int (ca, cb))
            ($call same_ref (a, b)))
 }.ret
 
@@ -2730,7 +2728,7 @@ $decl same_kids $func ($decl a proto_ty, $decl b proto_ty) $match a (
 )
 $decl same_full $func ($decl a proto_ty, $decl b proto_ty)
   $if ($call not ($call same (a, b))) false
-      ($if ($call or ($call has_pa (a, 0), $call has_pa (b, 0))) ($call same_kids (a, b)) true)
+      ($if ($or $call has_pa (a, 0) $call has_pa (b, 0)) ($call same_kids (a, b)) true)
 
 // Whether `i` occurs in the props of `t` itself, or of a block member when `t` is a union —
 // where a prototype naming itself in a member's parameter puts it (§4.10). `occurs` cannot
@@ -2935,9 +2933,9 @@ $decl show_frame $func ($decl t proto_ty) $match t (
 $decl tags_differ $func ($decl a proto_ty, $decl b proto_ty) {
   $decl ta $call tag_of (a)
   $decl tb $call tag_of (b)
-  $decl ret $call and ($call and ($call not ($call eq_str (ta, "")),
-                                  $call not ($call eq_str (tb, ""))),
-                       $call not ($call eq_str (ta, tb)))
+  $decl ret $and $and $call not ($call eq_str (ta, ""))
+                      $call not ($call eq_str (tb, ""))
+                 $call not ($call eq_str (ta, tb))
 }.ret
 
 $decl subst_members $func ($decl xs tys.node, $decl r proto_ty, $decl acc tys.node) $match xs (
@@ -3275,7 +3273,7 @@ $decl sub_step $func ($decl a proto_ty, $decl b proto_ty, $decl st proto_actx) $
               // §4.10: a function that needs a mutable receiver cannot stand where one that
               // does not is expected — it would be called through a read-only one.
               $case {$prop tag "func"}
-                $if ($call and (a.rmut, $call not (b.rmut))) false
+                $if ($and a.rmut $call not (b.rmut)) false
                 // §5.3a: a function letting a parameter escape cannot stand where one that
                 // does not is expected — its callers may pass that one frame-bound.
                 ($if ($call not ($call ci_subset ($call cints.val (a.esc),
@@ -3299,7 +3297,7 @@ $decl sub_step $func ($decl a proto_ty, $decl b proto_ty, $decl st proto_actx) $
               // may be written through `[T]` and only read through `const [T]` (§8), so
               // `[T] <: const [T]` and not the other way.
               $case {$prop tag "array"}
-                $if ($call P.or ($call eq_str (a.qual, b.qual), $call eq_str (b.qual, "const")))
+                $if ($or $call eq_str (a.qual, b.qual) $call eq_str (b.qual, "const"))
                     ($call inv_eq (a.elem, b.elem, st)) false,
               $case b false
             ),
@@ -3376,7 +3374,7 @@ $decl why_items $func ($decl xs tys.node, $decl ys tys.node, $decl path "", $dec
 $decl why_path $func ($decl a proto_ty, $decl b proto_ty, $decl path "") $match b (
   $case {$prop tag "ref"} $match a (
       $case {$prop tag "ref"}
-        $if ($call and ($call eq_str (b.qual, "const"), $call sub_kind (a.kind, b.kind)))
+        $if ($and $call eq_str (b.qual, "const") $call sub_kind (a.kind, b.kind))
             ($if ($call sub ($call tval (a.inner), $call tval (b.inner))) ($call why_at (path)) "")
             "",
       $case a ""),
@@ -3623,7 +3621,7 @@ $decl join $func ($decl a proto_ty, $decl b proto_ty) {
                 ($call t_union ($call join_all ($call join_atoms (b),
                      $call join_all ($call join_atoms (a), tys.nil)))))
   $decl ret $if ($call frame_bound (r, 0)) r
-                ($if ($call P.or ($call frame_bound (a, 0), $call frame_bound (b, 0)))
+                ($if ($or $call frame_bound (a, 0) $call frame_bound (b, 0))
                      ($call make_frame (r)) r)
 }.ret
 
@@ -3926,7 +3924,7 @@ $decl meet $func ($decl a proto_ty, $decl b proto_ty)
   ($if ($call sub (b, a)) b
   // Two distinct base types have no common values (§5.1: they are unrelated),
   // so their intersection is uninhabited rather than merely unsatisfied.
-  ($if ($call and ($call is_base (a), $call is_base (b))) t_bot
+  ($if ($and $call is_base (a) $call is_base (b)) t_bot
        ($call t_inter ($call tys.cons (a, $call tys.cons (b, tys.nil))))))
 
 $decl keep_covered $func ($decl xs tys.node, $decl pat proto_ty, $decl acc tys.node) $match xs (
@@ -4191,13 +4189,13 @@ $decl union_shape $func ($decl ms tys.node, $decl d 0, $decl acc strs.node) {
   $decl a   $if two ($call pair_of (ms, 0)) t_bot
   $decl b   $if two ($call pair_of (ms, 1)) t_bot
   $decl isb $if two
-                ($call P.or ($call P.and ($call same (a, t_true), $call same (b, t_false)),
-                             $call P.and ($call same (a, t_false), $call same (b, t_true))))
+                ($or $and $call same (a, t_true) $call same (b, t_false)
+                     $and $call same (a, t_false) $call same (b, t_true))
                 false
   $decl sa  $call field_ty (a, "some", "v")
   $decl sb  $call field_ty (b, "some", "v")
-  $decl opt $if ($call P.and ($call only_tag (a, "none"), $call eq_str (sb.name, "v"))) sb
-              ($if ($call P.and ($call only_tag (b, "none"), $call eq_str (sa.name, "v"))) sa
+  $decl opt $if ($and $call only_tag (a, "none") $call eq_str (sb.name, "v")) sb
+              ($if ($and $call only_tag (b, "none") $call eq_str (sa.name, "v")) sa
                    proto_field)
   $decl ret $if isb ($call strs.cons ("Bool", acc))
       ($if ($call eq_str (opt.name, "v"))
@@ -4213,8 +4211,8 @@ $decl list_head $func ($decl t proto_ty) $match t (
     $decl b    $if two ($call pair_of (ms, 1)) t_bot
     $decl ha   $call field_ty (a, "cons", "head")
     $decl hb   $call field_ty (b, "cons", "head")
-    $decl ret2 $if ($call P.and ($call only_tag (a, "nil"), $call eq_str (hb.name, "head"))) hb
-                   ($if ($call P.and ($call only_tag (b, "nil"), $call eq_str (ha.name, "head")))
+    $decl ret2 $if ($and $call only_tag (a, "nil") $call eq_str (hb.name, "head")) hb
+                   ($if ($and $call only_tag (b, "nil") $call eq_str (ha.name, "head"))
                         ha proto_field)
   }.ret2,
   $case t proto_field
@@ -4239,10 +4237,10 @@ $decl pretty_to $func ($decl t proto_ty, $decl d 0, $decl acc strs.node) $match 
     // A generic as the language server's index types a template's body (`infer.mpl`'s
     // `dry_tmpls`), by its name.
     $decl gn   $call prop_str (ps, "generic")
-    $decl bare $call P.and ($call fields.is_nil (fs), $call eq_int ($call props.length (ps, 0), 1))
+    $decl bare $and $call fields.is_nil (fs) $call eq_int ($call props.length (ps, 0), 1)
     $decl ret2 $if ($call not ($call eq_str (ix, ""))) ($call strs.cons (ix, acc))
-        ($if ($call P.and (bare, $call not ($call eq_str (gn, "")))) ($call strs.cons (gn, acc))
-        ($if ($call P.and (bare, $call not ($call eq_str (tg, "")))) ($call strs.cons (tg, acc))
+        ($if ($and bare $call not ($call eq_str (gn, ""))) ($call strs.cons (gn, acc))
+        ($if ($and bare $call not ($call eq_str (tg, ""))) ($call strs.cons (tg, acc))
         ($if ($call lt (pretty_depth, d)) ($call strs.cons ("{…}", acc))
              ($call strs.cons ("}", $call pretty_fields (fs, ps, $call add (d, 1), 0,
                  $call strs.cons ("{", $if ($call eq_str (tg, "")) acc

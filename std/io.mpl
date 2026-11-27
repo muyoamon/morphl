@@ -171,7 +171,7 @@ $decl fd_reader $func ($decl fd 0, $decl cap 4096) {
       $do ($call $primitives.raw_free (r.buf)) ($call closed ($call c_close (r.file)))
     // The longest of the first `k`, `k - 1` … `k - 3` bytes that is text, or `none`.
     $prop take  $func ($decl k 0, $decl j 0)
-      $if ($call C.or ($call eq (j, 4), $call lt ($call sub (k, j), 1))) none {
+      $if ($or $call eq (j, 4) $call lt ($call sub (k, j), 1)) none {
         $decl o    $call $primitives.str_from_ptr (r.buf, $call sub (k, j))
         $decl ret2 $match o ($case {$prop tag "some"} o, $case o $call r.take (k, $call add (j, 1)))
       }.ret2
@@ -266,7 +266,7 @@ $decl open_write $func ($decl path "") {
 // ------------------------------------------------------------ in memory
 
 // A reader over `s`, cutting where a code point ends.
-$decl c_cont $func ($decl b 0) $call C.and ($call lt (127, b), $call lt (b, 192))
+$decl c_cont $func ($decl b 0) $and $call lt (127, b) $call lt (b, 192)
 $decl from_str $func ($decl s "") {
   $decl r   {
     $decl text s

@@ -273,8 +273,8 @@ $decl put_bytes $func ($decl s proto_st, $decl al M.any, $decl p 0, $decl n 0) {
 // Code point `c` written at the end as UTF-8, or U+FFFD for one `from_code` would refuse: a
 // surrogate, or past U+10FFFF.
 $decl code_ok $func ($decl c 0)
-  $call C.and ($call C.and ($call lt (-1, c), $call lt (c, 1114112)),
-               $call C.not ($call C.and ($call lt (55295, c), $call lt (c, 57344))))
+  $and $and $call lt (-1, c) $call lt (c, 1114112)
+       $call C.not ($and $call lt (55295, c) $call lt (c, 57344))
 // A continuation byte: bits `k` and up of `c`, six of them.
 $decl lo $func ($decl c 0, $decl k 0) $call bor (128, $call band ($call shr (c, k), 63))
 $decl put_code $func ($decl s proto_st, $decl al M.any, $decl c0 0) {
@@ -300,13 +300,13 @@ $decl put_code $func ($decl s proto_st, $decl al M.any, $decl c0 0) {
 
 // Whether byte `i` of the memory at `a` continues a code point rather than starting one.
 $decl is_cont $func ($decl a 0, $decl i 0)
-  $call C.and ($call lt (127, $call peek (a, i)), $call lt ($call peek (a, i), 192))
+  $and $call lt (127, $call peek (a, i)) $call lt ($call peek (a, i), 192)
 
 // The first `n` bytes kept, `n` not past the end nor inside a code point (§3.1), and the
 // generation moved on.
 $decl cut $func ($decl s proto_st, $decl n 0) {
   $decl u   $call C.ival (s.used)
-  $decl ok  $if ($call C.or ($call lt (n, 0), $call lt (u, n)))
+  $decl ok  $if ($or $call lt (n, 0) $call lt (u, n))
                 ($call panic ($call concat ("str: truncate to ", $call concat ($call int_to_str (n),
                      $call concat (" of ", $call int_to_str (u))))))
                 ($if ($call lt (n, u))
@@ -380,7 +380,7 @@ $decl copy_out $func ($decl v proto_view)
 
 $decl view_len  $func ($decl v proto_view) $do ($call view_addr (v)) v.n
 $decl view_byte $func ($decl v proto_view, $decl i 0)
-  $if ($call C.and ($call lt (-1, i), $call lt (i, v.n))) ($call peek ($call view_addr (v), i))
+  $if ($and $call lt (-1, i) $call lt (i, v.n)) ($call peek ($call view_addr (v), i))
       ($call panic ($call concat ("str: byte ", $call concat ($call int_to_str (i),
            $call concat (" of a view of ", $call int_to_str (v.n))))))
 
@@ -392,11 +392,11 @@ $decl inside $func ($decl a 0, $decl n 0, $decl k 0)
 // neither inside a code point.
 $decl view_slice $func ($decl v proto_view, $decl i 0, $decl j 0) {
   $decl a   $call view_addr (v)
-  $decl ok  $if ($call C.or ($call C.or ($call lt (i, 0), $call lt (j, i)), $call lt (v.n, j)))
+  $decl ok  $if ($or $or $call lt (i, 0) $call lt (j, i) $call lt (v.n, j))
                 ($call panic ($call concat ("str: slice ", $call concat ($call int_to_str (i),
                      $call concat (" to ", $call concat ($call int_to_str (j),
                      $call concat (" of a view of ", $call int_to_str (v.n))))))))
-                ($if ($call C.or ($call inside (a, v.n, i), $call inside (a, v.n, j)))
+                ($if ($or $call inside (a, v.n, i) $call inside (a, v.n, j))
                      ($call panic ("str: slice inside a code point")) 0)
   $decl ret $call view_of (v.of, $call add (v.at, i), $call sub (j, i), v.gen)
 }.ret

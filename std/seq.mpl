@@ -53,7 +53,7 @@ $decl array_seq $template T {
       $prop rest     $func () $call from (w.src, $call add (w.pos, 1))
       $prop length   $func () $call sub ($call alen (w.src), w.pos)
       $prop get      $func ($decl k 0)
-        $if ($call C.and ($call lt (-1, k), $call lt (k, $call sub ($call alen (w.src), w.pos))))
+        $if ($and $call lt (-1, k) $call lt (k, $call sub ($call alen (w.src), w.pos)))
             ($call val ($call at (w.src, $call add (w.pos, k))))
             ($call panic ("array_seq: get out of range"))
     }

@@ -47,8 +47,8 @@ $decl decode $func ($decl s "", $decl i 0, $decl from 0, $decl acc I.strs.node)
          $decl l   $call slice (s, from, i)
          $decl ret $call decode (s, $call add (i, 1), $call add (i, 1), $call I.strs.cons (l, acc))
        }.ret
-       ($if ($call P.and ($call eq_int (i, from), $call eq_str ($call slice (s, i,
-                $call min_len (s, i)), "T\t"))) {
+       ($if ($and $call eq_int (i, from) $call eq_str ($call slice (s, i,
+                $call min_len (s, i)), "T\t")) {
           $decl n   $call Y.read_n (s, $call add (i, 2))
           $decl ret $call dec ($call I.strs.reverse (acc, I.strs.nil),
                         $call rd_tys ($call Y.cst (), s, n.at, n.val, T.tys.nil))
@@ -82,18 +82,18 @@ $decl ty_at $func ($decl tys T.tys.node, $decl f "", $decl k 0) {
 // Whether field `k` of a line of kind `kd` is a type reference (`L.lc_render`'s format).
 $decl is_tyf $func ($decl kd "", $decl k 0, $decl f2 "") $if ($call eq_str (kd, "m"))
     ($if ($call eq_str (f2, "none")) false
-         ($call P.or ($call eq_int (k, 3), $call P.or ($call eq_int (k, 12), $call lt (13, k)))))
+         ($or $call eq_int (k, 3) $or $call eq_int (k, 12) $call lt (13, k)))
     ($if ($call eq_str (kd, "r")) ($call eq_int (k, 1))
-    ($if ($call eq_str (kd, "F")) ($call P.or ($call eq_int (k, 7), $call lt (8, k)))
+    ($if ($call eq_str (kd, "F")) ($or $call eq_int (k, 7) $call lt (8, k))
     ($if ($call eq_str (kd, "v")) ($call lt (0, k))
-    ($if ($call P.or ($call eq_str (kd, "R"), $call eq_str (kd, "q"))) ($call eq_int (k, 2))
+    ($if ($or $call eq_str (kd, "R") $call eq_str (kd, "q")) ($call eq_int (k, 2))
          false))))
 $decl inl_fields $func ($decl tys T.tys.node, $decl fs I.strs.node, $decl kd "", $decl f2 "",
                         $decl k 0, $decl acc I.strs.node) $match fs (
   $case {$prop tag "cons"} {
     $decl f   fs.head
-    $decl v   $if ($call P.or ($call P.and ($call eq_str (kd, "c"), $call eq_int (k, 1)),
-                      $call P.and ($call eq_str (kd, "C"), $call eq_int (k, 5))))
+    $decl v   $if ($or $and $call eq_str (kd, "c") $call eq_int (k, 1)
+                      $and $call eq_str (kd, "C") $call eq_int (k, 5))
                   ($call concat ($call ty_at (tys, f, 0), $call concat (" | ", $call concat (
                   $call ty_at (tys, f, 1), $call concat (" | ", $call concat ($call ty_at (tys, f, 2),
                   $call concat (" | ", $call concat ($call ty_at (tys, f, 3), $call concat (" | ",
@@ -158,10 +158,10 @@ $decl cmp_head $func ($decl key "", $decl xs I.strs.node, $decl ys I.strs.node,
            ($if back
                 ($if ($call starts (xs.head, "o\t"))
                      ($set later_o ($call add ($call ival (later_o), 1)))
-                ($if ($call P.and ($call starts (xs.head, "r\t"), $call I.mem_str (ys, "r\t-\t")))
+                ($if ($and $call starts (xs.head, "r\t") $call I.mem_str (ys, "r\t-\t"))
                      ($set settled ($call add ($call ival (settled), 1)))
                      ($call report (key, $call concat ("only when finished: ", xs.head)))))
-                ($if ($call P.and ($call eq_str (xs.head, "r\t-\t"), $call P.not (back))) 0
+                ($if ($and $call eq_str (xs.head, "r\t-\t") $call P.not (back)) 0
                      ($call report (key, $call concat ("only when loaded: ", xs.head))))))
         ($call cmp_head (key, $call I.strs.val (xs.tail), ys, back)),
   $case xs 0
@@ -174,7 +174,7 @@ $decl cmp_mems $func ($decl key "", $decl xs chunks.node, $decl ys chunks.node,
     $decl t   xs.head.text
     $decl w   $match h (
         $case {$prop tag "cons"}
-          $if ($call P.or (back, $call eq_str (h.head.text, t))) 0
+          $if ($or back $call eq_str (h.head.text, t)) 0
           ($if ($call starts (t, $call concat ("m\t", $call concat (xs.head.name, "\tnone"))))
                ($set later ($call add ($call ival (later), 1)))
           ($if ($call I.mem_str ($call split_tabs (h.head.text, 0, 0, I.strs.nil),
@@ -318,8 +318,8 @@ $decl text_of $func ($decl fs IR.ofiles.node, $decl p "") $match fs (
   $case fs "(none)"
 )
 $decl first_diff $func ($decl a "", $decl b "", $decl i 0, $decl ln 1)
-  $if ($call P.or ($call P.not ($call lt (i, $call len (a))),
-                   $call P.not ($call lt (i, $call len (b))))) ln
+  $if ($or $call P.not ($call lt (i, $call len (a)))
+           $call P.not ($call lt (i, $call len (b)))) ln
       ($if ($call eq_str ($call slice (a, i, $call add (i, 1)),
                          $call slice (b, i, $call add (i, 1))))
            ($call first_diff (a, b, $call add (i, 1),
@@ -439,9 +439,9 @@ $decl owner $func ($decl xs L.lcrec_list.node, $decl t 0, $decl p 0, $decl best 
     $decl ret $if r.sub ($call owner ($call L.lcrec_list.val (xs.tail), t, p, best, bb, ba)) {
     $decl b   $call IR.ints.nth ($call IR.ints.val (r.blens), t)
     $decl a   $call IR.ints.nth ($call IR.ints.val (r.alens), t)
-    $decl in  $call P.and ($call P.not ($call lt (p, b)), $call lt (p, a))
-    $decl win $call P.and (in, $call P.or ($call lt (bb, b),
-                  $call P.and ($call eq_int (bb, b), $call lt (a, ba))))
+    $decl in  $and $call P.not ($call lt (p, b)) $call lt (p, a)
+    $decl win $and in $or $call lt (bb, b)
+                  $and $call eq_int (bb, b) $call lt (a, ba)
     $decl ret2 $if win ($call owner ($call L.lcrec_list.val (xs.tail), t, p, r.ord, b, a))
                    ($call owner ($call L.lcrec_list.val (xs.tail), t, p, best, bb, ba))
     }.ret2
@@ -449,14 +449,14 @@ $decl owner $func ($decl xs L.lcrec_list.node, $decl t 0, $decl p 0, $decl best 
   $case xs best
 )
 $decl key_of $func ($decl xs L.lcrec_list.node, $decl o 0) $match xs (
-  $case {$prop tag "cons"} $if ($call P.and ($call P.not (xs.head.sub), $call eq_int (xs.head.ord,
-                               o))) xs.head.key
+  $case {$prop tag "cons"} $if ($and $call P.not (xs.head.sub) $call eq_int (xs.head.ord,
+                               o)) xs.head.key
                                ($call key_of ($call L.lcrec_list.val (xs.tail), o)),
   $case xs "(entry)"
 )
 $decl key_of_s $func ($decl xs L.lcrec_list.node, $decl o "") $match xs (
-  $case {$prop tag "cons"} $if ($call P.and ($call P.not (xs.head.sub), $call eq_str (
-                               $call int_to_str (xs.head.ord), o))) xs.head.key
+  $case {$prop tag "cons"} $if ($and $call P.not (xs.head.sub) $call eq_str (
+                               $call int_to_str (xs.head.ord), o)) xs.head.key
                                ($call key_of_s ($call L.lcrec_list.val (xs.tail), o)),
   $case xs "(entry)"
 )
@@ -548,8 +548,8 @@ $decl xr_out $func ($decl fs IR.fns.node, $decl xs I.strs.node, $decl n 0) $matc
   $case {$prop tag "cons"} {
     $decl f   fs.head
     $decl k   $call concat ($call P.sval (f.nmod), $call concat ("\t", $call int_to_str (f.rank)))
-    $decl hit $call P.and ($call P.not (f.pub), $call I.mem_str (xs, k))
-    $decl out $call P.and (hit, $call P.not ($call eq_str ($call P.sval (f.mod), L.req_file)))
+    $decl hit $and $call P.not (f.pub) $call I.mem_str (xs, k)
+    $decl out $and hit $call P.not ($call eq_str ($call P.sval (f.mod), L.req_file))
     $decl w   $if out ($call nl ($call concat ("  ranked outside mpl_req: ", $call concat (k,
                   $call concat (" in ", $call P.sval (f.mod)))))) ()
     $decl ret $call xr_out ($call IR.fns.val (fs.tail), xs, $if out ($call add (n, 1)) n)

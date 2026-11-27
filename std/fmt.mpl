@@ -37,7 +37,7 @@ $decl digits "0123456789abcdefghijklmnopqrstuvwxyz"
 $decl digit  $func ($decl d 0) $call slice (digits, d, $call add (d, 1))
 
 $decl check_base $func ($decl base 0)
-  $if ($call C.or ($call lt (base, 2), $call lt (36, base)))
+  $if ($or $call lt (base, 2) $call lt (36, base))
       ($call panic ($call concat ("fmt: no base ", $call int_to_str (base)))) ()
 
 // The digits of `n` > 0, most significant first. Not a tail call: the high digits are written
@@ -59,7 +59,7 @@ $decl put_mag $func ($decl b text, $decl n 0, $decl base 0)
 
 // How many digits `n` has in `base`, its sign aside.
 $decl count_digits $func ($decl n 0, $decl base 0, $decl k 1)
-  $if ($call C.and ($call lt ($call neg (base), n), $call lt (n, base))) k
+  $if ($and $call lt ($call neg (base), n) $call lt (n, base)) k
       ($call count_digits ($call div (n, base), base, $call add (k, 1)))
 
 // `n` in `base`, 2 to 36, lower case, a `-` before a negative.
@@ -142,9 +142,9 @@ $decl zeros $func ($decl b text, $decl n 0, $decl w 0) {
 // Whether byte `c` needs an escape in a morphl string literal (§2.1: `\n \t \\ \"` and
 // `\u{…}`), and the escape written. A byte of a multi-byte code point is 128 or more and
 // stands for itself, so the text stays valid UTF-8.
-$decl is_control $func ($decl c 0) $call C.or ($call lt (c, 32), $call eq (c, 127))
+$decl is_control $func ($decl c 0) $or $call lt (c, 32) $call eq (c, 127)
 $decl escapes    $func ($decl c 0)
-  $call C.or ($call C.or ($call eq (c, 34), $call eq (c, 92)), $call is_control (c))
+  $or $or $call eq (c, 34) $call eq (c, 92) $call is_control (c)
 $decl put_escape $func ($decl b text, $decl c 0)
   $if ($call eq (c, 34)) ($call b.write ("\\\""))
   ($if ($call eq (c, 92)) ($call b.write ("\\\\"))
@@ -236,15 +236,15 @@ $decl big_add1 $func ($decl xs limbs.node) $call big_add1_go (xs, limbs.nil)
 $decl big_shr $func ($decl xs limbs.node, $decl s 0, $decl sticky C.bool)
   $if ($call lt (29, s)) {
     $decl dv   $call big_div_go ($call lc.reverse (xs, limbs.nil), 536870912, 0, limbs.nil)
-    $decl ret2 $call big_shr (dv.q, $call sub (s, 29), $call C.or (sticky, $call lt (0, dv.r)))
+    $decl ret2 $call big_shr (dv.q, $call sub (s, 29), $or sticky $call lt (0, dv.r))
   }.ret2 {
     $decl p    $call shl (1, s)
     $decl dv   $call big_div_go ($call lc.reverse (xs, limbs.nil), p, 0, limbs.nil)
     $decl hb   $call shr (p, 1)
     $decl half $call C.not ($call lt (dv.r, hb))
-    $decl low  $call C.or (sticky, $call lt (0, $call sub (dv.r, $if half hb 0)))
+    $decl low  $or sticky $call lt (0, $call sub (dv.r, $if half hb 0))
     $decl odd  $call eq ($call mod ($call lc.head (dv.q), 2), 1)
-    $decl up   $call C.and (half, $call C.or (low, odd))
+    $decl up   $and half $or low odd
     $decl ret2 $if up ($call big_add1 (dv.q)) dv.q
   }.ret2
 
@@ -272,7 +272,7 @@ $decl put_limbs $func ($decl b text, $decl hi limbs.node) $match hi (
 // Without the leading zero limbs, one limb kept so zero is "0".
 $decl top_limbs $func ($decl hi limbs.node) $match hi (
   $case {$prop tag "cons"}
-    $if ($call C.and ($call eq (hi.head, 0), $call C.not ($call lc.is_nil (hi.tail))))
+    $if ($and $call eq (hi.head, 0) $call C.not ($call lc.is_nil (hi.tail)))
         ($call top_limbs (hi.tail)) hi,
   $case hi hi
 )
@@ -305,8 +305,8 @@ $decl fixed $func ($decl b text, $decl x 0.0, $decl d 0)
   $if ($call lt (d, 0)) ($call panic ($call concat ("fmt: no ", $call concat (
           $call int_to_str (d), " decimals"))))
   ($if ($call C.not ($call eq ($call sub (x, x), 0.0))) ($call nonfinite (b, x)) {
-    $decl minus $call C.or ($call lt (x, 0.0),
-                    $call C.and ($call eq (x, 0.0), $call lt ($call div (1.0, x), 0.0)))
+    $decl minus $or $call lt (x, 0.0)
+                    $and $call eq (x, 0.0) $call lt ($call div (1.0, x), 0.0)
     $decl t     $call S.text ()
     $decl w     $call put_scaled (t, $if minus ($call neg (x)) x, d)
     $decl v     $call t.view ()
@@ -353,8 +353,8 @@ $decl bsetn $func ($decl a 0, $decl n 0) $do ($set ($call word (a, 0)) n) ()
 
 // The top limbs that are zero dropped, one kept.
 $decl btrim $func ($decl a 0)
-  $if ($call C.and ($call lt (1, $call blen (a)),
-                    $call eq ($call bget (a, $call sub ($call blen (a), 1)), 0)))
+  $if ($and $call lt (1, $call blen (a))
+            $call eq ($call bget (a, $call sub ($call blen (a), 1)), 0))
       ($do ($call bsetn (a, $call sub ($call blen (a), 1))) ($call btrim (a))) ()
 
 // `v` ≥ 0, in memory of its own.
@@ -441,7 +441,7 @@ $decl cmp_sc $func ($decl a 0, $decl a2 0, $decl a5 0, $decl b 0, $decl b2 0, $d
 
 // `m · 2^e` with its 53 bits, unless `e` is the least a double has.
 $decl norm $func ($decl mm 0, $decl ee 0)
-  $if ($call C.and ($call lt (mm, 4503599627370496), $call lt (-1074, ee)))
+  $if ($and $call lt (mm, 4503599627370496) $call lt (-1074, ee))
       ($call norm ($call mul (mm, 2), $call sub (ee, 1))) { $decl m mm  $decl e ee }
 
 // The exponent of `x`'s first digit, `floor (log10 x)`: `log10 2` times the binary one,
@@ -470,8 +470,8 @@ $decl round_sig $func ($decl m 0, $decl e 0, $decl x0 0, $decl p 0) {
   $decl q   $call bint (a)
   $decl fa  $call bfree (a)
   $decl c   $call cmp_sc (m, $call add (t, 1), k, $call add ($call mul (q, 2), 1), 0, 0)
-  $decl r   $if ($call C.or ($call lt (0, c),
-                             $call C.and ($call eq (c, 0), $call eq ($call mod (q, 2), 1))))
+  $decl r   $if ($or $call lt (0, c)
+                     $and $call eq (c, 0) $call eq ($call mod (q, 2), 1))
                 ($call add (q, 1)) q
   $decl top $call small_pow (10, p, 1)
   $decl ret $if ($call eq (r, top)) { $decl d $call div (top, 10)  $decl x $call add (x0, 1) }
@@ -481,33 +481,33 @@ $decl round_sig $func ($decl m 0, $decl e 0, $decl x0 0, $decl p 0) {
 // Whether `d · 10^k` reads back as `m · 2^e`. Below a power of two the double under it is
 // half as far away, so its halfway point is too.
 $decl reads_back $func ($decl d 0, $decl k 0, $decl m 0, $decl e 0) {
-  $decl eg  $call C.and ($call eq (m, 4503599627370496), $call lt (-1074, e))
+  $decl eg  $and $call eq (m, 4503599627370496) $call lt (-1074, e)
   $decl lo  $if eg ($call cmp_sc (d, k, k, $call sub ($call mul (m, 4), 1), $call sub (e, 2), 0))
                    ($call cmp_sc (d, k, k, $call sub ($call mul (m, 2), 1), $call sub (e, 1), 0))
   $decl hi  $call cmp_sc (d, k, k, $call add ($call mul (m, 2), 1), $call sub (e, 1), 0)
   $decl ev  $call eq ($call mod (m, 2), 0)
-  $decl ret $call C.and ($if ev ($call lt (-1, lo)) ($call eq (lo, 1)),
-                         $if ev ($call lt (hi, 1)) ($call eq (hi, -1)))
+  $decl ret $and $if ev ($call lt (-1, lo)) ($call eq (lo, 1))
+                 $if ev ($call lt (hi, 1)) ($call eq (hi, -1))
 }.ret
 
 // The first of `p` = 15, 16 and 17 digits that reads back: `{d, x, prec}`.
 $decl shortest $func ($decl m 0, $decl e 0, $decl x0 0, $decl p 15) {
   $decl r    $call round_sig (m, e, x0, p)
-  $decl ret2 $if ($call C.or ($call eq (p, 17),
-                              $call reads_back (r.d, $call add ($call sub (r.x, p), 1), m, e)))
+  $decl ret2 $if ($or $call eq (p, 17)
+                      $call reads_back (r.d, $call add ($call sub (r.x, p), 1), m, e))
                  { $decl d r.d  $decl x r.x  $decl prec p }
                  ($call shortest (m, e, x0, $call add (p, 1)))
 }.ret2
 
 // `d` without its trailing zeros: `{v, z}`, `z` how many there were.
 $decl strip $func ($decl d 0, $decl z 0)
-  $if ($call C.and ($call lt (0, d), $call eq ($call mod (d, 10), 0)))
+  $if ($and $call lt (0, d) $call eq ($call mod (d, 10), 0))
       ($call strip ($call div (d, 10), $call add (z, 1))) { $decl v d  $decl n z }
 
 // The digits `v`, `x` the exponent of the first, laid out by `%g` for precision `p`.
 $decl put_g $func ($decl b text, $decl v 0, $decl x 0, $decl p 0) {
   $decl l   $call count_digits (v, 10, 1)
-  $decl ret $if ($call C.or ($call lt (x, -4), $call C.not ($call lt (x, p)))) {
+  $decl ret $if ($or $call lt (x, -4) $call C.not ($call lt (x, p))) {
       $decl u    $call small_pow (10, $call sub (l, 1), 1)
       $decl ret2 $do ($call put_mag (b, $call div (v, u), 10))
           ($do ($if ($call lt (1, l))
@@ -532,8 +532,8 @@ $decl put_g $func ($decl b text, $decl v 0, $decl x 0, $decl p 0) {
 // §8's `to_str` on a `Float`, written.
 $decl float $func ($decl b text, $decl x 0.0)
   $if ($call C.not ($call eq ($call sub (x, x), 0.0))) ($call nonfinite (b, x)) {
-    $decl minus $call C.or ($call lt (x, 0.0),
-                    $call C.and ($call eq (x, 0.0), $call lt ($call div (1.0, x), 0.0)))
+    $decl minus $or $call lt (x, 0.0)
+                    $and $call eq (x, 0.0) $call lt ($call div (1.0, x), 0.0)
     $decl a     $if minus ($call neg (x)) x
     $decl ret2  $do ($if minus ($call b.write ("-")) ())
         ($if ($call eq (a, 0.0)) ($call b.write ("0.0")) {

@@ -26,8 +26,6 @@ $decl concat    $primitives.concat
 $decl from_code $primitives.from_code
 
 $decl not  P.not
-$decl and  P.and
-$decl or   P.or
 $decl ival P.ival
 
 // ---------------------------------------------------------------- characters
@@ -80,21 +78,21 @@ $decl s_bslash "\\"
 $decl s_quote  "\""
 
 $decl in_range $func ($decl x 0, $decl lo 0, $decl hi 0)
-  $call and ($call not ($call lt (x, lo)), $call not ($call lt (hi, x)))
+  $and $call not ($call lt (x, lo)) $call not ($call lt (hi, x))
 
 $decl is_digit $func ($decl ch 0) $call in_range (ch, c_0, c_9)
 $decl is_lower $func ($decl ch 0) $call in_range (ch, c_a, c_z)
 $decl is_upper $func ($decl ch 0) $call in_range (ch, c_A, c_Z)
-$decl is_alpha $func ($decl ch 0) $call or ($call is_lower (ch), $call is_upper (ch))
+$decl is_alpha $func ($decl ch 0) $or $call is_lower (ch) $call is_upper (ch)
 
 // §2.1: identifiers may not start with `$`, which is reserved for keywords.
-$decl is_ident_start $func ($decl ch 0) $call or ($call is_alpha (ch), $call eq_int (ch, c_under))
-$decl is_ident_cont $func ($decl ch 0) $call or ($call is_ident_start (ch), $call is_digit (ch))
+$decl is_ident_start $func ($decl ch 0) $or $call is_alpha (ch) $call eq_int (ch, c_under)
+$decl is_ident_cont $func ($decl ch 0) $or $call is_ident_start (ch) $call is_digit (ch)
 
 $decl is_space $func ($decl ch 0)
-  $call or ($call eq_int (ch, c_space),
-  $call or ($call eq_int (ch, c_tab),
-  $call or ($call eq_int (ch, c_nl), $call eq_int (ch, c_cr))))
+  $or $call eq_int (ch, c_space)
+  $or $call eq_int (ch, c_tab)
+  $or $call eq_int (ch, c_nl) $call eq_int (ch, c_cr)
 
 // -------------------------------------------------------------------- tokens
 
@@ -158,20 +156,20 @@ $decl skip_line $func ($decl cu proto_cursor)
 // Non-nesting (§2.1): the first `*/` closes it. Called with `/*` consumed.
 $decl skip_block $func ($decl cu proto_cursor)
   $if ($call at_end (cu)) ($set cu.oops "unterminated block comment")
-  ($if ($call and ($call eq_int ($call peek (cu), c_star),
-                   $call eq_int ($call peek_at (cu, 1), c_slash)))
+  ($if ($and $call eq_int ($call peek (cu), c_star)
+             $call eq_int ($call peek_at (cu, 1), c_slash))
        ($do ($call advance (cu)) ($call advance (cu)))
        ($do ($call advance (cu)) ($call skip_block (cu))))
 
 $decl skip_trivia $func ($decl cu proto_cursor)
   $if ($call at_end (cu)) ()
-  ($if ($call or ($call is_space ($call peek (cu)), $call eq_int ($call peek (cu), c_semi)))
+  ($if ($or $call is_space ($call peek (cu)) $call eq_int ($call peek (cu), c_semi))
        ($do ($call advance (cu)) ($call skip_trivia (cu)))
-  ($if ($call and ($call eq_int ($call peek (cu), c_slash),
-                   $call eq_int ($call peek_at (cu, 1), c_slash)))
+  ($if ($and $call eq_int ($call peek (cu), c_slash)
+             $call eq_int ($call peek_at (cu, 1), c_slash))
        ($do ($call skip_line (cu)) ($call skip_trivia (cu)))
-  ($if ($call and ($call eq_int ($call peek (cu), c_slash),
-                   $call eq_int ($call peek_at (cu, 1), c_star)))
+  ($if ($and $call eq_int ($call peek (cu), c_slash)
+             $call eq_int ($call peek_at (cu, 1), c_star))
        ($do ($call advance (cu))
        ($do ($call advance (cu))
        ($do ($call skip_block (cu)) ($call skip_trivia (cu)))))
@@ -214,17 +212,17 @@ $decl lex_keyword $func ($decl cu proto_cursor, $decl l 0, $decl c 0) {
 // A leading `-` belongs to the literal (§2.1); there are no infix operators
 // for it to belong to.
 $decl is_number_start $func ($decl cu proto_cursor, $decl ch 0)
-  $call or ($call is_digit (ch),
-            $call and ($call eq_int (ch, c_minus), $call is_digit ($call peek_at (cu, 1))))
+  $or $call is_digit (ch)
+      $and $call eq_int (ch, c_minus) $call is_digit ($call peek_at (cu, 1))
 
 // §2.1's exponent: `e` or `E`, an optional sign, and at least one digit. Without the digit
 // it is not one, and `1e` is the integer `1` before the name `e`, as it always was.
-$decl is_e $func ($decl ch 0) $call or ($call eq_int (ch, c_e), $call eq_int (ch, c_ee))
+$decl is_e $func ($decl ch 0) $or $call eq_int (ch, c_e) $call eq_int (ch, c_ee)
 $decl exp_at $func ($decl cu proto_cursor)
   $if ($call is_e ($call peek (cu)))
       ($if ($call is_digit ($call peek_at (cu, 1))) 1
-           ($if ($call or ($call eq_int ($call peek_at (cu, 1), c_plus),
-                           $call eq_int ($call peek_at (cu, 1), c_minus)))
+           ($if ($or $call eq_int ($call peek_at (cu, 1), c_plus)
+                     $call eq_int ($call peek_at (cu, 1), c_minus))
                 ($if ($call is_digit ($call peek_at (cu, 2))) 2 0) 0))
       0
 $decl take_exp $func ($decl cu proto_cursor, $decl k 0)
@@ -240,12 +238,12 @@ $decl lex_number $func ($decl cu proto_cursor, $decl l 0, $decl c 0) {
   $decl whole $call take_digits (cu)
   // A `.` continues the number only when a digit follows, so `1.2` is a
   // float and `(a, b).1` is a projection.
-  $decl has_frac $call and ($call eq_int ($call peek (cu), c_dot),
-                            $call is_digit ($call peek_at (cu, 1)))
+  $decl has_frac $and $call eq_int ($call peek (cu), c_dot)
+                      $call is_digit ($call peek_at (cu, 1))
   $decl frac  $if has_frac ($do ($call advance (cu)) ($call take_digits (cu))) ()
   $decl xk    $call exp_at (cu)
   $decl expo  $if ($call lt (0, xk)) ($call take_exp (cu, xk)) ()
-  $decl is_float $call or (has_frac, $call lt (0, xk))
+  $decl is_float $or has_frac $call lt (0, xk)
   $decl ret $if is_float {
     $decl text $call slice (cu.src, start, cu.pos)
     $decl ret2 $call token ("float", text, 0, l, c)
@@ -336,7 +334,7 @@ $decl scan_str $func ($decl cu proto_cursor, $decl acc P.strs.node, $decl seg 0,
                       $decl c 0)
   // Refusing a raw newline keeps a missing close quote from swallowing the
   // rest of the file; the span stays on the opening quote.
-  $if ($call or ($call at_end (cu), $call eq_int ($call peek (cu), c_nl)))
+  $if ($or $call at_end (cu) $call eq_int ($call peek (cu), c_nl))
       ($call bad ("unterminated string literal", l, c))
   ($if ($call eq_int ($call peek (cu), c_quote)) {
     $decl text  $call P.join_chunks ($call P.strs.cons ($call slice (cu.src, seg, cu.pos), acc))

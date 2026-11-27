@@ -25,8 +25,7 @@ $decl not $func ($decl b boolean) $match b ($case true false, $case false true)
 // **Strict, not short-circuiting.** Evaluation is left to right and arguments
 // are always evaluated (§7.1), so `$call and (p, q)` evaluates `q` even when
 // `p` is false. A guard whose second operand is only safe when the first holds
-// must use nested `$if` instead. The lexer avoids the problem by making `peek`
-// return -1 past the end rather than panicking.
+// is `$and p q` / `$or p q` (§2.2), which short-circuit.
 $decl and $func ($decl a boolean, $decl b boolean) $if a b false
 $decl or  $func ($decl a boolean, $decl b boolean) $if a true b
 

@@ -22,7 +22,6 @@ $decl read_file  $primitives.read_file
 
 $decl not  P.not
 $decl and  P.and
-$decl or   P.or
 $decl ival P.ival
 
 // ---------------------------------------------------------------- diagnostics
@@ -441,8 +440,8 @@ $decl derive_n $func ($decl n proto_node) $call is_kw_n (n, "derive")
 $decl name_of_n $func ($decl n proto_node) $match n ($case {$prop tag "name"} n.text, $case n "")
 // The name a `$decl`, `$prop` or `$fwd` item binds, or "".
 $decl binder_name $func ($decl n proto_node)
-  $if ($call or ($call is_kw_n (n, "decl"), $call or ($call is_kw_n (n, "prop"),
-                                                     $call is_kw_n (n, "fwd"))))
+  $if ($or $call is_kw_n (n, "decl") $or $call is_kw_n (n, "prop")
+                                          $call is_kw_n (n, "fwd"))
       ($call name_of_n ($call nodes.nth ($call ops_of (n), 0))) ""
 $decl any_derive $func ($decl xs nodes.node) $match xs (
   $case {$prop tag "cons"} $if ($call derive_n (xs.head)) true ($call any_derive (xs.tail)),
@@ -460,8 +459,8 @@ $decl mem_s $func ($decl xs P.strs.node, $decl x "") $match xs (
 // The names asked for, by every `$derive` among the items; one that is not `eq`, `lt` or
 // `show` is noted where it stands.
 $decl derivable $func ($decl s "")
-  $call or ($call eq_str (s, "eq"), $call or ($call eq_str (s, "lt"),
-      $call or ($call eq_str (s, "show"), $call eq_str (s, "hash"))))
+  $or $call eq_str (s, "eq") $or $call eq_str (s, "lt")
+      $or $call eq_str (s, "show") $call eq_str (s, "hash")
 $decl derive_one $func ($decl ps proto_parser, $decl n proto_node, $decl acc P.strs.node)
     $match n (
   $case {$prop tag "name"}
@@ -645,7 +644,7 @@ $decl derive_ok $func ($decl ps proto_parser, $decl s "", $decl xs nodes.node, $
   $if ($call binds_any (xs, s))
       ($do ($call note_at (ps, $call cat3 ("$derive (", s,
                 $call cat3 (") in a block that has its own '", s, "'")), x.line, x.col)) false)
-  ($if ($if ($call or ($call eq_str (s, "show"), $call eq_str (s, "hash"))) false
+  ($if ($if ($or $call eq_str (s, "show") $call eq_str (s, "hash")) false
            ($call mentions_list (xs, s)))
        ($do ($call note_at (ps, $call cat3 ("$derive (", s, $call cat3 (") would shadow §8's '", s,
                 $call cat3 ("' in a block that reads it: alias it outside the block ($decl i", s,
@@ -693,6 +692,7 @@ $decl with_eq $func ($decl ps proto_parser, $decl asked P.strs.node, $decl s "",
       ($if ($call mem_s (asked, "eq")) true
            ($do ($call note_at (ps, $call cat3 ("$derive (", s, $call cat3 (") needs eq beside it: ",
                     why, "")), x.line, x.col)) false)) true
+// Strict `and`, not `$and`: when both are missing, both are reported.
 $decl eq_beside $func ($decl ps proto_parser, $decl asked P.strs.node, $decl x P.proto_span)
   $call and ($call with_eq (ps, asked, "lt", "ord_proto has both", x),
              $call with_eq (ps, asked, "hash", "values it calls equal must hash alike", x))
@@ -738,7 +738,7 @@ $decl sc_find $func ($decl sc nodes.node, $decl s "") $match sc (
 $decl sc_follow $func ($decl sc nodes.node, $decl n proto_node, $decl k 0) $match n (
   $case {$prop tag "name"} {
     $decl b    $call sc_find (sc, n.text)
-    $decl ok   $if ($call lt (k, 16)) ($call or ($call is_kw_n (b, "decl"), $call is_kw_n (b, "prop")))
+    $decl ok   $if ($call lt (k, 16)) ($or $call is_kw_n (b, "decl") $call is_kw_n (b, "prop"))
                    false
     $decl ret2 $if ok
                    ($call sc_follow (sc, $call nodes.nth ($call ops_of (b), 1), $call add (k, 1))) n
@@ -785,7 +785,7 @@ $decl umem_of $func ($decl sc nodes.node, $decl m proto_node) {
                      x.line, x.col)
     }.ret2,
     $case {$prop tag "name"}
-      $if ($if ($call or ($call eq_str (b.text, "none"), $call eq_str (b.text, "err")))
+      $if ($if ($or $call eq_str (b.text, "none") $call eq_str (b.text, "err"))
                ($call is_unit_n ($call sc_find (sc, b.text))) false)
           ($call umem (b, nodes.nil, b.text, true, x.line, x.col))
           ($call umem (b, nodes.nil, "", false, x.line, x.col)),
@@ -1050,7 +1050,7 @@ $decl ud_binder $func ($decl ps proto_parser, $decl sc nodes.node, $decl kw "",
 }.ret
 $decl ud_node $func ($decl ps proto_parser, $decl sc nodes.node, $decl n proto_node) $match n (
   $case {$prop tag "form"}
-    $if ($call or ($call eq_str (n.keyword, "decl"), $call eq_str (n.keyword, "prop")))
+    $if ($or $call eq_str (n.keyword, "decl") $call eq_str (n.keyword, "prop"))
         ($call ud_binder (ps, sc, n.keyword, n))
         ($if ($call eq_str (n.keyword, "func")) ($call ud_func (ps, sc, n))
              ($call n_form (n.keyword,
@@ -1101,7 +1101,7 @@ $decl parse_form $func ($decl ps proto_parser) {
             1)) ($call n_unit (t.line, t.col))
         $decl o2r $if ($call lt (1, s.arity)) ($call parse_operand (ps, t, s.o2,
             2)) ($call n_unit (t.line, t.col))
-        $decl o2 $if ($call or ($call eq_str (t.text, "decl"), $call eq_str (t.text, "prop")))
+        $decl o2 $if ($or $call eq_str (t.text, "decl") $call eq_str (t.text, "prop"))
                      ($call expand_derive (ps, o1, o2r)) o2r
         $decl o3 $if ($call lt (2, s.arity)) ($call parse_operand (ps, t, s.o3,
             3)) ($call n_unit (t.line, t.col))
@@ -1141,7 +1141,7 @@ $decl parse_primary $func ($decl ps proto_parser) {
                t.line, t.col)))
            ($if ($call eq_str (k, "eof"))
                 ($call fail_at (ps, "unexpected end of file, expected an expression", t.line, t.col))
-           ($if ($call or ($call eq_str (k, "proj_name"), $call eq_str (k, "proj_index")))
+           ($if ($or $call eq_str (k, "proj_name") $call eq_str (k, "proj_index"))
                 ($do ($call bump (ps)) ($call fail_at (ps, "projection has nothing to its left", t.line, t.col)))
                 ($do ($call bump (ps))
                      ($call fail_at (ps, $call concat ("expected an expression, found ", $call describe (k)),
@@ -1493,8 +1493,8 @@ $decl pstrs_without $func ($decl xs pstrs.node, $decl drop pstrs.node,
 $decl block_binders $func ($decl xs nodes.node, $decl acc pstrs.node) $match xs (
   $case {$prop tag "cons"}
     $call block_binders (xs.tail,
-        $if ($call or ($call is_kw (xs.head, "decl"), $call or ($call is_kw (xs.head, "prop"),
-                                                            $call is_kw (xs.head, "fwd"))))
+        $if ($or $call is_kw (xs.head, "decl") $or $call is_kw (xs.head, "prop")
+                                                    $call is_kw (xs.head, "fwd"))
             ($call pstrs.cons ($call name_text ($call operand (xs.head, 0)), acc)) acc),
   $case xs acc
 )
@@ -1568,8 +1568,8 @@ $decl ct_reads $func ($decl n proto_node, $decl gs pstrs.node, $decl pn "",
             ($call group_list ($call operand (n, 1)))
         $decl ret2 $call ct_spec_args (args, mask, gs, pn, rs, acc)
       }.ret2
-      ($if ($call or ($call or ($call eq_str (k, "impl"), $call eq_str (k, "override")),
-                     $call eq_str (k, "traitsof")))
+      ($if ($or $or $call eq_str (k, "impl") $call eq_str (k, "override")
+                $call eq_str (k, "traitsof"))
         ($call ct_reads_list (n.operands, gs, pn, rs, acc))
         acc)))
   }.ret,
@@ -1843,10 +1843,10 @@ $decl subst_lit $func ($decl n proto_node, $decl nm "", $decl lit proto_node) $m
     $if ($call mem_pstr ($call block_binders (n.items, pstrs.nil), nm)) n
         ($call n_block ($call subst_lits (n.items, nm, lit, nodes.nil), n.line, n.col)),
   $case {$prop tag "form"}
-    $if ($call or ($call and ($call eq_str (n.keyword, "func"),
-                              $call mem_pstr ($call param_binders ($call operand (n, 0)), nm)),
-                   $call and ($call eq_str (n.keyword, "template"),
-                              $call mem_pstr ($call generic_binders ($call operand (n, 0)), nm))))
+    $if ($or $and $call eq_str (n.keyword, "func")
+                  $call mem_pstr ($call param_binders ($call operand (n, 0)), nm)
+             $and $call eq_str (n.keyword, "template")
+                  $call mem_pstr ($call generic_binders ($call operand (n, 0)), nm))
         n
         ($call n_form (n.keyword, $call subst_lits (n.operands, nm, lit, nodes.nil), n.line,
             n.col)),
@@ -1928,7 +1928,7 @@ $decl ov_rename $func ($decl n proto_node, $decl ns pstrs.node, $decl d 1) $matc
     $decl binds $if ($call eq_str (k, "decl")) true
                     ($if ($call eq_str (k, "prop")) true ($call eq_str (k, "fwd")))
     $decl ret  $if binds ($call n_form (k, $call ov_rest (ops, ns, d), n.line, n.col))
-        ($if ($call or ($call eq_str (k, "func"), $call eq_str (k, "template")))
+        ($if ($or $call eq_str (k, "func") $call eq_str (k, "template"))
              ($call n_form (k, $call nodes.cons ($call ov_rename ($call operand (n, 0), ns, d),
                  $call nodes.cons ($call ov_rename ($call operand (n, 1), inner, d), nodes.nil)),
                  n.line, n.col))
@@ -2053,7 +2053,7 @@ $decl ov_body $func ($decl body proto_node, $decl ov nodes.node, $decl ns pstrs.
 $decl is_new_body $func ($decl n proto_node) $match n (
   $case {$prop tag "form"}
     $if ($call eq_str (n.keyword, "new")) true
-        ($if ($call or ($call eq_str (n.keyword, "mut"), $call eq_str (n.keyword, "const")))
+        ($if ($or $call eq_str (n.keyword, "mut") $call eq_str (n.keyword, "const"))
              ($call is_new_body ($call operand (n, 0))) false),
   $case n false
 )
@@ -2068,8 +2068,8 @@ $decl recv_target $func ($decl n0 proto_node) {
   $decl n   $call ctor_of (n0)
   $decl ret $match n (
     $case {$prop tag "form"}
-      $if ($call or ($call or ($call eq_str (n.keyword, "new"), $call eq_str (n.keyword, "alloc")),
-                     $call or ($call eq_str (n.keyword, "mut"), $call eq_str (n.keyword, "const"))))
+      $if ($or $or $call eq_str (n.keyword, "new") $call eq_str (n.keyword, "alloc")
+               $or $call eq_str (n.keyword, "mut") $call eq_str (n.keyword, "const"))
           ($call recv_target ($call operand (n, 0)))
           ($if ($call eq_str (n.keyword, "impl")) ($call recv_target ($call operand (n, 2)))
                ($if ($call eq_str (n.keyword, "override")) ($call recv_target ($call operand (n, 1)))
@@ -2083,8 +2083,8 @@ $decl recv_target $func ($decl n0 proto_node) {
 $decl recv_qual_go $func ($decl n proto_node) $match n (
   $case {$prop tag "form"}
     $if ($call eq_str (n.keyword, "mut")) "mut"
-        ($if ($call or ($call or ($call eq_str (n.keyword, "new"), $call eq_str (n.keyword, "alloc")),
-                        $call eq_str (n.keyword, "const")))
+        ($if ($or $or $call eq_str (n.keyword, "new") $call eq_str (n.keyword, "alloc")
+                  $call eq_str (n.keyword, "const"))
              ($call recv_qual_go ($call operand (n, 0)))
              "const"),
   $case n "const"
@@ -2098,7 +2098,7 @@ $decl recv_kind_go $func ($decl n proto_node) $match n (
   $case {$prop tag "form"}
     $if ($call eq_str (n.keyword, "alloc")) "alloc"
         ($if ($call eq_str (n.keyword, "new")) "frame"
-             ($if ($call or ($call eq_str (n.keyword, "mut"), $call eq_str (n.keyword, "const")))
+             ($if ($or $call eq_str (n.keyword, "mut") $call eq_str (n.keyword, "const"))
                   ($call recv_kind_go ($call operand (n, 0))) "")),
   $case n ""
 )

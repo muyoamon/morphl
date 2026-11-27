@@ -87,8 +87,8 @@ $decl files_go $func ($decl dir "", $decl xs strs.node, $decl suffix "", $decl a
   $match xs (
     $case {$prop tag "cons"}
       $call files_go (dir, $call cl.val (xs.tail), suffix,
-          $if ($call C.and ($call ends_with (xs.head, suffix),
-                            $call C.not ($call ends_with (xs.head, "/"))))
+          $if ($and $call ends_with (xs.head, suffix)
+                    $call C.not ($call ends_with (xs.head, "/")))
               ($call cl.cons ($call concat (dir, $call concat ("/", xs.head)), acc)) acc),
     $case xs ($call cl.reverse (acc, strs.nil))
   )

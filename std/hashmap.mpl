@@ -96,7 +96,7 @@ $decl map $template (K, V0) {
       $decl hit $if ($call eq (e, 0)) false
                     ($if ($call eq ($call new.hs.get ($call sub (e, 1)), h))
                          ($call new.same ($call new.ks.get ($call sub (e, 1)), k)) false)
-      $decl ret $call probe_r ($call C.or ($call eq (e, 0), hit), i,
+      $decl ret $call probe_r ($or $call eq (e, 0) hit, i,
                                $if hit ($call sub (e, 1)) -1)
     }.ret
     $prop find_go $func ($decl k K, $decl h 0, $decl r $call probe_r (true, 0, -1))
@@ -137,7 +137,7 @@ $decl map $template (K, V0) {
     $prop room $func ($decl n 0) {
       $decl cap  $call add ($call C.ival (new.mask), 1)
       $decl full $call lt ($call mul (cap, 3), $call mul (n, 4))
-      $decl ret  $if ($call C.or ($call new.ix.is_empty (), full)) {
+      $decl ret  $if ($or $call new.ix.is_empty () full) {
           $decl size $if full ($call mul (cap, 2)) cap
           $decl c    $call new.ix.clear ()
           $decl z    $call new.zeros (size)

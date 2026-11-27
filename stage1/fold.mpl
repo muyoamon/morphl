@@ -24,7 +24,6 @@
 $decl P  $import "prelude"
 $decl IR $import "ir"
 
-$decl or P.or
 
 // ------------------------------------------------------------- the fold rule
 
@@ -47,8 +46,8 @@ $decl int_val $func ($decl e IR.proto_expr) $match e (
 // zero would have to become a panic rather than a value, and a pass that turns
 // a program into one that aborts is not the same program.
 $decl foldable $func ($decl op "")
-  $call or ($call eq_str (op, "add"),
-      $call or ($call eq_str (op, "sub"), $call eq_str (op, "mul")))
+  $or $call eq_str (op, "add")
+      $or $call eq_str (op, "sub") $call eq_str (op, "mul")
 
 // §3.1 makes `Int` overflow panic, so folding is only for operands that cannot
 // overflow — otherwise the pass would panic where the program would have, at
@@ -56,11 +55,11 @@ $decl foldable $func ($decl op "")
 // 2^62 for `add`/`sub` and under 2^31 for `mul` cannot overflow, and anything
 // else is simply left unfolded.
 $decl within $func ($decl x 0, $decl lim 0)
-  $call P.and ($call lt ($call sub (0, lim), x), $call lt (x, lim))
+  $and $call lt ($call sub (0, lim), x) $call lt (x, lim)
 
 $decl safe $func ($decl op "", $decl a 0, $decl b 0) {
   $decl lim $if ($call eq_str (op, "mul")) 2147483648 4611686018427387904
-  $decl ret $call P.and ($call within (a, lim), $call within (b, lim))
+  $decl ret $and $call within (a, lim) $call within (b, lim)
 }.ret
 
 $decl apply $func ($decl op "", $decl a 0, $decl b 0)
@@ -102,8 +101,8 @@ $decl fold_call $func ($decl t 0, $decl f IR.proto_expr, $decl xs IR.exprs.node,
   $decl two $call eq_int ($call IR.exprs.length (xs, 0), 2)
   $decl hit $if two
       ($if ($call foldable (op))
-           ($call P.and ($call is_int ($call IR.exprs.nth (xs, 0)),
-                         $call is_int ($call IR.exprs.nth (xs, 1))))
+           ($and $call is_int ($call IR.exprs.nth (xs, 0))
+                 $call is_int ($call IR.exprs.nth (xs, 1)))
            false)
       false
   $decl ok  $if hit ($call safe (op, $call int_val ($call IR.exprs.nth (xs, 0)),

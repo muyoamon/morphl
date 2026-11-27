@@ -171,7 +171,7 @@ $decl map $template (K, V0) {
       $decl f   $call new.fix (t)
       $decl sl  $call new.size ($call new.lft (t))
       $decl sr  $call new.size ($call new.rgt (t))
-      $decl ret $if ($call C.and ($call balanced (sl, sr), $call balanced (sr, sl))) t
+      $decl ret $if ($and $call balanced (sl, sr) $call balanced (sr, sl)) t
                     ($if ($call lt (sr, sl)) ($call new.rot_r (t)) ($call new.rot_l (t)))
     }.ret
 

@@ -45,7 +45,6 @@ $decl int_to_str $primitives.int_to_str
 $decl array      $primitives.array
 
 $decl not P.not
-$decl and P.and
 
 // A `Bool` whose value is `false`: §4.8a makes `$union` evaluate to its first
 // member, so this is `false` with room for `true` (§3.2 makes the two literals
@@ -122,7 +121,7 @@ $decl err $func ($decl st proto_vst, $decl cx proto_vcx, $decl id 0, $decl m "")
 
 $decl need $func ($decl st proto_vst, $decl cx proto_vcx, $decl id 0,
                   $decl i 0, $decl n 0, $decl what "")
-  $if ($call and ($call not ($call lt (i, 0)), $call lt (i, n))) 0
+  $if ($and $call not ($call lt (i, 0)) $call lt (i, n)) 0
       ($call err (st, cx, id, $call concat (what, $call concat (" index ",
           $call concat ($call int_to_str (i), " names nothing")))))
 
@@ -206,7 +205,7 @@ $decl msort $func ($decl xs IR.ints.node)
 
 $decl first_dup $func ($decl xs IR.ints.node, $decl prev 0, $decl have P.boolean) $match xs (
   $case {$prop tag "cons"}
-    $if ($call and (have, $call eq_int (prev, xs.head))) xs.head
+    $if ($and have $call eq_int (prev, xs.head)) xs.head
         ($call first_dup ($call IR.ints.val (xs.tail), xs.head, true)),
   $case xs -1
 )
@@ -285,7 +284,7 @@ $decl env_of $func ($decl cx proto_vcx, $decl i 0)
       0)
 
 $decl in_funcs $func ($decl cx proto_vcx, $decl i 0)
-  $call and ($call not ($call lt (i, 0)), $call lt (i, cx.nfuncs))
+  $and $call not ($call lt (i, 0)) $call lt (i, cx.nfuncs)
 
 // A top-level `$decl` that is not a `$func` is a thunk: its index names a
 // static holding a value (§4.10), so a call *to* it is an indirect call
@@ -314,7 +313,7 @@ $decl vcallee $func ($decl st proto_vst, $decl cx proto_vcx, $decl id 0, $decl f
   $if ($call in_funcs (cx, fn))
       ($if ($call is_thunk (cx, fn)) 0
           ($do ($call vcount (st, cx, id, nargs, $call arity_of (cx, fn), "arguments"))
-               ($if ($call and (marked, $call eq_int (fn, cx.self))) ($call mark_self (st)) 0)))
+               ($if ($and marked $call eq_int (fn, cx.self)) ($call mark_self (st)) 0)))
       0
 
 // §7.7 decides where a tail call may be, §6a decides what to do with one. A
@@ -343,7 +342,7 @@ $decl vexpr $func ($decl st proto_vst, $decl cx proto_vcx, $decl e IR.proto_expr
     // from lifted code is ordinary and needs no initialisation at all.
     $case {$prop tag "global"}
       $do ($call need (st, cx, e.id, e.fn, cx.nfuncs, "function"))
-          ($if ($call and (cx.early, $call lt (e.fn, cx.fnbase)))
+          ($if ($and cx.early $call lt (e.fn, cx.fnbase))
                ($if ($call lt (e.fn, cx.nfuncs))
                     ($if ($call fn_at (cx, e.fn)).thunk
                          ($call err (st, cx, e.id,
@@ -559,7 +558,7 @@ $decl has_int $func ($decl xs IR.ints.node, $decl i 0) $match xs (
 )
 
 $decl entry_static $func ($decl cx proto_vcx, $decl i 0)
-  $if ($call and ($call lt (i, cx.fnbase), $call in_funcs (cx, i)))
+  $if ($and $call lt (i, cx.fnbase) $call in_funcs (cx, i))
       ($call fn_at (cx, i)).thunk false
 
 $fwd osum_of
@@ -584,7 +583,7 @@ $decl osum_arms $func ($decl cx proto_vcx, $decl xs IR.arms.node, $decl a proto_
 // A direct call to a function that is not a thunk: that body runs now.
 $decl osum_callee $func ($decl cx proto_vcx, $decl c IR.proto_expr, $decl a proto_osum) $match c (
   $case {$prop tag "global"}
-    $if ($call and ($call in_funcs (cx, c.fn), $call not ($call fn_at (cx, c.fn)).thunk))
+    $if ($and $call in_funcs (cx, c.fn) $call not ($call fn_at (cx, c.fn)).thunk)
         ($call osum (a.reads, $if ($call has_int (a.calls, c.fn)) a.calls ($call IR.ints.cons (c.fn,
             a.calls))))
         a,
@@ -678,8 +677,8 @@ $decl readers $func ($decl os ofos.node, $decl acc IR.ints.node) $match os (
 $decl order_one $func ($decl st proto_vst, $decl cx proto_vcx, $decl o proto_ofo,
     $decl r IR.ints.node) {
   $decl f $call fn_at (cx, o.idx)
-  $decl c  $if ($call and (f.thunk, $call not ($call lt (o.idx,
-      cx.fnbase)))) ($call first_in (o.calls, r)) -1
+  $decl c  $if ($and f.thunk $call not ($call lt (o.idx,
+      cx.fnbase))) ($call first_in (o.calls, r)) -1
   $decl fx $call vcx (cx.ntypes, cx.nfuncs, 0, 0, o.idx, f.name, cx.funcs, cx.fnbase, bfalse,
                cx.ftab)
   $decl ret $if ($call lt (c, 0)) 0

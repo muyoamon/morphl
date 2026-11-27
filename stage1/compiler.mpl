@@ -221,8 +221,8 @@ $decl bad_levels $func ($decl ls Pa.pstrs.node) $match ls (
         ($if ($call P.not ($call Pa.mem_pstr (note_codes, k)))
              ($call concat ("unknown warning code '", $call concat (k,
                  $call concat ("'; the codes are ", $call join_codes (note_codes, "")))))
-        ($if ($call P.not ($call P.or ($call eq_str (v, "off"),
-                 $call P.or ($call eq_str (v, "warn"), $call eq_str (v, "error")))))
+        ($if ($call P.not ($or $call eq_str (v, "off")
+                 $or $call eq_str (v, "warn") $call eq_str (v, "error")))
              ($call concat ("unknown warning level '", $call concat (v,
                  $call concat ("' for '", $call concat (k, "'; the levels are off, warn, error")))))
              ($call bad_levels (ls.tail))))
@@ -262,7 +262,7 @@ $decl line_end $func ($decl s "", $decl n 0, $decl i 0)
 // Past the `#endif /* MPLH */` line ending the block that starts before `i`.
 $decl block_end $func ($decl s "", $decl n 0, $decl i 0)
   $if ($call lt (i, n))
-      ($if ($call P.and ($call eq_int ($call byte (s, i), 35), $call at_line (s, i)))
+      ($if ($and $call eq_int ($call byte (s, i), 35) $call at_line (s, i))
            ($if ($call has_at (s, i, guard_end)) ($call add (i, $call len (guard_end)))
                 ($call block_end (s, n, $call add (i, 1))))
            ($call block_end (s, n, $call add (i, 1))))
@@ -285,7 +285,7 @@ $decl dedup_at $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen
 $decl dedup_go $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
                       $decl acc E.strs.node)
   $if ($call lt (i, n))
-      ($if ($call P.and ($call eq_int ($call byte (s, i), 35), $call at_line (s, i)))
+      ($if ($and $call eq_int ($call byte (s, i), 35) $call at_line (s, i))
            ($if ($call has_at (s, i, guard_open))
                 ($call dedup_at (s, n, i, from, seen, acc, $call line_end (s, n, i)))
                 ($call dedup_go (s, n, $call add (i, 1), from, seen, acc)))

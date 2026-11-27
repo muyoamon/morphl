@@ -67,8 +67,8 @@ $decl answer_of $func ($decl p "", $decl f $func ($decl cp 0) 0) {
 
 // `b` under `a`: `b` itself when it is absolute or `a` is empty.
 $decl join $func ($decl a "", $decl b "")
-  $if ($call C.or ($call eq ($call len (a), 0),
-                   $call C.and ($call lt (0, $call len (b)), $call eq ($call byte (b, 0), 47))))
+  $if ($or $call eq ($call len (a), 0)
+           $and $call lt (0, $call len (b)) $call eq ($call byte (b, 0), 47))
       b
       ($if ($call eq ($call byte (a, $call sub ($call len (a), 1)), 47)) ($call concat (a, b))
            ($call concat (a, $call concat ("/", b))))
@@ -79,8 +79,8 @@ $decl slash_before $func ($decl p "", $decl i 0)
            ($call slash_before (p, $call sub (i, 1))))
 // `p` without the `/`s it ends with, but a lone `/`.
 $decl trimmed $func ($decl p "")
-  $if ($call C.and ($call lt (1, $call len (p)),
-                    $call eq ($call byte (p, $call sub ($call len (p), 1)), 47)))
+  $if ($and $call lt (1, $call len (p))
+            $call eq ($call byte (p, $call sub ($call len (p), 1)), 47))
       ($call trimmed ($call slice (p, 0, $call sub ($call len (p), 1)))) p
 // The last part of a path, `c` of `a/b/c` and of `a/b/c/`.
 $decl base_name $func ($decl p0 "") {
@@ -145,7 +145,7 @@ $decl entries $specialize L.list ($call entry ("", false))
 // `list_dir`'s answer split, from byte `i`, the name in progress from `from`; a directory's
 // ends with `/`. Each step a tail call, so a directory of any size is a loop (§7.7).
 $decl entry_at $func ($decl s "", $decl from 0, $decl i 0) {
-  $decl d   $call C.and ($call lt (from, i), $call eq ($call byte (s, $call sub (i, 1)), 47))
+  $decl d   $and $call lt (from, i) $call eq ($call byte (s, $call sub (i, 1)), 47)
   $decl ret $call entry ($call slice (s, from, $if d ($call sub (i, 1)) i), d)
 }.ret
 $decl split_go $func ($decl s "", $decl i 0, $decl from 0, $decl acc ($call entries.empty ()))
@@ -192,14 +192,14 @@ $decl walk_down $func ($decl p "", $decl hidden C.bool, $decl suffix "",
 }.ret
 $decl walk_ent $func ($decl ds "", $decl s "", $decl from 0, $decl i 0, $decl hidden C.bool,
                       $decl suffix "", $decl acc ($call strs.empty ())) {
-  $decl d    $call C.and ($call lt (from, i), $call eq ($call byte (s, $call sub (i, 1)), 47))
+  $decl d    $and $call lt (from, i) $call eq ($call byte (s, $call sub (i, 1)), 47)
   $decl nm   $call slice (s, from, $if d ($call sub (i, 1)) i)
   $decl ok   $call ends_with (nm, suffix)
-  $decl keep $if ($if hidden false ($call eq ($call byte (nm, 0), 46))) false ($call C.or (d, ok))
+  $decl keep $if ($if hidden false ($call eq ($call byte (nm, 0), 46))) false ($or d ok)
   $decl p    $if keep ($call concat (ds, nm)) ""
-  $decl down $if ($call C.and (keep, d)) ($call C.not ($call is_link (p))) false
+  $decl down $if ($and keep d) ($call C.not ($call is_link (p))) false
   $decl ret  $if down ($call walk_down (p, hidden, suffix, acc))
-                 ($if ($call C.and (keep, ok)) ($call acc.push (p))
+                 ($if ($and keep ok) ($call acc.push (p))
                       ($if keep ($do ($call free_str (p)) acc) acc))
 }.ret
 $decl walk_buf $func ($decl ds "", $decl s "", $decl i 0, $decl from 0, $decl hidden C.bool,
@@ -243,12 +243,12 @@ $decl free_paths $func ($decl xs ($call strs.empty ()))
 $decl make_dir $func ($decl p "") {
   $decl r   $call answer_of (p, $func ($decl cp 0) $call c_mkdir (cp, 511))
   $decl ret $match r (
-    $case {$prop tag "err"} $if ($call C.and ($call eq (r.e, e_exist), $call is_dir (p))) O.done r,
+    $case {$prop tag "err"} $if ($and $call eq (r.e, e_exist) $call is_dir (p)) O.done r,
     $case r r)
 }.ret
 // A directory and every one above it that is missing.
 $decl make_dirs $func ($decl p "")
-  $if ($call C.or ($call eq ($call len (p), 0), $call is_dir (p))) O.done {
+  $if ($or $call eq ($call len (p), 0) $call is_dir (p)) O.done {
     $decl up   $call dir_name (p)
     $decl r    $if ($call eq_str (up, p)) O.done ($call make_dirs (up))
     $decl ret2 $match r ($case {$prop tag "err"} r, $case r ($call make_dir (p)))
@@ -272,7 +272,7 @@ $decl remove_all $func ($decl p "") {
   $decl ret $match r (
     $case {$prop tag "err"}
       // Linux says EISDIR for a directory; POSIX allows EPERM.
-      $if ($call C.or ($call eq (r.e, e_isdir), $call eq (r.e, e_perm)))
+      $if ($or $call eq (r.e, e_isdir) $call eq (r.e, e_perm))
           ($do ($call remove_each (p, $call names (p))) ($call remove_dir (p))) r,
     $case r r)
 }.ret

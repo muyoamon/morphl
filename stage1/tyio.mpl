@@ -59,7 +59,6 @@ $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
 
 $decl not  P.not
-$decl and  P.and
 $decl isub sub
 
 $decl strs $specialize P.list ""
@@ -328,7 +327,7 @@ $decl c_nine  $call byte ("9", 0)
 $decl digits $func ($decl s "", $decl i 0, $decl acc 0)
   $if ($call not ($call lt (i, $call len (s)))) ($call rn (i, acc)) {
     $decl ch $call byte (s, i)
-    $decl ok $call and ($call not ($call lt (ch, c_zero)), $call not ($call lt (c_nine, ch)))
+    $decl ok $and $call not ($call lt (ch, c_zero)) $call not ($call lt (c_nine, ch))
     $decl ret  $if ok
         ($call digits (s, $call add (i, 1),
              $call add ($call mul (acc, 10), $call isub (ch, c_zero))))
@@ -338,8 +337,8 @@ $decl digits $func ($decl s "", $decl i 0, $decl acc 0)
 // An integer, terminated by ';'. A leading '-' is honoured, because §9.3's node
 // indices and a `$match` arm's -1 both reach a type through a prop value.
 $decl read_n $func ($decl s "", $decl i 0) {
-  $decl neg $call and ($call lt (i, $call len (s)),
-                $call eq_int ($call byte (s, i), c_minus))
+  $decl neg $and $call lt (i, $call len (s))
+                $call eq_int ($call byte (s, i), c_minus)
   $decl d   $call digits (s, $if neg ($call add (i, 1)) i, 0)
   $decl ret $call rn ($call add (d.at, 1), $if neg ($call isub (0, d.val)) d.val)
 }.ret

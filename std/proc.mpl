@@ -167,7 +167,7 @@ $decl status_try $func ($decl fd 0) {
   $decl c   $new 0
   $decl n   $call I.c_read (fd, $call box_ptr (c), 8)
   $decl e   $if ($call lt (n, 0)) ($call errno ()) 0
-  $decl ret { $decl again $call C.and ($call lt (n, 0), $call eq (e, e_intr))
+  $decl ret { $decl again $and $call lt (n, 0) $call eq (e, e_intr)
               $decl v $if ($call eq (n, 8)) ($call C.ival (c)) -1 }
 }.ret
 $fwd started
@@ -180,7 +180,7 @@ $decl wait_try $func ($decl pid 0) {
   $decl c   $new 0
   $decl rc  $call c_waitpid (pid, $call box_ptr (c), 0)
   $decl e   $if ($call lt (rc, 0)) ($call errno ()) 0
-  $decl ret { $decl again $call C.and ($call lt (rc, 0), $call eq (e, e_intr))
+  $decl ret { $decl again $and $call lt (rc, 0) $call eq (e, e_intr)
               $decl st $call first_int ($call C.ival (c)) }
 }.ret
 $fwd wait
@@ -207,8 +207,8 @@ $decl drain $func ($decl fd 0, $decl t S.proto_text, $decl buf 0) {
   $decl n   $call I.c_read (fd, buf, chunk)
   $decl e   $if ($call lt (n, 0)) ($call errno ()) 0
   $decl w   $if ($call lt (0, n)) ($call t.write ($call view (buf, n))) ()
-  $decl gone $call C.and ($call C.not ($call lt (0, n)),
-                          $call C.not ($call C.or ($call eq (e, e_intr), $call eq (e, e_again))))
+  $decl gone $and $call C.not ($call lt (0, n))
+                  $call C.not ($or $call eq (e, e_intr) $call eq (e, e_again))
   $decl c   $if gone ($call close (fd)) ()
   $decl ret $if gone -1 fd
 }.ret
@@ -221,13 +221,13 @@ $decl pump_once $func ($decl pf 0, $decl ofd 0, $decl efd 0, $decl ot S.proto_te
   $decl n   $call c_poll (pf, 2, -1)
   $decl e   $if ($call lt (n, 0)) ($call errno ()) 0
   // A failure other than a signal leaves nothing to wait for: both are closed.
-  $decl lost $call C.and ($call lt (n, 0), $call C.not ($call eq (e, e_intr)))
+  $decl lost $and $call lt (n, 0) $call C.not ($call eq (e, e_intr))
   $decl o2  $if lost ($do ($call close (ofd)) -1)
-                ($if ($call C.and ($call lt (-1, ofd), $call lt (0, $call revents (pf))))
+                ($if ($and $call lt (-1, ofd) $call lt (0, $call revents (pf)))
                      ($call drain (ofd, ot, buf)) ofd)
   $decl e2  $if lost ($do ($call close (efd)) -1)
-                ($if ($call C.and ($call lt (-1, efd),
-                                   $call lt (0, $call revents ($call add (pf, 8)))))
+                ($if ($and $call lt (-1, efd)
+                           $call lt (0, $call revents ($call add (pf, 8))))
                      ($call drain (efd, et, buf)) efd)
   $decl ret { $decl o o2  $decl e e2 }
 }.ret
@@ -237,7 +237,7 @@ $decl pump_next $func ($decl pf 0, $decl ot S.proto_text, $decl et S.proto_text,
   $call pump (pf, r.o, r.e, ot, et, buf)
 $decl pump $func ($decl pf 0, $decl ofd 0, $decl efd 0, $decl ot S.proto_text,
                   $decl et S.proto_text, $decl buf 0)
-  $if ($call C.and ($call lt (ofd, 0), $call lt (efd, 0))) ()
+  $if ($and $call lt (ofd, 0) $call lt (efd, 0)) ()
       ($call pump_next (pf, ot, et, buf, $call pump_once (pf, ofd, efd, ot, et, buf)))
 
 // A text's bytes as a `Str` of its own, or `none` when they are not UTF-8. Nothing is

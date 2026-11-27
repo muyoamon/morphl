@@ -179,8 +179,8 @@ $decl owned_in $func ($decl x "", $decl src "") {
   $decl p   $call str_ptr (x)
   $decl s   $call str_ptr (src)
   $decl ret $if ($call eq ($call len (x), 0)) false
-                ($call C.or ($call lt (p, s),
-                            $call C.not ($call lt (p, $call add (s, $call len (src))))))
+                ($or $call lt (p, s)
+                     $call C.not ($call lt (p, $call add (s, $call len (src)))))
 }.ret
 $decl drop_str $func ($decl x "", $decl src "", $decl strs C.bool)
   $if ($if strs ($call owned_in (x, src)) false) ($call raw_free ($call str_ptr (x))) ()
@@ -253,7 +253,7 @@ $decl hex_digits "0123456789abcdef"
 // Whether byte `c` needs an escape inside a JSON string. A byte of a multi-byte code point
 // is 128 or more and stands for itself.
 $decl needs_escape $func ($decl c 0)
-  $call C.or ($call lt (c, 32), $call C.or ($call eq (c, 34), $call eq (c, 92)))
+  $or $call lt (c, 32) $or $call eq (c, 34) $call eq (c, 92)
 // The escape for byte `c`, written.
 $decl put_escape $func ($decl b buf, $decl c 0)
   $if ($call eq (c, 34)) ($call b.write ("\\\""))
@@ -336,20 +336,20 @@ $decl at_b $func ($decl s "", $decl i 0)
   $if ($call lt (i, $call len (s))) ($call byte (s, i)) -1
 
 $decl is_ws $func ($decl c 0)
-  $call C.or ($call C.or ($call eq (c, 32), $call eq (c, 10)),
-              $call C.or ($call eq (c, 13), $call eq (c, 9)))
+  $or $or $call eq (c, 32) $call eq (c, 10)
+      $or $call eq (c, 13) $call eq (c, 9)
 $decl ws $func ($decl s "", $decl i 0)
   $if ($call is_ws ($call at_b (s, i))) ($call ws (s, $call add (i, 1))) i
 
-$decl is_digit $func ($decl c 0) $call C.and ($call lt (47, c), $call lt (c, 58))
+$decl is_digit $func ($decl c 0) $and $call lt (47, c) $call lt (c, 58)
 $decl digits $func ($decl s "", $decl i 0)
   $if ($call is_digit ($call at_b (s, i))) ($call digits (s, $call add (i, 1))) i
 
 // A hex digit's value, or -1.
 $decl hex_val $func ($decl c 0)
   $if ($call is_digit (c)) ($call sub (c, 48))
-  ($if ($call C.and ($call lt (96, c), $call lt (c, 103))) ($call sub (c, 87))
-  ($if ($call C.and ($call lt (64, c), $call lt (c, 71))) ($call sub (c, 55)) -1))
+  ($if ($and $call lt (96, c) $call lt (c, 103)) ($call sub (c, 87))
+  ($if ($and $call lt (64, c) $call lt (c, 71)) ($call sub (c, 55)) -1))
 // The four hex digits at `i` as a number, or -1.
 $decl hex4 $func ($decl s "", $decl i 0, $decl k 0, $decl acc 0)
   $if ($call eq (k, 4)) acc {
@@ -360,17 +360,17 @@ $decl hex4 $func ($decl s "", $decl i 0, $decl k 0, $decl acc 0)
 
 // Whether `c` is a code point a `Str` may hold: not -1, and not a lone surrogate.
 $decl scalar $func ($decl c 0)
-  $if ($call lt (c, 0)) false ($call C.not ($call C.and ($call lt (55295, c), $call lt (c, 57344))))
+  $if ($call lt (c, 0)) false ($call C.not ($and $call lt (55295, c) $call lt (c, 57344)))
 
 // `\u` at `i` (the backslash): its code point, joined with a following low surrogate, and
 // the byte after it all — or -1 for the code point when it is malformed.
 $decl unicode $func ($decl s "", $decl i 0) {
   $decl hi   $call hex4 (s, $call add (i, 2), 0, 0)
-  $decl lead $call C.and ($call lt (55295, hi), $call lt (hi, 56320))
-  $decl pair $if lead ($call C.and ($call eq ($call at_b (s, $call add (i, 6)), 92),
-                                    $call eq ($call at_b (s, $call add (i, 7)), 117))) false
+  $decl lead $and $call lt (55295, hi) $call lt (hi, 56320)
+  $decl pair $if lead ($and $call eq ($call at_b (s, $call add (i, 6)), 92)
+                            $call eq ($call at_b (s, $call add (i, 7)), 117)) false
   $decl lo   $if pair ($call hex4 (s, $call add (i, 8), 0, 0)) -1
-  $decl low  $call C.and ($call lt (56319, lo), $call lt (lo, 57344))
+  $decl low  $and $call lt (56319, lo) $call lt (lo, 57344)
   $decl ret  $if low
       { $decl code $call add (65536, $call add ($call mul ($call sub (hi, 55296), 1024),
                                                 $call sub (lo, 56320)))
@@ -417,7 +417,7 @@ $decl chars $func ($decl s "", $decl i 0, $decl start 0, $decl b buf, $decl c 0,
             ($do ($call b.write ($call slice (s, start, i)))
                  ($call s_ok ($call S.copy_out ($call b.view ()), $call add (i, 1)))))
   ($if ($call eq (c, 92))
-       ($if ($call C.and ($call eq ($call len (e.text), 0), $call lt (e.code, 0)))
+       ($if ($and $call eq ($call len (e.text), 0) $call lt (e.code, 0))
             ($call s_err ("invalid escape in string", i))
             ($do ($call b.write ($call slice (s, start, i)))
                  ($do ($if ($call lt (e.code, 0)) ($call b.write (e.text)) ($call b.code (e.code)))
@@ -438,14 +438,14 @@ $decl read_num $func ($decl s "", $decl i 0) {
   $decl c    $call at_b (s, j)
   $decl k    $if ($call eq (c, 48)) ($call add (j, 1)) ($call digits (s, j))
   $decl f    $if ($call eq ($call at_b (s, k), 46)) ($call digits (s, $call add (k, 1))) k
-  $decl ef   $call C.or ($call eq ($call at_b (s, f), 101), $call eq ($call at_b (s, f), 69))
+  $decl ef   $or $call eq ($call at_b (s, f), 101) $call eq ($call at_b (s, f), 69)
   $decl sg   $if ef ($call add (f, 1)) f
-  $decl p    $if ($call C.or ($call eq ($call at_b (s, sg), 43), $call eq ($call at_b (s, sg), 45)))
+  $decl p    $if ($or $call eq ($call at_b (s, sg), 43) $call eq ($call at_b (s, sg), 45))
                  ($call add (sg, 1)) sg
   $decl e    $if ef ($call digits (s, p)) f
   $decl ret2 $if ($call eq (k, j)) ($call err_at ("expected a digit", j))
     ($if ($call eq (f, $call add (k, 1))) ($call err_at ("expected a digit after '.'", f))
-    ($if ($call C.and (ef, $call eq (e, p))) ($call err_at ("expected a digit in the exponent", p))
+    ($if ($and ef $call eq (e, p)) ($call err_at ("expected a digit in the exponent", p))
          ($call ok_at ($call jv ({ $prop tag "num"  $decl text $call slice (s, i, e)
                                    $decl own false }), e))))
 }.ret2
@@ -531,7 +531,7 @@ $decl read_value $func ($decl s "", $decl i 0) {
     ($if ($call eq (c, 116)) ($call read_word (s, j, "true", $call boolean (true)))
     ($if ($call eq (c, 102)) ($call read_word (s, j, "false", $call boolean (false)))
     ($if ($call eq (c, 110)) ($call read_word (s, j, "null", null))
-    ($if ($call C.or ($call eq (c, 45), $call is_digit (c))) ($call read_num (s, j))
+    ($if ($or $call eq (c, 45) $call is_digit (c)) ($call read_num (s, j))
          ($call err_at ("unexpected character", j)))))))))
 }.ret2
 
