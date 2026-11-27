@@ -1588,7 +1588,9 @@ pub fn build(b: *std.Build) void {
         run_exe.addCheck(.{ .expect_stderr_match = "FAIL broken" });
         run_exe.addCheck(.{ .expect_stderr_match = "FAIL ints: got 1, want 2\n" });
         run_exe.addCheck(.{ .expect_stderr_match = "FAIL strs: got \"a\", want \"b\"\n" });
-        run_exe.addCheck(.{ .expect_stderr_match = "3 of 5 checks failed" });
+        run_exe.addCheck(.{ .expect_stderr_match = "FAIL several: items 2, 4 of 4\n" });
+        run_exe.addCheck(.{ .expect_stderr_match = "FAIL one: item 2 of 2\n" });
+        run_exe.addCheck(.{ .expect_stderr_match = "5 of 8 checks failed" });
         run_exe.addCheck(.{ .expect_term = .{ .exited = 1 } });
         std_step.dependOn(&run_exe.step);
         test_step.dependOn(&run_exe.step);

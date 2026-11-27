@@ -74,9 +74,9 @@ $decl main $func () {
                 $call n.text (), "two\n")
   $decl x3  $call each ($call ws.cell.cons ($call I.as_writer (m),
                 $call ws.cell.cons ($call I.as_writer (n), ws.nil)), "all")
-  $decl c14 $call r.expect ("writers in a list",
-                $call C.and ($call eq ($call m.text (), "one\nall\n"),
-                             $call eq ($call n.text (), "two\nall\n")))
+  $decl c14 $call r.expect_all ("writers in a list",
+                $array ($call eq ($call m.text (), "one\nall\n"),
+                        $call eq ($call n.text (), "two\nall\n")))
   $decl fr  $alloc $call I.from_str ("aéé")
   $decl c15 $call r.expect_eq ("a read is cut where a code point ends",
                 $call text_of ($call fr.read (4)), "aé")
@@ -89,7 +89,7 @@ $decl main $func () {
   $decl cr  $alloc $call I.from_str (uni)
   $decl co  $alloc $call I.to_text ()
   $decl cp  $call I.copy (cr, co)
-  $decl c19 $call r.expect ("copy", $call C.and ($call is_ok (cp), $call eq ($call co.text (), uni)))
+  $decl c19 $call r.expect_all ("copy", $array ($call is_ok (cp), $call eq ($call co.text (), uni)))
   $decl fw  $call write_file (tmp, uni)
   // Five bytes at a time, so code points straddle reads.
   $decl fo  $call I.open_read (tmp, 5)
@@ -101,9 +101,9 @@ $decl main $func () {
   $decl c21 $call r.expect ("a failed read answers errno",
                 $match br ($case {$prop tag "err"} $call eq (br.e, 9), $case br false))
   $decl c22 $call r.expect_eq ("describe", $call I.describe (9), "Bad file descriptor")
-  $decl c23 $call r.expect ("stdout flushes",
-                $call C.and ($call is_ok ($call I.stdout.flush ()),
-                             $call is_ok ($call ($call I.as_writer (I.stderr)).flush ())))
+  $decl c23 $call r.expect_all ("stdout flushes",
+                $array ($call is_ok ($call I.stdout.flush ()),
+                        $call is_ok ($call ($call I.as_writer (I.stderr)).flush ())))
   $decl wo  $call I.open_write (tmp2)
   $decl c24 $call r.expect ("a file written through a stream, and closed", $match wo (
                 $case {$prop tag "ok"} $call C.and ($call is_ok ($call I.write_line (wo.v, "alpha")),
@@ -132,9 +132,10 @@ $decl main $func () {
   $decl lr2 $call I.line_reader (sr)
   $decl l21 $call line_of ($call lr2.read_line ())
   $decl l22 $call line_of ($call lr2.read_line ())
-  $decl c26 $call r.expect ("...over any reader",
-                $call C.and ($call eq (l21, "x"), $call C.and ($call eq (l22, "y"),
-                    $call eq ($call line_of ($call lr2.read_line ()), "END"))))
+  $decl c26 $call r.expect_all ("...over any reader",
+                $array ($call eq (l21, "x"),
+                        $call eq (l22, "y"),
+                        $call eq ($call line_of ($call lr2.read_line ()), "END")))
   // Appending: to a file not there yet, then to the end of what one write left.
   $decl tmp3 "/tmp/morphl_std_io_test_append.txt"
   $decl rm0 $call c_unlink ($call $primitives.str_ptr ($call concat (tmp3, "\u{0}")))

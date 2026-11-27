@@ -29,9 +29,9 @@ $decl main $func () {
   $decl s2  $call O.set (var, "two \u{e9}")
   $decl c5  $call r.expect ("set replaces, and keeps UTF-8",
                 $call has_value ($call O.get (var), "two \u{e9}"))
-  $decl c6  $call r.expect ("an empty value is set, not unset",
-                $call C.and ($call is_ok ($call O.set (var, "")),
-                             $call has_value ($call O.get (var), "")))
+  $decl c6  $call r.expect_all ("an empty value is set, not unset",
+                $array ($call is_ok ($call O.set (var, "")),
+                        $call has_value ($call O.get (var), "")))
   $decl c7  $call r.expect ("unset answers ok", $call is_ok ($call O.unset (var)))
   $decl c8  $call r.expect ("...and the variable is gone", $call C.is_none ($call O.get (var)))
   $decl c9  $call r.expect ("unsetting what is not set is ok", $call is_ok ($call O.unset (var)))
@@ -49,10 +49,10 @@ $decl main $func () {
   $decl c13 $call r.expect ("sleep_ms of 0 or less returns", $do ($call O.sleep_ms (-5)) true)
   $decl nw  $call O.now ()
   // 2023-11-14, well before this was written.
-  $decl c14 $call r.expect ("now is after 2023 and its ns is under a second",
-                $call C.and ($call lt (1700000000, nw.sec),
-                             $call C.and ($call C.not ($call lt (nw.ns, 0)),
-                                          $call lt (nw.ns, 1000000000))))
+  $decl c14 $call r.expect_all ("now is after 2023 and its ns is under a second",
+                $array ($call lt (1700000000, nw.sec),
+                        $call C.not ($call lt (nw.ns, 0)),
+                        $call lt (nw.ns, 1000000000)))
 
   // The process.
   $decl c15 $call r.expect ("pid is positive", $call lt (0, $call O.pid ()))

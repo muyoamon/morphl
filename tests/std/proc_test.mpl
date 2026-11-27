@@ -67,9 +67,9 @@ $decl main $func () {
                 $call sh ("exit 255", ""), "exit 255 |")
   $decl c3  $call r.expect_eq ("a program killed by a signal",
                 $call sh ("kill -9 $$", ""), "signal 9 |")
-  $decl c4  $call r.expect ("succeeded is an exit of 0",
-                $call C.and ($call P.succeeded ($call P.capture ($array ("true"))),
-                             $call C.not ($call P.succeeded ($call P.capture ($array ("false"))))))
+  $decl c4  $call r.expect_all ("succeeded is an exit of 0",
+                $array ($call P.succeeded ($call P.capture ($array ("true"))),
+                        $call C.not ($call P.succeeded ($call P.capture ($array ("false"))))))
   $decl c5  $call r.expect_eq ("a program that is not there is ENOENT",
                 $call shown ($call P.capture ($array ("/nonexistent/morphl/prog"))), "error 2")
   $decl c6  $call r.expect_eq ("a file that may not be run is EACCES",

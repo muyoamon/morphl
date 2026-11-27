@@ -110,11 +110,11 @@ $decl main $func () {
                 $call C.is_none ($call Q.index_of (ks, $call kv (7, ""), 0)))
   $decl c19 $call r.expect_eq ("sort by the element's lt, stable",
                 $call names ($call Q.sort (ks)), "abcd")
-  $decl c20 $call r.expect ("is_sorted", $call C.and ($call Q.is_sorted ($call Q.sort (ks)),
-                                                          $call C.not ($call Q.is_sorted (ks))))
-  $decl c21 $call r.expect ("max_of and min_of",
-                $call C.and ($call eq ($call some_key ($call Q.max_of (ks)), 3),
-                             $call eq ($call some_key ($call Q.min_of (ks)), 1)))
+  $decl c20 $call r.expect_all ("is_sorted", $array ($call Q.is_sorted ($call Q.sort (ks)),
+                                                     $call C.not ($call Q.is_sorted (ks))))
+  $decl c21 $call r.expect_all ("max_of and min_of",
+                $array ($call eq ($call some_key ($call Q.max_of (ks)), 3),
+                        $call eq ($call some_key ($call Q.min_of (ks)), 1)))
   $decl c22 $call r.expect ("...of no elements is none",
                 $call C.is_none ($call Q.max_of ($call kvs.empty ())))
   $decl c23 $call r.expect ("sorting nothing", $call ($call Q.sort ($call kvs.empty ())).is_empty ())
@@ -126,9 +126,9 @@ $decl main $func () {
                 $call at_or ($call Q.search_by (ev, 2, less)), 1)
   $decl c26 $call r.expect ("...and nothing between",
                 $call C.is_none ($call Q.search_by (ev, 7, less)))
-  $decl c27 $call r.expect ("...or past either end",
-                $call C.and ($call C.is_none ($call Q.search_by (ev, -1, less)),
-                             $call C.is_none ($call Q.search_by (ev, 200000, less))))
+  $decl c27 $call r.expect_all ("...or past either end",
+                $array ($call C.is_none ($call Q.search_by (ev, -1, less)),
+                        $call C.is_none ($call Q.search_by (ev, 200000, less))))
   $decl c28 $call r.expect ("...or in nothing",
                 $call C.is_none ($call Q.search_by ($call ivec.new (0), 3, less)))
   $decl kvv $specialize V.vec kv0
@@ -136,30 +136,30 @@ $decl main $func () {
   $decl k1  $call kx.push ($call kv (1, "a"))
   $decl k2  $call kx.push ($call kv (3, "b"))
   $decl k3  $call kx.push ($call kv (5, "c"))
-  $decl c29 $call r.expect ("search by the element's lt",
-                $call C.and ($call eq ($call at_or ($call Q.search (kx, $call kv (5, ""))), 2),
-                             $call C.is_none ($call Q.search (kx, $call kv (4, "")))))
+  $decl c29 $call r.expect_all ("search by the element's lt",
+                $array ($call eq ($call at_or ($call Q.search (kx, $call kv (5, ""))), 2),
+                        $call C.is_none ($call Q.search (kx, $call kv (4, "")))))
   // A primitive's own equality and order (§8's `eq` and `lt`), through `std/core`'s
   // `equal` and `less`: the same algorithms, no wrapping.
-  $decl c30 $call r.expect ("contains an Int",
-                $call C.and ($call Q.contains (xs, 7), $call C.not ($call Q.contains (xs, 42))))
+  $decl c30 $call r.expect_all ("contains an Int",
+                $array ($call Q.contains (xs, 7), $call C.not ($call Q.contains (xs, 42))))
   $decl ss  $call ($call ($call ($call strs.empty ()).push ("fig")).push ("apple")).push ("pear")
   $decl c31 $call r.expect_eq ("index_of a Str",
                 $call C.or_else ($call Q.index_of (ss, "fig", 0), -1), 2)
   $decl us  $call ($call ($call ($call ints.empty ()).push (2)).push (3)).push (1)
-  $decl c32 $call r.expect ("sort Ints", $call C.and ($call eq ($call show ($call Q.sort (us)),
-                "123"), $call C.not ($call Q.is_sorted (us))))
+  $decl c32 $call r.expect_all ("sort Ints", $array ($call eq ($call show ($call Q.sort (us)),
+           "123"),
+                                                     $call C.not ($call Q.is_sorted (us))))
   $decl c33 $call r.expect_eq ("sort Strs, by bytes",
                 $call cat ($call Q.sort (ss)), "applefigpear")
-  $decl c34 $call r.expect ("max_of and min_of Ints",
-                $call C.and ($call eq ($call C.or_else ($call Q.max_of (us), -1), 3),
-                             $call eq ($call C.or_else ($call Q.min_of (us), -1), 1)))
+  $decl c34 $call r.expect_all ("max_of and min_of Ints",
+                $array ($call eq ($call C.or_else ($call Q.max_of (us), -1), 3),
+                        $call eq ($call C.or_else ($call Q.min_of (us), -1), 1)))
   $decl c35 $call r.expect_eq ("search an Int",
                 $call at_or ($call Q.search (ev, 1000)), 501)
   $decl bs  $call ($call ($call bools.empty ()).push (false)).push (false)
-  $decl c36 $call r.expect ("contains a Bool",
-                $call C.and ($call Q.contains (bs, false),
-                             $call C.not ($call Q.contains (bs, true))))
+  $decl c36 $call r.expect_all ("contains a Bool",
+                $array ($call Q.contains (bs, false), $call C.not ($call Q.contains (bs, true))))
   // An array as a sequence: a `[Int]` filled here, read as `indexed_of` and by the
   // algorithms; and `args`, a `const [Str]`, which a test run passes none of.
   $decl ar  $call $primitives.array (4, 0)
@@ -170,12 +170,12 @@ $decl main $func () {
   $decl ai  $call iarr.items (ar)
   $decl c37 $call r.expect_eq ("an array's elements in order",
                 $call show ($call Q.to_list (ai, $call ints.empty ())), "2468")
-  $decl c38 $call r.expect ("an array is indexed_of",
-                $call C.and ($call eq ($call ai.get (2), 6),
-                             $call eq ($call at_or ($call Q.search (ai, 8)), 3)))
-  $decl c39 $call r.expect ("a const array, and rest",
-                $call C.and ($call eq ($call Q.count ($call ai.rest ()), 3),
-                             $call eq ($call ($call iarr.items ($const ar)).length (), 4)))
+  $decl c38 $call r.expect_all ("an array is indexed_of",
+                $array ($call eq ($call ai.get (2), 6),
+                        $call eq ($call at_or ($call Q.search (ai, 8)), 3)))
+  $decl c39 $call r.expect_all ("a const array, and rest",
+                $array ($call eq ($call Q.count ($call ai.rest ()), 3),
+                        $call eq ($call ($call iarr.items ($const ar)).length (), 4)))
   $decl c40 $call r.expect ("args as a sequence",
                 $call Q.all ($call sarr.items ($call args ()), $func ($decl s "") false))
   $decl ret $call r.finish ()

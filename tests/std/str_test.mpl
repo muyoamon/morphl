@@ -103,44 +103,44 @@ $decl main $func () {
   $decl c14 $call r.expect_eq ("find", $call at_or ($call S.find ("banana", "an", 0)), 1)
   $decl c15 $call r.expect_eq ("find from", $call at_or ($call S.find ("banana", "an", 2)), 3)
   $decl c16 $call r.expect ("find nothing", $call C.is_none ($call S.find ("banana", "x", 0)))
-  $decl c17 $call r.expect ("contains", $call C.and ($call S.contains ("banana", "nan"),
-                                                         $call C.not ($call S.contains ("ban", "nan"))))
-  $decl c18 $call r.expect ("starts_with",
-                $call C.and ($call S.starts_with ("prefix", "pre"),
-                             $call C.not ($call S.starts_with ("p", "pre"))))
-  $decl c19 $call r.expect ("ends_with", $call C.and ($call S.ends_with ("suffix", "fix"),
-                                                         $call C.not ($call S.ends_with ("suffix", "suf"))))
+  $decl c17 $call r.expect_all ("contains", $array ($call S.contains ("banana", "nan"),
+                                                    $call C.not ($call S.contains ("ban", "nan"))))
+  $decl c18 $call r.expect_all ("starts_with",
+                $array ($call S.starts_with ("prefix", "pre"),
+                        $call C.not ($call S.starts_with ("p", "pre"))))
+  $decl c19 $call r.expect_all ("ends_with", $array ($call S.ends_with ("suffix", "fix"),
+                                                     $call C.not ($call S.ends_with ("suffix", "suf"))))
   $decl c20 $call r.expect_eq ("trim", $call S.trim (" \t a b \u{d}\n"), "a b")
-  $decl c21 $call r.expect ("trim_start and trim_end",
-                $call C.and ($call eq ($call S.trim_start ("  x "), "x "),
-                             $call eq ($call S.trim_end ("  x "), "  x")))
+  $decl c21 $call r.expect_all ("trim_start and trim_end",
+                $array ($call eq ($call S.trim_start ("  x "), "x "),
+                        $call eq ($call S.trim_end ("  x "), "  x")))
   $decl c22 $call r.expect_eq ("trim of white space alone", $call S.trim (" \n "), "")
   $decl c23 $call r.expect_eq ("repeat", $call S.repeat ("ab", 5), "ababababab")
   $decl c24 $call r.expect_eq ("repeat none", $call S.repeat ("ab", 0), "")
   // One code point of each width: 1, 2, 3 and 4 bytes.
   $decl u   "aé€😀"
   $decl cs  $call Q.to_list ($call S.codes (u, 0), $call ints.empty ())
-  $decl c25 $call r.expect ("codes",
-                $call C.and ($call C.and ($call eq ($call cs.nth (0), 97),
-                                         $call eq ($call cs.nth (1), 233)),
-                             $call C.and ($call eq ($call cs.nth (2), 8364),
-                                         $call eq ($call cs.nth (3), 128512))))
+  $decl c25 $call r.expect_all ("codes",
+                $array ($call eq ($call cs.nth (0), 97),
+                        $call eq ($call cs.nth (1), 233),
+                        $call eq ($call cs.nth (2), 8364),
+                        $call eq ($call cs.nth (3), 128512)))
   $decl c26 $call r.expect_eq ("...counted", $call Q.count ($call S.codes (u, 0), 0), 4)
   $decl c27 $call r.expect ("...encoded back", $call eq ($call encode ($call S.codes (u, 0)), u))
   $decl c28 $call r.expect ("codes of nothing", $call ($call S.codes ("", 0)).is_empty ())
-  $decl c29 $call r.expect ("compare, bytewise then shorter first",
-                $call C.and ($call eq ($call S.compare ("ab", "abc"), -1),
-                             $call C.and ($call eq ($call S.compare ("b", "abc"), 1),
-                                         $call eq ($call S.compare ("x", "x"), 0))))
-  $decl c30 $call r.expect ("less", $call C.and ($call S.less ("a", "b"),
-                                                    $call C.not ($call S.less ("b", "b"))))
+  $decl c29 $call r.expect_all ("compare, bytewise then shorter first",
+                $array ($call eq ($call S.compare ("ab", "abc"), -1),
+                        $call eq ($call S.compare ("b", "abc"), 1),
+                        $call eq ($call S.compare ("x", "x"), 0)))
+  $decl c30 $call r.expect_all ("less", $array ($call S.less ("a", "b"),
+                                                $call C.not ($call S.less ("b", "b"))))
   // `concat_all`'s edges: no pieces, one (answered as itself), and many in order.
   $decl one $call ($call strs.empty ()).push ("é")
   $decl c31 $call r.expect_eq ("concat_all of nothing",
                 $call S.concat_all ($call strs.empty ()), "")
-  $decl c32 $call r.expect ("concat_all and join of one",
-                $call C.and ($call eq ($call S.concat_all (one), "é"),
-                             $call eq ($call S.join (one, ","), "é")))
+  $decl c32 $call r.expect_all ("concat_all and join of one",
+                $array ($call eq ($call S.concat_all (one), "é"),
+                        $call eq ($call S.join (one, ","), "é")))
   $decl c33 $call r.expect_eq ("join of many, in order",
                 $call S.join ($call S.split ("1 2 3 4 5 6 7 8 9", " "), ""), "123456789")
   // Text: growth, a view across growth, a text written into itself.
@@ -162,16 +162,16 @@ $decl main $func () {
   $decl t4  $call S.text ()
   $decl w9  $call t4.line ("héllo")
   $decl v4  $call t4.view ()
-  $decl c38 $call r.expect ("a view's len and byte",
-                $call C.and ($call eq ($call S.len (v4), 7), $call eq ($call S.byte (v4, 6), 10)))
-  $decl c39 $call r.expect ("a view's slice",
-                $call C.and ($call S.eq ($call S.slice (v4, 1, 3), "é"),
-                             $call S.eq ($call S.slice ($call S.slice (v4, 1, 6), 2, 4), "ll")))
-  $decl c40 $call r.expect ("a view's find and its relatives",
-                $call C.and ($call C.and ($call eq ($call at_or ($call S.find (v4, "l", 4)), 4),
-                                         $call S.starts_with (v4, "hé")),
-                             $call C.and ($call S.ends_with (v4, "o\n"),
-                                         $call C.not ($call S.contains (v4, "x")))))
+  $decl c38 $call r.expect_all ("a view's len and byte",
+                $array ($call eq ($call S.len (v4), 7), $call eq ($call S.byte (v4, 6), 10)))
+  $decl c39 $call r.expect_all ("a view's slice",
+                $array ($call S.eq ($call S.slice (v4, 1, 3), "é"),
+                        $call S.eq ($call S.slice ($call S.slice (v4, 1, 6), 2, 4), "ll")))
+  $decl c40 $call r.expect_all ("a view's find and its relatives",
+                $array ($call eq ($call at_or ($call S.find (v4, "l", 4)), 4),
+                        $call S.starts_with (v4, "hé"),
+                        $call S.ends_with (v4, "o\n"),
+                        $call C.not ($call S.contains (v4, "x"))))
   $decl c41 $call r.expect ("two views equal",
                 $call S.eq ($call S.slice (v4, 3, 4), $call S.slice (v4, 4, 5)))
   $decl t5  $call S.text ()
@@ -188,8 +188,8 @@ $decl main $func () {
   $decl c43 $call r.expect ("truncate at a code point", $call S.eq ($call t6.view (), "aé!"))
   $decl k2  $call t6.clear ()
   $decl w16 $call t6.write ("new")
-  $decl c44 $call r.expect ("clear", $call C.and ($call eq ($call t6.size (), 3),
-                                                     $call S.eq ($call t6.view (), "new")))
+  $decl c44 $call r.expect_all ("clear", $array ($call eq ($call t6.size (), 3),
+                                                 $call S.eq ($call t6.view (), "new")))
   $decl c45 $call r.expect_eq ("copy_out outlives its text", $call copied (), "kept")
   $decl h   $alloc $call S.text ()
   $decl w17 $call fill_text (h, 3)
@@ -211,17 +211,17 @@ $decl main $func () {
   $decl c50 $call r.expect ("...without the separator", $call S.eq ($call o8.view (), "a"))
   $decl t8  $call S.text ()
   $decl w19 $call t8.write (" \t a b \n")
-  $decl c51 $call r.expect ("a view's trim",
-                $call C.and ($call S.eq ($call S.trim ($call t8.view ()), "a b"),
-                $call C.and ($call S.eq ($call S.trim_start ($call t8.view ()), "a b \n"),
-                             $call S.eq ($call S.trim_end ($call t8.view ()), " \t a b"))))
+  $decl c51 $call r.expect_all ("a view's trim",
+                $array ($call S.eq ($call S.trim ($call t8.view ()), "a b"),
+                        $call S.eq ($call S.trim_start ($call t8.view ()), "a b \n"),
+                        $call S.eq ($call S.trim_end ($call t8.view ()), " \t a b")))
   $decl c52 $call r.expect_eq ("...of white space alone",
                 $call S.len ($call S.trim ($call S.slice ($call t8.view (), 0, 3))), 0)
   $decl t9  $call S.text ()
   $decl w20 $call t9.write (u)
-  $decl c53 $call r.expect ("a view's codes",
-                $call C.and ($call eq ($call Q.count ($call S.codes ($call t9.view (), 0), 0), 4),
-                             $call eq ($call ($call ($call S.codes ($call t9.view (), 1)).rest ())
-                                           .head (), 8364)))
+  $decl c53 $call r.expect_all ("a view's codes",
+                $array ($call eq ($call Q.count ($call S.codes ($call t9.view (), 0), 0), 4),
+                        $call eq ($call ($call ($call S.codes ($call t9.view (), 1)).rest ())
+                                      .head (), 8364)))
   $decl ret $call r.finish ()
 }.ret

@@ -86,8 +86,8 @@ $decl main $func () {
   $decl w   $set ($call at (arr, 2)) 7
   $decl c21 $call r.expect_eq ("from_array", $call show ($call ints.from_array (arr), ""), "0070")
   $decl e   $call ints.empty ()
-  $decl c22 $call r.expect ("is_empty",
-                $call C.and ($call e.is_empty (), $call C.not ($call xs.is_empty ())))
+  $decl c22 $call r.expect_all ("is_empty",
+                $array ($call e.is_empty (), $call C.not ($call xs.is_empty ())))
   $decl c23 $call r.expect_eq ("first", $call C.or_else ($call xs.first (), -1), 0)
   $decl c24 $call r.expect ("first of an empty list is none", $call C.is_none ($call e.first ()))
   $decl c25 $call r.expect ("the empty list's rest is empty", $call ($call e.rest ()).is_empty ())

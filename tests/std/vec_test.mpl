@@ -85,8 +85,8 @@ $decl cat_all $primitives.concat_all
 $decl main $func () {
   $decl r   $call T.suite ()
   $decl v   $call ivec.new (0)
-  $decl c1  $call r.expect ("new is empty", $call C.and ($call v.is_empty (),
-                                                            $call eq ($call v.length (), 0)))
+  $decl c1  $call r.expect_all ("new is empty", $array ($call v.is_empty (),
+                                                        $call eq ($call v.length (), 0)))
   $decl f   $call fill (v, 0, 100000)
   $decl c2  $call r.expect_eq ("push grows", $call v.length (), 100000)
   $decl c3  $call r.expect_eq ("...by doubling", $call v.capacity (), 131072)
@@ -96,8 +96,8 @@ $decl main $func () {
   $decl c6  $call r.expect ("items, folded",
                 $call eq ($call sum ($call v.items ()), $call add (4999950000, 693)))
   $decl w   $call ivec.new (8)
-  $decl c7  $call r.expect ("new with room", $call C.and ($call eq ($call w.capacity (), 8),
-                                                             $call w.is_empty ()))
+  $decl c7  $call r.expect_all ("new with room", $array ($call eq ($call w.capacity (), 8),
+                                                         $call w.is_empty ()))
   $decl p1  $call w.push (1)
   $decl p2  $call w.push (2)
   $decl c8  $call r.expect_eq ("pop", $call C.or_else ($call w.pop (), -1), 2)
@@ -112,11 +112,11 @@ $decl main $func () {
   $decl p4  $call w.push (10)
   $decl c12 $call r.expect_eq ("items reads the vec as it is", $call Q.count (it, 0), 2)
   $decl ls  $call v.to_list ()
-  $decl c13 $call r.expect ("to_list", $call C.and ($call eq ($call ls.length (), 100000),
-                                                       $call eq ($call ls.nth (99999), 99999)))
+  $decl c13 $call r.expect_all ("to_list", $array ($call eq ($call ls.length (), 100000),
+                                                   $call eq ($call ls.nth (99999), 99999)))
   $decl cl  $call v.clear ()
-  $decl c14 $call r.expect ("clear", $call C.and ($call v.is_empty (),
-                                                     $call eq ($call v.capacity (), 131072)))
+  $decl c14 $call r.expect_all ("clear", $array ($call v.is_empty (),
+                                                 $call eq ($call v.capacity (), 131072)))
   $decl sv  $call svec.new (0)
   $decl q1  $call sv.push ("a")
   $decl q2  $call sv.push ("bc")
@@ -132,19 +132,19 @@ $decl main $func () {
                 $call ($call Q.map ($call pv.items (), $func ($decl p pt) p.x)).nth (1), 5)
   $decl sv2 $call isv.new (less, 0)
   $decl sc  $call scramble (sv2, 0)
-  $decl c18 $call r.expect ("sorted_vec keeps its order",
-                $call C.and ($call eq ($call sv2.length (), 1000), $call ordered (sv2, 1)))
+  $decl c18 $call r.expect_all ("sorted_vec keeps its order",
+                $array ($call eq ($call sv2.length (), 1000), $call ordered (sv2, 1)))
   $decl c19 $call r.expect_eq ("...so search finds everything", $call found (sv2, 0, 0), 1000)
   $decl c20 $call r.expect_eq ("...and std/seq's search too, through indexed_of",
                 $call C.or_else ($call Q.search_by (sv2, 777, less), -1), 777)
-  $decl c21 $call r.expect ("remove", $call C.and ($call sv2.remove (500),
-                                                      $call eq ($call sv2.length (), 999)))
+  $decl c21 $call r.expect_all ("remove", $array ($call sv2.remove (500),
+                                                  $call eq ($call sv2.length (), 999)))
   $decl c22 $call r.expect ("...of an absent one", $call C.not ($call sv2.remove (500)))
-  $decl c23 $call r.expect ("...keeps the order", $call C.and ($call ordered (sv2, 1),
-                $call eq ($call C.or_else ($call sv2.search (501), -1), 500)))
-  $decl c24 $call r.expect ("min and max",
-                $call C.and ($call eq ($call C.or_else ($call sv2.min (), -1), 0),
-                             $call eq ($call C.or_else ($call sv2.max (), -1), 999)))
+  $decl c23 $call r.expect_all ("...keeps the order", $array ($call ordered (sv2, 1),
+                                                              $call eq ($call C.or_else ($call sv2.search (501), -1), 500)))
+  $decl c24 $call r.expect_all ("min and max",
+                $array ($call eq ($call C.or_else ($call sv2.min (), -1), 0),
+                        $call eq ($call C.or_else ($call sv2.max (), -1), 999)))
   $decl e3  $call isv.new (less, 0)
   $decl c25 $call r.expect ("...of nothing", $call C.is_none ($call e3.min ()))
   $decl kv  $call kvec.new (by_x, 0)
@@ -158,9 +158,8 @@ $decl main $func () {
   $decl c28 $call r.expect_eq ("...and gives it all back when its scope ends",
                 $call C.ival (live), 0)
   $decl c29 $call r.expect_eq ("a heap vec, freed", $call heap_live (), 96000)
-  $decl c30 $call r.expect ("a sorted_vec's vec, released with it",
-                $call C.and ($call eq ($call sorted_live (), 8192),
-                             $call eq ($call C.ival (live), 0)))
+  $decl c30 $call r.expect_all ("a sorted_vec's vec, released with it",
+                $array ($call eq ($call sorted_live (), 8192), $call eq ($call C.ival (live), 0)))
   $decl aa  $call svec.new (2)
   $decl a1  $call aa.push ("x")
   $decl a2  $call aa.push ("yz")
@@ -169,8 +168,8 @@ $decl main $func () {
   $decl r1  $call fill (rv, 0, 5)
   $decl c31 $call r.expect_eq ("a vec given the root allocator by name",
                 $call rv.get (4), 4)
-  $decl c32 $call r.expect ("as_array is the elements as an array",
-                $call C.and ($call eq ($call alen ($call aa.as_array ()), 2),
-                             $call eq ($call cat_all ($call aa.as_array ()), "xyz")))
+  $decl c32 $call r.expect_all ("as_array is the elements as an array",
+                $array ($call eq ($call alen ($call aa.as_array ()), 2),
+                        $call eq ($call cat_all ($call aa.as_array ()), "xyz")))
   $decl ret $call r.finish ()
 }.ret

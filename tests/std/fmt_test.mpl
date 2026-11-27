@@ -86,9 +86,8 @@ $decl tiny_f $call halve (1.0, 1074)
 $decl main $func () {
   $decl r   $call T.suite ()
   $decl c1  $call r.expect ("int", $call is ($func ($decl b F.text) $call F.int (b, -42), "-42"))
-  $decl c2  $call r.expect ("float", $call C.and (
-                $call is ($func ($decl b F.text) $call F.float (b, 2.5), "2.5"),
-                $call is ($func ($decl b F.text) $call F.float (b, 3.0), "3.0")))
+  $decl c2  $call r.expect_all ("float", $array ($call is ($func ($decl b F.text) $call F.float (b, 2.5), "2.5"),
+                                                 $call is ($func ($decl b F.text) $call F.float (b, 3.0), "3.0")))
   $decl c3  $call r.expect ("str and bool", $call is ($func ($decl b F.text)
                 $do ($call F.str (b, "ok "))
                     ($do ($call F.bool (b, true)) ($call F.bool (b, $call eq (1, 2)))),
@@ -110,26 +109,20 @@ $decl main $func () {
                 $call F.sep_by (b, xs, ", ", F.int), "1, 2, 3"))
   $decl c10 $call r.expect ("sep_by of nothing", $call is ($func ($decl b F.text)
                 $call F.sep_by (b, $call ints.empty (), ", ", F.int), ""))
-  $decl c11 $call r.expect ("hex", $call C.and (
-                $call is ($func ($decl b F.text) $call F.hex (b, 255), "ff"),
-                $call is ($func ($decl b F.text) $call F.hex (b, 0), "0")))
-  $decl c12 $call r.expect ("radix", $call C.and (
-                $call is ($func ($decl b F.text) $call F.radix (b, 10, 2), "1010"),
-                $call is ($func ($decl b F.text) $call F.radix (b, -5, 10), "-5")))
-  $decl c13 $call r.expect ("...at the ends of Int", $call C.and (
-                $call is ($func ($decl b F.text)
-                    $call F.hex (b, -9223372036854775808), "-8000000000000000"),
-                $call is ($func ($decl b F.text)
-                    $call F.radix (b, 9223372036854775807, 36), "1y2p0ij32e8e7")))
-  $decl c14 $call r.expect ("pad_left and pad_right", $call C.and (
-                $call is ($func ($decl b F.text) $call F.pad_left (b, "ab", 5, "."), "...ab"),
-                $call is ($func ($decl b F.text) $call F.pad_right (b, "ab", 4, " "), "ab  ")))
-  $decl c15 $call r.expect ("...counts code points, and never cuts", $call C.and (
-                $call is ($func ($decl b F.text) $call F.pad_left (b, "é", 3, " "), "  é"),
-                $call is ($func ($decl b F.text) $call F.pad_left (b, "abcd", 2, " "), "abcd")))
-  $decl c16 $call r.expect ("zeros", $call C.and (
-                $call is ($func ($decl b F.text) $call F.zeros (b, 7, 3), "007"),
-                $call is ($func ($decl b F.text) $call F.zeros (b, -7, 4), "-007")))
+  $decl c11 $call r.expect_all ("hex", $array ($call is ($func ($decl b F.text) $call F.hex (b, 255), "ff"),
+                                               $call is ($func ($decl b F.text) $call F.hex (b, 0), "0")))
+  $decl c12 $call r.expect_all ("radix", $array ($call is ($func ($decl b F.text) $call F.radix (b, 10, 2), "1010"),
+                                                 $call is ($func ($decl b F.text) $call F.radix (b, -5, 10), "-5")))
+  $decl c13 $call r.expect_all ("...at the ends of Int", $array ($call is ($func ($decl b F.text)
+                                                                     $call F.hex (b, -9223372036854775808), "-8000000000000000"),
+                                                                 $call is ($func ($decl b F.text)
+                                                                     $call F.radix (b, 9223372036854775807, 36), "1y2p0ij32e8e7")))
+  $decl c14 $call r.expect_all ("pad_left and pad_right", $array ($call is ($func ($decl b F.text) $call F.pad_left (b, "ab", 5, "."), "...ab"),
+                                                                  $call is ($func ($decl b F.text) $call F.pad_right (b, "ab", 4, " "), "ab  ")))
+  $decl c15 $call r.expect_all ("...counts code points, and never cuts", $array ($call is ($func ($decl b F.text) $call F.pad_left (b, "é", 3, " "), "  é"),
+                                                                                 $call is ($func ($decl b F.text) $call F.pad_left (b, "abcd", 2, " "), "abcd")))
+  $decl c16 $call r.expect_all ("zeros", $array ($call is ($func ($decl b F.text) $call F.zeros (b, 7, 3), "007"),
+                                                 $call is ($func ($decl b F.text) $call F.zeros (b, -7, 4), "-007")))
   $decl c17 $call r.expect ("quoted", $call is ($func ($decl b F.text)
                 $call F.quoted (b, "say \"hi\"\n\\ é\u{1}"), "\"say \\\"hi\\\"\\n\\\\ é\\u{1}\""))
   $decl c18 $call r.expect ("quoted plain", $call is ($func ($decl b F.text)
@@ -137,69 +130,58 @@ $decl main $func () {
   $decl c19 $call r.expect_eq ("a showable object", $call via_object (sg), "(1, 2) -> (3, -4)")
   // Checked against C's `%.*f`: ties to even on the double's exact value, so 2.675 (just
   // below) goes down and 0.125 (exact) goes to the even 2.
-  $decl c20 $call r.expect ("fixed rounds the exact value", $call C.and (
-                $call eq ($call F.fixed_str (2.675, 2), "2.67"),
-                $call C.and ($call eq ($call F.fixed_str (0.125, 2), "0.12"),
-                $call C.and ($call eq ($call F.fixed_str (0.375, 2), "0.38"),
-                             $call eq ($call F.fixed_str (9.995, 2), "9.99")))))
-  $decl c21 $call r.expect ("...ties to even at no decimals", $call C.and (
-                $call eq ($call F.fixed_str (2.5, 0), "2"),
-                $call C.and ($call eq ($call F.fixed_str (3.5, 0), "4"),
-                $call C.and ($call eq ($call F.fixed_str (0.5, 0), "0"),
-                             $call eq ($call F.fixed_str (1.0, 0), "1")))))
-  $decl c22 $call r.expect ("...and the sign is kept", $call C.and (
-                $call eq ($call F.fixed_str (-1.5, 0), "-2"),
-                $call C.and ($call eq ($call F.fixed_str (-0.0, 1), "-0.0"),
-                $call C.and ($call eq ($call F.fixed_str (-0.001, 2), "-0.00"),
-                             $call eq ($call F.fixed_str (0.0, 3), "0.000")))))
-  $decl c23 $call r.expect ("...digits past the double's own", $call C.and (
-                $call eq ($call F.fixed_str (0.1, 20), "0.10000000000000000555"),
-                $call C.and ($call eq ($call F.fixed_str (123.456, 3), "123.456"),
-                             $call eq ($call F.fixed_str (0.0000001, 3), "0.000"))))
-  $decl c24 $call r.expect ("...big whole numbers", $call C.and (
-                $call eq ($call F.fixed_str (10000000000000000000000.0, 1), "10000000000000000000000.0"),
-                $call eq ($call F.fixed_str (fmax, 0), "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368")))
+  $decl c20 $call r.expect_all ("fixed rounds the exact value", $array ($call eq ($call F.fixed_str (2.675, 2), "2.67"),
+                                                                        $call eq ($call F.fixed_str (0.125, 2), "0.12"),
+                                                                        $call eq ($call F.fixed_str (0.375, 2), "0.38"),
+                                                                        $call eq ($call F.fixed_str (9.995, 2), "9.99")))
+  $decl c21 $call r.expect_all ("...ties to even at no decimals", $array ($call eq ($call F.fixed_str (2.5, 0), "2"),
+                                                                          $call eq ($call F.fixed_str (3.5, 0), "4"),
+                                                                          $call eq ($call F.fixed_str (0.5, 0), "0"),
+                                                                          $call eq ($call F.fixed_str (1.0, 0), "1")))
+  $decl c22 $call r.expect_all ("...and the sign is kept", $array ($call eq ($call F.fixed_str (-1.5, 0), "-2"),
+                                                                   $call eq ($call F.fixed_str (-0.0, 1), "-0.0"),
+                                                                   $call eq ($call F.fixed_str (-0.001, 2), "-0.00"),
+                                                                   $call eq ($call F.fixed_str (0.0, 3), "0.000")))
+  $decl c23 $call r.expect_all ("...digits past the double's own", $array ($call eq ($call F.fixed_str (0.1, 20), "0.10000000000000000555"),
+                                                                           $call eq ($call F.fixed_str (123.456, 3), "123.456"),
+                                                                           $call eq ($call F.fixed_str (0.0000001, 3), "0.000")))
+  $decl c24 $call r.expect_all ("...big whole numbers", $array ($call eq ($call F.fixed_str (10000000000000000000000.0, 1), "10000000000000000000000.0"),
+                                                                $call eq ($call F.fixed_str (fmax, 0), "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368")))
   $decl tiny $call F.fixed_str (tiny_f, 1074)
-  $decl c25 $call r.expect ("...the smallest subnormal, every digit", $call C.and (
-                $call eq ($call len (tiny), 1076),
-                $call C.and ($call eq ($call slice (tiny, 0, 8), "0.000000"),
-                             $call eq ($call slice (tiny, 1056, 1076), "19718265533447265625"))))
-  $decl c26 $call r.expect ("...not a number, nor infinite", $call C.and (
-                $call eq ($call F.fixed_str ($call div (0.0, 0.0), 2), "nan"),
-                $call C.and ($call eq ($call F.fixed_str ($call div (1.0, 0.0), 2), "inf"),
-                             $call eq ($call F.fixed_str ($call div (-1.0, 0.0), 2), "-inf"))))
+  $decl c25 $call r.expect_all ("...the smallest subnormal, every digit", $array ($call eq ($call len (tiny), 1076),
+                                                                                  $call eq ($call slice (tiny, 0, 8), "0.000000"),
+                                                                                  $call eq ($call slice (tiny, 1056, 1076), "19718265533447265625")))
+  $decl c26 $call r.expect_all ("...not a number, nor infinite", $array ($call eq ($call F.fixed_str ($call div (0.0, 0.0), 2), "nan"),
+                                                                         $call eq ($call F.fixed_str ($call div (1.0, 0.0), 2), "inf"),
+                                                                         $call eq ($call F.fixed_str ($call div (-1.0, 0.0), 2), "-inf")))
   $decl c27 $call r.expect ("fixed writes into the text",
                 $call is ($func ($decl b F.text) $call F.fixed (b, 3.14159, 2), "3.14"))
   // Digits written straight into the text, at their edges.
   $decl c28 $call r.expect ("int of the most negative",
                 $call is ($func ($decl b F.text) $call F.int (b, -9223372036854775808),
                     "-9223372036854775808"))
-  $decl c29 $call r.expect ("zeros of the most negative and of zero",
-                $call C.and (
-                $call is ($func ($decl b F.text) $call F.zeros (b, -9223372036854775808, 22),
-                    "-009223372036854775808"),
-                $call is ($func ($decl b F.text) $call F.zeros (b, 0, 3), "000")))
+  $decl c29 $call r.expect_all ("zeros of the most negative and of zero",
+                $array ($call is ($func ($decl b F.text) $call F.zeros (b, -9223372036854775808, 22),
+                            "-009223372036854775808"),
+                        $call is ($func ($decl b F.text) $call F.zeros (b, 0, 3), "000")))
   $decl c30 $call r.expect_eq ("radix_str", $call F.radix_str (-255, 16), "-ff")
-  $decl c31 $call r.expect ("fixed across limbs",
-                $call C.and ($call eq ($call F.fixed_str (123456789012.5, 1), "123456789012.5"),
-                             $call eq ($call F.fixed_str (1000000000.0, 0), "1000000000")))
+  $decl c31 $call r.expect_all ("fixed across limbs",
+                $array ($call eq ($call F.fixed_str (123456789012.5, 1), "123456789012.5"),
+                        $call eq ($call F.fixed_str (1000000000.0, 0), "1000000000")))
   // The shortest digits that read back, at the edges of `%g`'s layout and of the range.
-  $decl c32 $call r.expect ("float, shortest", $call C.and (
-                $call C.and ($call eq ($call fl (0.1), "0.1"),
-                             $call eq ($call fl ($call add (0.1, 0.2)), "0.30000000000000004")),
-                $call C.and ($call C.and ($call eq ($call fl (9007199254740993.0), "9007199254740992.0"),
-                                         $call eq ($call fl ($call neg (0.0)), "-0.0")),
-                             $call eq ($call fl (123456789012345678.0), "1.2345678901234568e+17"))))
-  $decl c33 $call r.expect ("float, its layout", $call C.and (
-                $call C.and ($call eq ($call fl (100000000000000.0), "100000000000000.0"),
-                             $call eq ($call fl (1000000000000000.0), "1e+15")),
-                $call C.and ($call eq ($call fl (0.0001), "0.0001"),
-                             $call eq ($call fl (0.00001), "1e-05"))))
-  $decl c34 $call r.expect ("float, its range", $call C.and (
-                $call C.and ($call eq ($call fl (fmax), "1.7976931348623157e+308"),
-                             $call eq ($call fl (tiny_f), "4.94065645841247e-324")),
-                $call C.and ($call eq ($call fl ($call halve (1.0, 1022)), "2.2250738585072014e-308"),
-                             $call eq ($call fl ($call div (0.0, 0.0)), "nan"))))
+  $decl c32 $call r.expect_all ("float, shortest", $array ($call eq ($call fl (0.1), "0.1"),
+                                                           $call eq ($call fl ($call add (0.1, 0.2)), "0.30000000000000004"),
+                                                           $call eq ($call fl (9007199254740993.0), "9007199254740992.0"),
+                                                           $call eq ($call fl ($call neg (0.0)), "-0.0"),
+                                                           $call eq ($call fl (123456789012345678.0), "1.2345678901234568e+17")))
+  $decl c33 $call r.expect_all ("float, its layout", $array ($call eq ($call fl (100000000000000.0), "100000000000000.0"),
+                                                             $call eq ($call fl (1000000000000000.0), "1e+15"),
+                                                             $call eq ($call fl (0.0001), "0.0001"),
+                                                             $call eq ($call fl (0.00001), "1e-05")))
+  $decl c34 $call r.expect_all ("float, its range", $array ($call eq ($call fl (fmax), "1.7976931348623157e+308"),
+                                                            $call eq ($call fl (tiny_f), "4.94065645841247e-324"),
+                                                            $call eq ($call fl ($call halve (1.0, 1022)), "2.2250738585072014e-308"),
+                                                            $call eq ($call fl ($call div (0.0, 0.0)), "nan")))
   $decl c35 $call r.expect_eq ("float as to_str, on random bits",
                 $call agree (88172645463325252, 20000, 0), 20000)
   $decl c36 $call r.expect ("value: each primitive, a Str quoted, a block by its show",

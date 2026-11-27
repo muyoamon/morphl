@@ -67,18 +67,18 @@ $decl main $func () {
   $decl a1  $call g0.next ()
   $decl a2  $call g0.next ()
   $decl a3  $call g0.next ()
-  $decl c1  $call r.expect ("seed 0's first three numbers are SplitMix64's",
-                $call C.and ($call eq (a1, -2152535657050944081),
-                             $call C.and ($call eq (a2, 7960286522194355700),
-                                          $call eq (a3, 487617019471545679))))
+  $decl c1  $call r.expect_all ("seed 0's first three numbers are SplitMix64's",
+                $array ($call eq (a1, -2152535657050944081),
+                        $call eq (a2, 7960286522194355700),
+                        $call eq (a3, 487617019471545679)))
   $decl ga  $call R.new (42)
   $decl gb  $call R.new (42)
   $decl b1  $call ga.next ()
   $decl b2  $call gb.next ()
   $decl b3  $call ga.next ()
   $decl b4  $call gb.next ()
-  $decl c2  $call r.expect ("one seed gives one sequence",
-                $call C.and ($call eq (b1, b2), $call eq (b3, b4)))
+  $decl c2  $call r.expect_all ("one seed gives one sequence",
+                $array ($call eq (b1, b2), $call eq (b3, b4)))
   $decl gc  $call R.new (43)
   $decl c3  $call r.expect ("another seed another",
                 $call C.not ($call eq ($call gc.next (), b1)))
@@ -95,8 +95,8 @@ $decl main $func () {
   // 3 · 2^61: a 63-bit draw past 2^63 - 2^61 is drawn again, so a third of the answers are
   // under 2^61. Taking it mod `n` instead would put half of them there.
   $decl lo3 $call under (gd, 6917529027641081856, 2305843009213693952, 30000, 0)
-  $decl c15 $call r.expect ("below rejects the partial span",
-                $call C.and ($call lt (9500, lo3), $call lt (lo3, 10500)))
+  $decl c15 $call r.expect_all ("below rejects the partial span",
+                $array ($call lt (9500, lo3), $call lt (lo3, 10500)))
 
   $decl ge  $call R.new (2)
   $decl c9  $call r.expect ("range (10, 20) stays in 10 .. 19 and reaches both",
@@ -106,10 +106,11 @@ $decl main $func () {
 
   $decl gf  $call R.new (3)
   $decl sum $call float_sum (gf, 100000, 0.0)
-  $decl c11 $call r.expect ("float stays in [0, 1) and averages a half",
-                $call C.and ($call lt (49000.0, sum), $call lt (sum, 51000.0)))
+  $decl c11 $call r.expect_all ("float stays in [0, 1) and averages a half",
+                $array ($call lt (49000.0, sum), $call lt (sum, 51000.0)))
   $decl hd  $call heads (gf, 100000, 0)
-  $decl c12 $call r.expect ("a coin is fair", $call C.and ($call lt (49000, hd), $call lt (hd, 51000)))
+  $decl c12 $call r.expect_all ("a coin is fair", $array ($call lt (49000, hd),
+                                                          $call lt (hd, 51000)))
 
   $decl s1  $call R.secure ()
   $decl s2  $call R.secure ()
