@@ -72,43 +72,43 @@ $decl main $func () {
   $decl r   $call T.suite ()
   $decl xs  $call upto (10, $call ints.empty ())
   $decl big $call upto (1000000, $call ints.empty ())
-  $decl c1  $call r.expect_int ("count", $call Q.count (xs, 0), 10)
-  $decl c2  $call r.expect_int ("a million is a loop",
+  $decl c1  $call r.expect_eq ("count", $call Q.count (xs, 0), 10)
+  $decl c2  $call r.expect_eq ("a million is a loop",
                 $call Q.count (big, 0), 1000000)
-  $decl c3  $call r.expect_int ("fold",
+  $decl c3  $call r.expect_eq ("fold",
                 $call Q.fold (xs, 0, $func ($decl a 0, $decl x 0) $call add (a, x)), 45)
-  $decl c4  $call r.expect_str ("map to another type", $call show (xs), "0123456789")
+  $decl c4  $call r.expect_eq ("map to another type", $call show (xs), "0123456789")
   $decl seen $mut $alloc 0
   $decl fe  $call Q.for_each (xs, $func ($decl x 0) $set seen ($call add ($call C.ival (seen), x)))
-  $decl c5  $call r.expect_int ("for_each", $call C.ival (seen), 45)
+  $decl c5  $call r.expect_eq ("for_each", $call C.ival (seen), 45)
   $decl c6  $call r.expect ("any", $call Q.any (xs, $func ($decl n 0) $call eq (n, 9)))
   $decl c7  $call r.expect ("all", $call C.not ($call Q.all (xs, even)))
-  $decl c8  $call r.expect_int ("find",
+  $decl c8  $call r.expect_eq ("find",
                 $call C.or_else ($call Q.find (xs, $func ($decl n 0) $call lt (4, n)),
                                            -1), 5)
   $decl c9  $call r.expect ("find nothing",
                 $call C.is_none ($call Q.find (xs, $func ($decl n 0) $call lt (99, n))))
-  $decl c10 $call r.expect_str ("to_list after what is there",
+  $decl c10 $call r.expect_eq ("to_list after what is there",
                 $call show ($call Q.to_list ($call upto (3, $call ints.empty ()),
                           $call ($call ints.empty ()).push (7))), "7012")
   $decl d5  $call down (5)
-  $decl c11 $call r.expect_int ("a sequence that is not a list",
+  $decl c11 $call r.expect_eq ("a sequence that is not a list",
                 $call Q.count (d5, 0), 5)
-  $decl c12 $call r.expect_str ("...mapped to a list", $call show ($call Q.map (d5,
+  $decl c12 $call r.expect_eq ("...mapped to a list", $call show ($call Q.map (d5,
                 $func ($decl n 0) $call mul (n, 2))), "108642")
-  $decl c13 $call r.expect_str ("...to_list", $call show ($call Q.to_list (d5,
+  $decl c13 $call r.expect_eq ("...to_list", $call show ($call Q.to_list (d5,
                 $call ints.empty ())), "54321")
-  $decl c14 $call r.expect_int ("sized", $call size (xs), 10)
+  $decl c14 $call r.expect_eq ("sized", $call size (xs), 10)
   $decl ks  $call ($call ($call ($call ($call kvs.empty ()).push ($call kv (2, "b"))).push (
                 $call kv (3, "d"))).push ($call kv (1, "a"))).push ($call kv (3, "c"))
   $decl c15 $call r.expect ("contains, by the element's eq",
                 $call Q.contains (ks, $call kv (2, "")))
   $decl c16 $call r.expect ("...and not", $call C.not ($call Q.contains (ks, $call kv (9, ""))))
-  $decl c17 $call r.expect_int ("index_of",
+  $decl c17 $call r.expect_eq ("index_of",
                 $call C.or_else ($call Q.index_of (ks, $call kv (3, "x"), 0), -1), 0)
   $decl c18 $call r.expect ("...of an absent one is none",
                 $call C.is_none ($call Q.index_of (ks, $call kv (7, ""), 0)))
-  $decl c19 $call r.expect_str ("sort by the element's lt, stable",
+  $decl c19 $call r.expect_eq ("sort by the element's lt, stable",
                 $call names ($call Q.sort (ks)), "abcd")
   $decl c20 $call r.expect ("is_sorted", $call C.and ($call Q.is_sorted ($call Q.sort (ks)),
                                                           $call C.not ($call Q.is_sorted (ks))))
@@ -120,9 +120,9 @@ $decl main $func () {
   $decl c23 $call r.expect ("sorting nothing", $call ($call Q.sort ($call kvs.empty ())).is_empty ())
   $decl ev  $call ivec.new (0)
   $decl e0  $call evens (ev, 0, 100000)
-  $decl c24 $call r.expect_int ("search_by",
+  $decl c24 $call r.expect_eq ("search_by",
                 $call at_or ($call Q.search_by (ev, 1000, less)), 501)
-  $decl c25 $call r.expect_int ("...finds the first of equal ones",
+  $decl c25 $call r.expect_eq ("...finds the first of equal ones",
                 $call at_or ($call Q.search_by (ev, 2, less)), 1)
   $decl c26 $call r.expect ("...and nothing between",
                 $call C.is_none ($call Q.search_by (ev, 7, less)))
@@ -144,17 +144,17 @@ $decl main $func () {
   $decl c30 $call r.expect ("contains an Int",
                 $call C.and ($call Q.contains (xs, 7), $call C.not ($call Q.contains (xs, 42))))
   $decl ss  $call ($call ($call ($call strs.empty ()).push ("fig")).push ("apple")).push ("pear")
-  $decl c31 $call r.expect_int ("index_of a Str",
+  $decl c31 $call r.expect_eq ("index_of a Str",
                 $call C.or_else ($call Q.index_of (ss, "fig", 0), -1), 2)
   $decl us  $call ($call ($call ($call ints.empty ()).push (2)).push (3)).push (1)
   $decl c32 $call r.expect ("sort Ints", $call C.and ($call eq ($call show ($call Q.sort (us)),
                 "123"), $call C.not ($call Q.is_sorted (us))))
-  $decl c33 $call r.expect_str ("sort Strs, by bytes",
+  $decl c33 $call r.expect_eq ("sort Strs, by bytes",
                 $call cat ($call Q.sort (ss)), "applefigpear")
   $decl c34 $call r.expect ("max_of and min_of Ints",
                 $call C.and ($call eq ($call C.or_else ($call Q.max_of (us), -1), 3),
                              $call eq ($call C.or_else ($call Q.min_of (us), -1), 1)))
-  $decl c35 $call r.expect_int ("search an Int",
+  $decl c35 $call r.expect_eq ("search an Int",
                 $call at_or ($call Q.search (ev, 1000)), 501)
   $decl bs  $call ($call ($call bools.empty ()).push (false)).push (false)
   $decl c36 $call r.expect ("contains a Bool",
@@ -168,7 +168,7 @@ $decl main $func () {
   $decl a2  $set ($call at (ar, 2)) 6
   $decl a3  $set ($call at (ar, 3)) 8
   $decl ai  $call iarr.items (ar)
-  $decl c37 $call r.expect_str ("an array's elements in order",
+  $decl c37 $call r.expect_eq ("an array's elements in order",
                 $call show ($call Q.to_list (ai, $call ints.empty ())), "2468")
   $decl c38 $call r.expect ("an array is indexed_of",
                 $call C.and ($call eq ($call ai.get (2), 6),

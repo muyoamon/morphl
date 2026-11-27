@@ -88,11 +88,11 @@ $decl main $func () {
   $decl c1  $call r.expect ("new is empty", $call C.and ($call v.is_empty (),
                                                             $call eq ($call v.length (), 0)))
   $decl f   $call fill (v, 0, 100000)
-  $decl c2  $call r.expect_int ("push grows", $call v.length (), 100000)
-  $decl c3  $call r.expect_int ("...by doubling", $call v.capacity (), 131072)
-  $decl c4  $call r.expect_int ("get", $call v.get (54321), 54321)
+  $decl c2  $call r.expect_eq ("push grows", $call v.length (), 100000)
+  $decl c3  $call r.expect_eq ("...by doubling", $call v.capacity (), 131072)
+  $decl c4  $call r.expect_eq ("get", $call v.get (54321), 54321)
   $decl s   $call v.set (7, 700)
-  $decl c5  $call r.expect_int ("set", $call v.get (7), 700)
+  $decl c5  $call r.expect_eq ("set", $call v.get (7), 700)
   $decl c6  $call r.expect ("items, folded",
                 $call eq ($call sum ($call v.items ()), $call add (4999950000, 693)))
   $decl w   $call ivec.new (8)
@@ -100,17 +100,17 @@ $decl main $func () {
                                                              $call w.is_empty ()))
   $decl p1  $call w.push (1)
   $decl p2  $call w.push (2)
-  $decl c8  $call r.expect_int ("pop", $call C.or_else ($call w.pop (), -1), 2)
-  $decl c9  $call r.expect_int ("...shortens", $call w.length (), 1)
+  $decl c8  $call r.expect_eq ("pop", $call C.or_else ($call w.pop (), -1), 2)
+  $decl c9  $call r.expect_eq ("...shortens", $call w.length (), 1)
   $decl x   $call w.pop ()
   $decl c10 $call r.expect ("pop of an empty vec is none", $call C.is_none ($call w.pop ()))
   // A vec is storage (§5.3a): a name bound to one is the vec (§5.4), not a copy.
   $decl u   w
   $decl p3  $call u.push (9)
-  $decl c11 $call r.expect_int ("a name bound to it is the vec", $call w.get (0), 9)
+  $decl c11 $call r.expect_eq ("a name bound to it is the vec", $call w.get (0), 9)
   $decl it  $call w.items ()
   $decl p4  $call w.push (10)
-  $decl c12 $call r.expect_int ("items reads the vec as it is", $call Q.count (it, 0), 2)
+  $decl c12 $call r.expect_eq ("items reads the vec as it is", $call Q.count (it, 0), 2)
   $decl ls  $call v.to_list ()
   $decl c13 $call r.expect ("to_list", $call C.and ($call eq ($call ls.length (), 100000),
                                                        $call eq ($call ls.nth (99999), 99999)))
@@ -120,22 +120,22 @@ $decl main $func () {
   $decl sv  $call svec.new (0)
   $decl q1  $call sv.push ("a")
   $decl q2  $call sv.push ("bc")
-  $decl c15 $call r.expect_str ("another element type",
+  $decl c15 $call r.expect_eq ("another element type",
                 $call Q.fold ($call sv.items (), "",
                     $func ($decl a "", $decl t "") $call concat (a, t)), "abc")
   $decl pv  $call pvec.new (0)
   $decl q3  $call pv.push ({ $decl x 3  $decl y 4 })
   $decl q4  $call pv.push ({ $decl x 5  $decl y 6 })
-  $decl c16 $call r.expect_int ("records", $call add (($call pv.get (0)).x,
+  $decl c16 $call r.expect_eq ("records", $call add (($call pv.get (0)).x,
                                                                ($call pv.get (1)).y), 9)
-  $decl c17 $call r.expect_int ("map over items",
+  $decl c17 $call r.expect_eq ("map over items",
                 $call ($call Q.map ($call pv.items (), $func ($decl p pt) p.x)).nth (1), 5)
   $decl sv2 $call isv.new (less, 0)
   $decl sc  $call scramble (sv2, 0)
   $decl c18 $call r.expect ("sorted_vec keeps its order",
                 $call C.and ($call eq ($call sv2.length (), 1000), $call ordered (sv2, 1)))
-  $decl c19 $call r.expect_int ("...so search finds everything", $call found (sv2, 0, 0), 1000)
-  $decl c20 $call r.expect_int ("...and std/seq's search too, through indexed_of",
+  $decl c19 $call r.expect_eq ("...so search finds everything", $call found (sv2, 0, 0), 1000)
+  $decl c20 $call r.expect_eq ("...and std/seq's search too, through indexed_of",
                 $call C.or_else ($call Q.search_by (sv2, 777, less), -1), 777)
   $decl c21 $call r.expect ("remove", $call C.and ($call sv2.remove (500),
                                                       $call eq ($call sv2.length (), 999)))
@@ -152,12 +152,12 @@ $decl main $func () {
   $decl i2  $call kv.insert ({ $decl x 1  $decl y 2 })
   $decl i3  $call kv.insert ({ $decl x 2  $decl y 3 })
   $decl i4  $call kv.insert ({ $decl x 1  $decl y 4 })
-  $decl c26 $call r.expect_int ("equal elements keep their order", $call ys (kv, 0, 0), 2413)
-  $decl c27 $call r.expect_int ("a frame vec draws from its allocator",
+  $decl c26 $call r.expect_eq ("equal elements keep their order", $call ys (kv, 0, 0), 2413)
+  $decl c27 $call r.expect_eq ("a frame vec draws from its allocator",
                 $call frame_live (), 8192)
-  $decl c28 $call r.expect_int ("...and gives it all back when its scope ends",
+  $decl c28 $call r.expect_eq ("...and gives it all back when its scope ends",
                 $call C.ival (live), 0)
-  $decl c29 $call r.expect_int ("a heap vec, freed", $call heap_live (), 96000)
+  $decl c29 $call r.expect_eq ("a heap vec, freed", $call heap_live (), 96000)
   $decl c30 $call r.expect ("a sorted_vec's vec, released with it",
                 $call C.and ($call eq ($call sorted_live (), 8192),
                              $call eq ($call C.ival (live), 0)))
@@ -167,7 +167,7 @@ $decl main $func () {
   // The root allocator is an allocator value, so it may be named (§7.6).
   $decl rv  $call ivec.new (2, allocator)
   $decl r1  $call fill (rv, 0, 5)
-  $decl c31 $call r.expect_int ("a vec given the root allocator by name",
+  $decl c31 $call r.expect_eq ("a vec given the root allocator by name",
                 $call rv.get (4), 4)
   $decl c32 $call r.expect ("as_array is the elements as an array",
                 $call C.and ($call eq ($call alen ($call aa.as_array ()), 2),

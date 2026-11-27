@@ -100,9 +100,9 @@ $decl main $func () {
                 $call C.and ($call C.less (zed, bob),
                              $call eq (($call C.max_ord (ada, bob)).name, "bob")))
   $decl xs  $call ($call ($call ($call ws.empty ()).push (bob)).push (ada)).push (zed)
-  $decl c5  $call r.expect_str ("Q.sort sorts by it",
+  $decl c5  $call r.expect_eq ("Q.sort sorts by it",
                 $call names ($call Q.sort (xs)), "zedadabob")
-  $decl c6  $call r.expect_str ("show writes the fields, a Str quoted",
+  $decl c6  $call r.expect_eq ("show writes the fields, a Str quoted",
                 $call F.render (ada), "{x = 1, name = \"ada\"}")
   $decl p   $call pair (ada, bob)
   $decl c7  $call r.expect ("a nested derived block, by its own members",
@@ -139,7 +139,7 @@ $decl main $func () {
                                          $call C.not ($call c1o.lt ($call circ (1))))))))
   $decl us  $call ($call ($call ($call ($call shs.empty ()).push ($call rect (2, 3))).push (
                 $call sh (none))).push ($call circ (1))).push ($call rect (1, 9))
-  $decl c14 $call r.expect_str ("...which Q.sort sorts by",
+  $decl c14 $call r.expect_eq ("...which Q.sort sorts by",
                 $call drawn ($call Q.sort (us)), "none, circle {r = 1}, rect {w = 1, h = 9}, rect {w = 2, h = 3}")
   $decl c15 $call r.expect ("...and written by its tag and fields, the tag alone with none",
                 $call C.and ($call eq ($call F.render ($call sh (none)), "none"),

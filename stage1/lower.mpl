@@ -979,6 +979,20 @@ $decl lstate $func () {
   $decl rcol    $mut $alloc -1
   $decl recvs   $mut $alloc rcv_list.node
   $decl recvfns $mut $alloc rcv_list.node
+  // An `$overload` member's receiver (§4.10), from the projection lowering it to the
+  // prop's value: `prcv` 1 when a projection asks with its target in `pr_*`, 2 when a bare
+  // name does, 3 once the value took the target, 4 when a trait object's table asks;
+// `prx` is what `lower_prop_in` was asked.
+  $decl prcv     $mut $alloc 0
+  // While an `$overload` member's value is lowered: its `$func` literals are lifted once by
+  // where they are written and named so (`ov_name`), and called from other outputs.
+  $decl ovfn     $mut $alloc $union (false, true)
+  $decl prx      $mut $alloc 0
+  $decl pr_raw   $mut $alloc IR.proto_expr
+  $decl pr_rawty $mut $alloc T.proto_ty
+  $decl pr_tgt   $mut $alloc IR.proto_expr
+  $decl pr_tgtty $mut $alloc T.proto_ty
+  $decl pr_x     $mut $alloc Pa.proto_node
   // §4.12: an `$impl`'s base and its override block's span, as in inference — that
   // block's receiver is the `$impl`'s result, so `lower_block` types it from these.
   $decl rbase   $mut $alloc T.proto_ty
@@ -1925,6 +1939,22 @@ $decl put_lifted $func ($decl st proto_lst, $decl idx 0, $decl f0 IR.proto_fn) {
   $decl ret   0
 }.ret
 
+// An `$overload` member's candidate, once lifted: closed over wherever its member is
+// projected, which may be another output, so exported (`pub`), and named by where it is
+// written rather than by a counter, so every program spells it alike (INCREMENTAL.md 3c).
+// `_ov` keeps it out of the members' rank space, as `scalar_fn`'s `_tmem` does.
+$decl ov_name $func ($decl st proto_lst, $decl idx 0, $decl n Pa.proto_node) {
+  $decl k   $call isub (idx, st.fnbase)
+  $decl pos $call isub ($call isub ($call P.ival (st.nlifted), 1), k)
+  $decl f   $call IR.fns.nth ($call IR.fns.val (st.lifted), pos)
+  $decl sp  $call P.span_of (n)
+  $decl g   $call IR.fn_p (f.name, $call IR.ints.val (f.params), f.result,
+                $call IR.ints.val (f.slots), $call IR.eval (f.body), f.self_tail, f.thunk,
+                $call IR.ints.val (f.env), f.mod, $call add ($call mul (sp.line, 1000), sp.col),
+                true, $call concat ($call P.sval (st.curmod), "_ov"))
+  $decl ret $call put_lifted (st, idx, g)
+}.ret
+
 // ------------------------------------------------------------------ results
 //
 // Lowering returns the node *and* its type: the node carries an interned index,
@@ -2195,10 +2225,49 @@ $decl keep_target $func ($decl st proto_lst, $decl raw proto_lres, $decl r proto
 // A copy of the value used to stand in for a read-only receiver, so `$traitsof a` inside a
 // member referred to the copy: on the heap here, which hid it, and in a trait object's
 // shim's frame, which did not (stack-use-after-return).
+// The receiver a member captures, at `rt` (§4.10): the target's own storage, a reference
+// already or a name's (`addr`), and a temporary through fresh frame storage otherwise.
+$decl recv_cap $func ($decl st proto_lst, $decl raw proto_lres, $decl tgt proto_lres,
+    $decl x Pa.proto_node, $decl rt T.proto_ty) {
+  $decl rk   $call intern (st, rt)
+  // §4.12a: a base member reached through an `$override`'s result receives the
+  // result, which has the base's layout and not its type, so the capture is made
+  // at the target's own type and coerced — a cast in C (`same_layout_refs`).
+  $decl ru   $call T.unroll (rt)
+  $decl same $match ru (
+      $case {$prop tag "ref"} ($call T.same ($call T.tval (ru.inner), tgt.ty)),
+      $case ru true)
+  $decl own  $match ru (
+      $case {$prop tag "ref"} ($call T.t_ref_k (ru.qual, tgt.ty, ru.kind)),
+      $case ru rt)
+  $decl ok   $if same rk ($call intern (st, own))
+  $decl isr  $call is_ref_ty ($call T.unroll (raw.ty))
+  // §4.12 over a union: a member narrowed out of a `with` (an arm's value, what a
+  // `$try` returned) has the member's layout, and the receiver the union's, with a
+  // discriminator — so no cast reaches it. The capture is a copy injected into the
+  // union, which a read-only receiver cannot tell from the original, and an arm's
+  // narrowed value is a copy already.
+  $decl pt   $match ru ($case {$prop tag "ref"} ($call T.tval (ru.inner)), $case ru rt)
+  $decl inj  $if same false
+                 ($if ($call is_union_ty ($call T.unroll ($call T.with_base (pt))))
+                      ($call P.not ($call is_union_ty ($call T.unroll
+                          ($call T.with_base (tgt.ty)))))
+                      false)
+  $decl cap0 $if inj ($call IR.e_new (rk, $call IR.e_copy ($call intern (st, pt), tgt.ir)))
+             ($if isr raw.ir
+                 ($if ($call addr_at (x, $call IR.eval (raw.ir)))
+                      ($call IR.e_addr (ok, raw.ir))
+                      ($call IR.e_new (ok, tgt.ir))))
+  $decl ret  $if ($if same true inj) cap0 ($call IR.e_copy (rk, cap0))
+}.ret
+
 $decl recv_wrap $func ($decl st proto_lst, $decl raw proto_lres, $decl tgt proto_lres,
     $decl x Pa.proto_node, $decl r proto_lres) {
   $decl ir  r.ir
-  $decl ret $match ir (
+  // An overload member's value took the target as its receiver already (`ov_rbind`).
+  $decl pr  $call P.ival (st.prcv)
+  $decl prc $set st.prcv 0
+  $decl ret $if ($call eq_int (pr, 3)) r ($match ir (
       $case {$prop tag "global"}
         $if ($call has_recvfn (st, ir.fn)) {
           // Keyed by the member's lifted index, not by the target's module: a projection
@@ -2206,42 +2275,12 @@ $decl recv_wrap $func ($decl st proto_lst, $decl raw proto_lres, $decl tgt proto
           // and has no module, and the receiver is still what it was reached through.
           $decl rv   $call lc_rcv (10, $call find_rcv ($call rcv_list.val (st.recvfns),
                          ir.fn))
-          $decl rt   $call rcv_ty (rv)
-          $decl rk   $call intern (st, rt)
-          // §4.12a: a base member reached through an `$override`'s result receives the
-          // result, which has the base's layout and not its type, so the capture is made
-          // at the target's own type and coerced — a cast in C (`same_layout_refs`).
-          $decl ru   $call T.unroll (rt)
-          $decl same $match ru (
-              $case {$prop tag "ref"} ($call T.same ($call T.tval (ru.inner), tgt.ty)),
-              $case ru true)
-          $decl own  $match ru (
-              $case {$prop tag "ref"} ($call T.t_ref_k (ru.qual, tgt.ty, ru.kind)),
-              $case ru rt)
-          $decl ok   $if same rk ($call intern (st, own))
-          $decl isr  $call is_ref_ty ($call T.unroll (raw.ty))
-          // §4.12 over a union: a member narrowed out of a `with` (an arm's value, what a
-          // `$try` returned) has the member's layout, and the receiver the union's, with a
-          // discriminator — so no cast reaches it. The capture is a copy injected into the
-          // union, which a read-only receiver cannot tell from the original, and an arm's
-          // narrowed value is a copy already.
-          $decl pt   $match ru ($case {$prop tag "ref"} ($call T.tval (ru.inner)), $case ru rt)
-          $decl inj  $if same false
-                         ($if ($call is_union_ty ($call T.unroll ($call T.with_base (pt))))
-                              ($call P.not ($call is_union_ty ($call T.unroll
-                                  ($call T.with_base (tgt.ty)))))
-                              false)
-          $decl cap0 $if inj ($call IR.e_new (rk, $call IR.e_copy ($call intern (st, pt), tgt.ir)))
-                     ($if isr raw.ir
-                         ($if ($call addr_at (x, $call IR.eval (raw.ir)))
-                              ($call IR.e_addr (ok, raw.ir))
-                              ($call IR.e_new (ok, tgt.ir))))
-          $decl cap  $if ($if same true inj) cap0 ($call IR.e_copy (rk, cap0))
+          $decl cap  $call recv_cap (st, raw, tgt, x, $call rcv_ty (rv))
           $decl ret2 $call lres ($call IR.e_closure (ir.ty, ir.fn,
                          $call IR.exprs.cons (cap, IR.exprs.nil)), r.ty)
         }.ret2 ($call keep_target (st, raw, r)),
       $case ir ($call keep_target (st, raw, r))
-    )
+    ))
 }.ret
 
 // A member that names its receiver has nothing to capture when it is reached by its bare
@@ -2290,6 +2329,13 @@ $fwd consume_at
 // which is far below, and `lower_name` needs it — §4.10 makes a prop visible
 // throughout its block, so a prop's body can name its siblings and itself.
 $fwd lower_prop
+
+// A prop reached by its bare name, which gives an `$overload` member no receiver.
+$decl prop_bare $func ($decl st proto_lst, $decl mid 0, $decl nm "", $decl n Pa.proto_node) {
+  $decl a   $set st.prcv 2
+  $decl ret $call lower_prop (st, mid, nm, n)
+  $decl z   $set st.prcv 0
+}.ret
 
 // §5.7's type-only positions are never evaluated, but lowering still has to
 // *derive* their types — so it lowers them and throws the tree away. What it
@@ -2405,13 +2451,33 @@ $decl cand_ix $func ($decl cs T.tys.node, $decl p T.proto_ty, $decl i 0) $match 
 )
 
 // Candidate `i` of an overload value, at type `c`.
-$decl pick_at $func ($decl st proto_lst, $decl r proto_lres, $decl i 0, $decl c T.proto_ty) {
-  $decl x   r.ir
-  $decl ret $match x (
-      $case {$prop tag "prim"} ($call lres ($call IR.e_prim ($call intern (st, c), x.name), c)),
-      $case x ($call lres ($call IR.e_field ($call intern (st, c), r.ir, i), c))
-    )
-}.ret
+// A candidate out of an overload's group: the group literal's own item when every item is a
+// closure, a function or an intrinsic — building one has no effect (§7.1), so the others
+// may go unbuilt — and `$do`'s second operand once its first has run. An overload member
+// is that shape (`ov_bound`), and its candidate is then a closure called where it stands.
+$decl pure_items $func ($decl xs IR.exprs.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl x   xs.head
+    $decl ok  $match x ($case {$prop tag "closure"} true, $case {$prop tag "global"} true,
+                        $case {$prop tag "prim"} true, $case x false)
+    $decl ret $if ok ($call pure_items ($call IR.exprs.val (xs.tail))) false
+  }.ret,
+  $case xs true
+)
+$decl pick_ir $func ($decl st proto_lst, $decl x IR.proto_expr, $decl i 0, $decl c T.proto_ty)
+  $match x (
+  $case {$prop tag "prim"} $call IR.e_prim ($call intern (st, c), x.name),
+  $case {$prop tag "do"}
+    $call IR.e_do ($call intern (st, c), $call IR.eval (x.first),
+        $call pick_ir (st, $call IR.eval (x.then), i, c)),
+  $case {$prop tag "group"}
+    $if ($call pure_items ($call IR.exprs.val (x.items)))
+        ($call IR.exprs.nth ($call IR.exprs.val (x.items), i))
+        ($call IR.e_field ($call intern (st, c), x, i)),
+  $case x $call IR.e_field ($call intern (st, c), x, i)
+)
+$decl pick_at $func ($decl st proto_lst, $decl r proto_lres, $decl i 0, $decl c T.proto_ty)
+  $call lres ($call pick_ir (st, r.ir, i, c), c)
 
 $fwd tobj_of
 
@@ -2935,7 +3001,7 @@ $decl lower_name $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_
       // it is asking the module what that prop's value lowered to.
       // A name an `$override` renamed (`Pa.ov_rename`) is the prop's own name there.
       ($call gen_value (st, f.bnd.mod, nm, n,
-           $call bare_recv (st, $call lower_prop (st, f.bnd.mod, $call Pa.ov_plain (nm), n),
+           $call bare_recv (st, $call prop_bare (st, f.bnd.mod, $call Pa.ov_plain (nm), n),
                $call Pa.ov_plain (nm), n))) {
         $decl bt $call T.tval (f.bnd.ty)
         $decl id $call mod_ty_id (st, f.bnd.mod, bt)
@@ -3158,7 +3224,9 @@ $decl is_func_ty $func ($decl t0 T.proto_ty) {
 $decl tobj_fns $func ($decl st proto_lst, $decl ps T.props.node, $decl ms T.fields.node,
     $decl n Pa.proto_node, $decl acc IR.ints.node) $match ms (
   $case {$prop tag "cons"} {
+    $decl pa  $set st.prcv 4
     $decl r   $call lval ($call prop_from_ty (st, ps, ms.head.name, n))
+    $decl pz  $set st.prcv 0
     $decl g   $call global_of (r.ir)
     $decl fi  $if ($if ($call lt (g, 0)) ($call not ($call is_func_ty (r.ty))) false)
                   ($call scalar_fn (st, r)) g
@@ -3504,6 +3572,28 @@ $decl member_ix $func ($decl ms T.fields.node, $decl nm "", $decl i 0) $match ms
   $case ms -1
 )
 
+// A member projected off `tgt`, its value told the target first: an `$overload` member
+// takes it as the receiver its candidates capture (`ov_rbind`). Read from `st.prcv` as
+// `lower_prop_in` is entered, before anything else is lowered.
+$decl prcv_ask $func ($decl st proto_lst, $decl raw proto_lres, $decl tgt proto_lres,
+                      $decl x Pa.proto_node) {
+  $decl a   $set st.pr_raw raw.ir
+  $decl b   $set st.pr_rawty raw.ty
+  $decl c   $set st.pr_tgt tgt.ir
+  $decl d   $set st.pr_tgtty tgt.ty
+  $decl f   $set st.pr_x x
+  $decl ret $set st.prcv 1
+}.ret
+$decl recv_lp $func ($decl st proto_lst, $decl raw proto_lres, $decl tgt proto_lres,
+                     $decl x Pa.proto_node, $decl mid 0, $decl nm "", $decl n Pa.proto_node)
+  $do ($call prcv_ask (st, raw, tgt, x))
+      ($call recv_wrap (st, raw, tgt, x, $call lower_prop (st, mid, nm, n)))
+$decl recv_pt $func ($decl st proto_lst, $decl raw proto_lres, $decl tgt proto_lres,
+                     $decl x Pa.proto_node, $decl ps T.props.node, $decl nm "",
+                     $decl n Pa.proto_node)
+  $do ($call prcv_ask (st, raw, tgt, x))
+      ($call recv_wrap (st, raw, tgt, x, $call prop_from_ty (st, ps, nm, n)))
+
 // `tgt` projected by `n.field` at its unrolled type `tt` — `own` when its module holds the
 // field — which `lower_proj` asks once and a `with` asks again of its base.
 $decl proj_at $func ($decl st proto_lst, $decl n proto_projn, $decl raw proto_lres,
@@ -3519,7 +3609,7 @@ $decl proj_at $func ($decl st proto_lst, $decl n proto_projn, $decl raw proto_lr
         $decl f   $call find_fld ($call T.fields.val (tt.fields), n.field, 0)
         $decl ask $if own ($call not ($call and (f.hit, $call is_deref (tgt.ir)))) false
         $decl ret2 $if ask
-            ($call recv_wrap (st, raw, tgt, n.target, $call lower_prop (st, tgt.mod, n.field, n)))
+            ($call recv_lp (st, raw, tgt, n.target, tgt.mod, n.field, n))
             ($if f.hit
             ($call lres ($call IR.e_field ($call intern (st, f.ty), tgt.ir, f.idx), f.ty))
             // A prop the target's module does not hold is read off the type too: §4.12's and
@@ -3527,10 +3617,9 @@ $decl proj_at $func ($decl st proto_lst, $decl n proto_projn, $decl raw proto_lr
             ($if ($if ($call lt (tgt.mod, 0)) true
                       ($call not ($call T.props.is_nil
                           ($call find_prop ($call T.props.val (tt.props), n.field)))))
-                 ($call recv_wrap (st, raw, tgt, n.target,
-                     $call prop_from_ty (st, $call T.props.val (tt.props), n.field, n)))
-                 ($call recv_wrap (st, raw, tgt, n.target,
-                     $call lower_prop (st, tgt.mod, n.field, n)))))
+                 ($call recv_pt (st, raw, tgt, n.target, $call T.props.val (tt.props),
+                     n.field, n))
+                 ($call recv_lp (st, raw, tgt, n.target, tgt.mod, n.field, n))))
       }.ret2,
       // §6: a member through a trait object, by its place in the trait's sorted members,
       // with the object for `Self`.
@@ -3556,13 +3645,12 @@ $decl proj_at $func ($decl st proto_lst, $decl n proto_projn, $decl raw proto_lr
       // A field is the base's: a `with` is laid out as it, so a block's field or a union's
       // common one is read where the base has it — `r.v` on a narrowed result.
       $case {$prop tag "with"}
-        $if own ($call recv_wrap (st, raw, tgt, n.target,
-                     $call lower_prop (st, tgt.mod, n.field, n)))
+        $if own ($call recv_lp (st, raw, tgt, n.target, tgt.mod, n.field, n))
         ($if ($call T.props.is_nil ($call find_prop ($call T.props.val (tt.props), n.field)))
              ($call proj_at (st, n, raw, $call lres (tgt.ir, $call T.tval (tt.base)),
                   $call T.unroll ($call T.tval (tt.base)), false))
-             ($call recv_wrap (st, raw, tgt, n.target,
-                 $call prop_from_ty (st, $call T.props.val (tt.props), n.field, n)))),
+             ($call recv_pt (st, raw, tgt, n.target, $call T.props.val (tt.props),
+                 n.field, n))),
       $case {$prop tag "union"} {
         $decl ums  $call T.tys.val (tt.members)
         $decl f    $call common_fld (ums, n.field, fld_found_proto)
@@ -6262,7 +6350,11 @@ $decl lower_form $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
       // out in the order the shared function's environment expects; only the
       // slots they are read from differ.
       $decl sp   $call P.span_of (n)
-      $decl fk   $if ($call eq_str ($call P.sval (st.isctx), "")) ""
+      $decl ovf  $call P.bval (st.ovfn)
+      $decl fk   $if ($call eq_str ($call P.sval (st.isctx), ""))
+                     ($if ovf ($call concat ("ov@", $call concat ($call P.sval (st.curfile),
+                          $call concat (":", $call concat ($call int_to_str (sp.line),
+                          $call concat (":", $call int_to_str (sp.col))))))) "")
                      ($call concat ($call P.sval (st.isctx), $call concat ("@",
                       $call concat ($call P.sval (st.curfile), $call concat (":",
                       $call concat ($call int_to_str (sp.line), $call concat (":",
@@ -6279,6 +6371,7 @@ $decl lower_form $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
             $decl lw    $call lower_lambda (st, $call cap_env (cs0, 0, e), n, ets, self, lid)
             $decl tvr   $set st.tview tv0
             $decl idx   lw.idx
+            $decl onm   $if ovf ($call ov_name (st, idx, n)) 0
             $decl fty   lw.ty
             $decl memo $set st.fnmemo ($if ($call eq_str (fk, "")) ($call fnm_list.val (st.fnmemo))
                            ($call fnm_list.cons ($call fnm_ent (fk, idx, fty), st.fnmemo)))
@@ -7164,16 +7257,85 @@ $decl no_caps_all $func ($decl st proto_lst, $decl pe benv.node, $decl xs Pa.nod
   $case xs ()
 )
 
+// §4.10: an `$overload` member's candidates capture the receiver as a lone member does,
+// and the overload is resolved at the call, so its value is lowered where the projection
+// stands with the receiver in a fresh slot of that frame (`mode` 1): each candidate a
+// closure over it, and the one a call chooses taken out of the group (`pick_at`). With no
+// projection to say what the receiver is — a block's props lowered with it, for their
+// types — it is lowered as a type-only position over an unread slot (`mode` 0), and a
+// bare name reaching it is refused, as `bare_recv` refuses a lone member (`mode` 2). Any
+// other prop's value is lowered as it always was (`mode` -1).
+$decl ov_res $func ($decl en benv.node, $decl md 0, $decl sl 0, $decl rt T.proto_ty,
+                    $decl cp IR.proto_expr, $decl nm "")
+  { $decl env en  $decl mode md  $decl slot sl  $decl ty rt  $decl cap cp  $decl name nm }
+$decl ov_rbind $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
+                      $decl pn Pa.proto_node, $decl n Pa.proto_node) {
+  $decl px  $call P.ival (st.prx)
+  $decl clr $set st.prx 0
+  $decl pe  $call benv.val (m.penv)
+  $decl rv  $if ($call is_form (pn, "overload"))
+                ($call lc_rcv (9, $call find_rcv ($call rcv_list.val (st.recvs), m.id)))
+                rcv_list.nil
+  $decl rn  $call rcv_name (rv, pn)
+  $decl rt  $call rcv_ty (rv)
+  $decl unit $call IR.e_unit ($call intern (st, T.t_unit))
+  $decl ret $if ($call eq_str (rn, "")) ($call ov_res (pe, -1, 0, T.t_bot, unit, ""))
+      ($if ($call eq_int (px, 1)) {
+        $decl cap  $call recv_cap (st, $call lres ($call IR.eval (st.pr_raw),
+                       $call T.tval (st.pr_rawty)),
+                       $call lres ($call IR.eval (st.pr_tgt), $call T.tval (st.pr_tgtty)),
+                       st.pr_x, rt)
+        $decl sl   $call fresh_slot (st, $call intern (st, rt))
+        $decl used $set st.prcv 3
+        $decl ret2 $call ov_res ($call benv.cons ($call bind_ent (rn, "local", sl, rt), pe), 1,
+                       sl, rt, cap, rn)
+      }.ret2 {
+        $decl bad  $if ($call eq_int (px, 2))
+                       ($call err (st, $call concat ("'", $call concat (nm,
+                           "' names its receiver, so it is reached through it (§4.10)")), n))
+                   ($if ($call eq_int (px, 4))
+                       ($call err (st, $call concat ("'", $call concat (nm,
+                           "' is an $overload naming its receiver, which a trait object's table cannot hold yet (§6)")),
+                           n)) 0)
+        $decl ret2 $call ov_res ($call benv.cons ($call bind_ent (rn, "local",
+                       $call P.ival (st.nslots), rt), pe),
+                       $if ($call P.or ($call eq_int (px, 2), $call eq_int (px, 4))) 2 0, 0, rt,
+                       unit, rn)
+      }.ret2)
+}.ret
+$decl proto_ovres $call ov_res (benv.nil, -1, 0, T.t_bot, IR.proto_expr, "")
+$decl ov_lower $func ($decl st proto_lst, $decl rb proto_ovres, $decl pn Pa.proto_node) {
+  $decl o   $call P.bval (st.ovfn)
+  $decl s   $set st.ovfn ($call P.not ($call eq_int (rb.mode, -1)))
+  $decl ret $if ($call P.or ($call eq_int (rb.mode, 1), $call eq_int (rb.mode, -1)))
+                ($call lval ($call lower (st, rb.env, pn, false)))
+                ($call lval ($call type_only (st, rb.env, pn)))
+  $decl r   $set st.ovfn o
+}.ret
+// The value with its receiver's slot set first, when it took one; nothing, once a bare name
+// reaching it has been refused (`mode` 2).
+$decl ov_bound $func ($decl st proto_lst, $decl rb proto_ovres, $decl ty T.proto_ty,
+                      $decl v IR.proto_expr)
+  $if ($call eq_int (rb.mode, 1)) {
+    $decl bt   $call T.t_block ($call T.fields.cons ($call T.field (rb.name, rb.ty),
+                   T.fields.nil), T.props.nil)
+    $decl blk  $call IR.e_block ($call intern (st, bt),
+                   $call IR.bslots.cons ($call IR.bslot (rb.slot, rb.cap), IR.bslots.nil))
+    $decl ret2 $call IR.e_do ($call intern (st, ty), blk, v)
+  }.ret2 ($if ($call eq_int (rb.mode, 2)) ($call IR.e_unit ($call intern (st, ty))) v)
+
 $decl lower_prop_value $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                               $decl pn Pa.proto_node, $decl n Pa.proto_node) {
   $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx, m.bfile)
-  $decl pe    $call benv.val (m.penv)
-  $decl chk   $call no_caps_all (st, pe, $call prop_val_fns (pn, Pa.nodes.nil))
+  $decl rb    $call ov_rbind (st, m, nm, pn, n)
+  $decl pe0   $call benv.val (m.penv)
+  $decl chk   $call no_caps_all (st, pe0, $call prop_val_fns (pn, Pa.nodes.nil))
+  $decl pe    rb.env
   $decl self  $call mem_str ($call free_names (pn, strs.nil), nm)
   $decl pv    $call fresh_var (st)
   $decl p0    $call note_prop (st, m.id, $call mdone (nm, "pend", pv, T.t_bot, -1, -1))
   $decl sn    $call take_snap (st)
-  $decl v0    $call lval ($call lower (st, pe, pn, false))
+  $decl v0    $call ov_lower (st, rb, pn)
   $decl und   $if self ($call put_snap (st, sn)) 0
   $decl ty    $if ($call T.occurs (v0.ty, pv)) ($call T.close_var (v0.ty,
       pv)) ($call T.tval (v0.ty))
@@ -7187,12 +7349,12 @@ $decl lower_prop_value $func ($decl st proto_lst, $decl m proto_mod, $decl nm ""
   // that type on the nodes *inside* the body, whose indices were handed out
   // while the placeholder stood.
   $decl p1 $call note_prop (st, m.id, $call mdone (nm, "tied", 0, ty, v0.mod, v0.tmpl))
-  $decl v  $if self ($call lval ($call lower (st, pe, pn, false))) v0
+  $decl v  $if self ($call ov_lower (st, rb, pn)) v0
   // Remembered as what it *is*: re-lowering would build a second module or
   // register the template twice, and then two mentions of one name would
   // name two different things.
   $decl p2    $call note_prop (st, m.id, $call mdone (nm, "value", 0, ty, v.mod, v.tmpl))
-  $decl ret   $call lres4 (v.ir, ty, v.mod, v.tmpl)
+  $decl ret   $call lres4 ($call ov_bound (st, rb, ty, v.ir), ty, v.mod, v.tmpl)
   $decl mrest $call leave_mod (st, msave)
 }.ret
 
@@ -7567,6 +7729,10 @@ $decl lazy_mod $func ($decl m proto_mod) {
 }.ret
 $decl lower_prop_in $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                            $decl n Pa.proto_node) {
+  // What the projection asked (`prcv_ask`), for this prop's value alone: taken here, so
+  // nothing lowered on the way reads it, and put aside again once the value is made.
+  $decl px0 $set st.prx ($call P.ival (st.prcv))
+  $decl px1 $set st.prcv 0
   $decl d $call find_mdone_m (m, nm)
   $decl rq  $match d (
       $case {$prop tag "cons"}
@@ -7593,6 +7759,7 @@ $decl lower_prop_in $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                       $call T.t_var (d.head.idx)))))))),
       $case d ($call lower_prop_new (st, m, nm, n))
     )
+  $decl px2 $set st.prx 0
 }.ret
 
 $decl lower_prop $func ($decl st proto_lst, $decl mid 0, $decl nm "", $decl n Pa.proto_node) {
@@ -10613,6 +10780,8 @@ $decl lower_file $func ($decl st proto_lst, $decl items Pa.nodes.node, $decl fty
 //                                 from `<ty>` on (block, value, reference, result, out, region),
 //                                 `drop` and `fn` by key (four fields) or -1
 //   q <name> <ty>                 after a member's, the receiver it captures (`recvfns`)
+//   O <key> <fn> <ty>             an `$overload` member's candidate the module's load lifted
+//                                 (`fnmemo`, `ov_name`), its function by key after its `F`
 //   T <n>;<types>                 the types, `tyio`, one writer so `R` spans them all
 
 $decl lc_counts $func ($decl st proto_lst)
@@ -10954,6 +11123,27 @@ $decl lc_put_tys $func ($decl cs Y.proto_cst, $decl xs T.tys.node) $match xs (
   $case xs 0
 )
 
+// The candidates of the module's `$overload` members that its load lifted (`ov_name`):
+// another program reading the record finds them made, as this one does (`fnmemo`), rather
+// than lifting a second copy into its own output. Oldest first.
+$decl lc_ovs $func ($decl st proto_lst, $decl top IR.fns.node, $decl fin P.boolean,
+                    $decl nm "", $decl a proto_lcacc, $decl xs fnm_list.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl e   xs.head
+    $decl ov  $if ($call lt (3, $call len (e.key)))
+                  ($call eq_str ($call slice (e.key, 0, 3), "ov@")) false
+    $decl f   $if ov ($call lc_fn (st, top, fin, e.idx)) IR.proto_fn
+    $decl own $if ov ($call eq_str ($call P.sval (f.nmod), nm)) false
+    $decl a2  $if own {
+        $decl af   $call lc_fline (st, top, fin, a, e.idx)
+        $decl ret2 $call lc_line ($call lc_ty (af, e.ty), $call tj ("O", $call tj (e.key,
+                       $call tj ($call lc_key (st, top, fin, e.idx), $call int_to_str (af.n)))))
+      }.ret2 a
+    $decl ret $call lc_ovs (st, top, fin, nm, a2, $call fnm_list.val (xs.tail))
+  }.ret,
+  $case xs a
+)
+
 // Module `mid`'s record, from the table as it stands, or from the finished one `top` (`fin`).
 $decl lc_render $func ($decl st proto_lst, $decl mid 0, $decl top IR.fns.node,
                        $decl fin P.boolean) {
@@ -10965,8 +11155,11 @@ $decl lc_render $func ($decl st proto_lst, $decl mid 0, $decl top IR.fns.node,
         $decl mr   $call mrec_val (m.rec)
         $decl a1   $if mr.has ($call lc_line ($call lc_ty (a0, mr.ty), $call tj ("r",
                        $call int_to_str (a0.n)))) ($call lc_line (a0, "r\t-"))
+        $decl a1o  $call lc_ovs (st, top, fin, $call concat ($call mod_name (st, m.path), "_ov"),
+                       $call lc_modfacts (st, a1, mid),
+                       $call fnm_list.reverse ($call fnm_list.val (st.fnmemo), fnm_list.nil))
         $decl a2   $call lc_wraps (st, top, fin, m, $call lc_members (st, top, fin, m,
-                       $call lc_modfacts (st, a1, mid), $call mprops.val (m.props)),
+                       a1o, $call mprops.val (m.props)),
                        $call wrap_list.reverse ($call wrap_list.val (st.wraps), wrap_list.nil))
         $decl cs   $call Y.cst ()
         $decl w    $call lc_put_tys (cs, $call T.tys.reverse ($call T.tys.val (a2.tys), T.tys.nil))
@@ -11552,6 +11745,11 @@ $decl lc_walk $func ($decl st proto_lst, $decl x proto_lcx, $decl a $call array 
       ($if ($call eq_str (k, "c"))
         ($do ($if ($call eq_int (g, -2)) 0 ($call lc_cline (st, x, a, g, fs)))
              ($call lc_walk (st, x, a, mid, nx, g, ms, lv)))
+      ($if ($call eq_str (k, "O"))
+        ($do ($set st.fnmemo ($call fnm_list.cons ($call fnm_ent ($call lc_nth (fs, 1),
+                 $call lc_fnof (x, $call lc_key4 ($call lc_drop (fs, 2))),
+                 $call lc_tyof (a, $call lc_nth (fs, 6))), $call fnm_list.val (st.fnmemo))))
+             ($call lc_walk (st, x, a, mid, nx, g, ms, lv)))
       ($if ($call eq_int (g, -2)) ($call lc_walk (st, x, a, mid, nx, g, ms, lv))
       ($if ($call eq_str (k, "q"))
         ($do ($set st.recvfns ($call rcv_list.cons ($call rcv_ent (g, $call lc_nth (fs, 1),
@@ -11561,7 +11759,7 @@ $decl lc_walk $func ($decl st proto_lst, $decl x proto_lcx, $decl a $call array 
         ($do ($set st.recvs ($call rcv_list.cons ($call rcv_ent (mid, $call lc_nth (fs, 1),
                  $call lc_tyof (a, $call lc_nth (fs, 2))), $call rcv_list.val (st.recvs))))
              ($call lc_walk (st, x, a, mid, nx, g, ms, lv)))
-        ($call lc_walk (st, x, a, mid, nx, g, ms, lv)))))))))))))
+        ($call lc_walk (st, x, a, mid, nx, g, ms, lv))))))))))))))
   }.ret,
   $case ls 0
 )

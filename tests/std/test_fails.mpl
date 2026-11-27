@@ -14,7 +14,7 @@ $decl main $func () {
   $decl a   $call r.check (good)
   $decl b   $call r.check (bad)
   $decl c   $call r.expect ("inline", true)
-  $decl d   $call r.expect_int ("ints", 1, 2)
-  $decl e   $call r.expect_str ("strs", "a", "b")
+  $decl d   $call r.expect_eq ("ints", 1, 2)
+  $decl e   $call r.expect_eq ("strs", "a", "b")
   $decl ret $call r.finish ()
 }.ret

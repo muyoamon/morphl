@@ -22,7 +22,7 @@ $decl main $func () {
   // The environment.
   $decl u0  $call O.unset (var)
   $decl c1  $call r.expect ("a variable not set is none", $call C.is_none ($call O.get (var)))
-  $decl c2  $call r.expect_str ("get_or answers the default for it",
+  $decl c2  $call r.expect_eq ("get_or answers the default for it",
                 $call O.get_or (var, "dflt"), "dflt")
   $decl c3  $call r.expect ("set answers ok", $call is_ok ($call O.set (var, "one")))
   $decl c4  $call r.expect ("...and get reads it back", $call has_value ($call O.get (var), "one"))

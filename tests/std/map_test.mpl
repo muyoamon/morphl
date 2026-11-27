@@ -101,17 +101,17 @@ $decl main $func () {
   $decl p1  $call m.put ("grace", 85)
   $decl p2  $call m.put ("ada", 36)
   $decl c2  $call r.expect ("put is new", $call m.put ("alan", 41))
-  $decl c3  $call r.expect_int ("get", $call at_or ($call m.get ("ada")), 36)
+  $decl c3  $call r.expect_eq ("get", $call at_or ($call m.get ("ada")), 36)
   $decl c4  $call r.expect ("get of an absent key", $call C.is_none ($call m.get ("bob")))
   $decl c5  $call r.expect ("put again replaces",
                 $call C.and ($call C.not ($call m.put ("ada", 37)),
                              $call C.and ($call eq ($call m.get_or ("ada", 0), 37),
                                          $call eq ($call m.length (), 3))))
   $decl c6  $call r.expect ("has", $call C.and ($call m.has ("alan"), $call C.not ($call m.has ("al"))))
-  $decl c7  $call r.expect_str ("keys in order",
+  $decl c7  $call r.expect_eq ("keys in order",
                 $call S.concat_all ($call Q.to_list ($call m.keys (), $call strs.empty ())),
                 "adaalangrace")
-  $decl c8  $call r.expect_int ("values in key order",
+  $decl c8  $call r.expect_eq ("values in key order",
                 $call Q.fold ($call m.values (), 0,
                     $func ($decl a 0, $decl v 0) $call add ($call mul (a, 100), v)), 374185)
   $decl c9  $call r.expect ("key_at and value_at",

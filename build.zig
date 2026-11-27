@@ -190,6 +190,10 @@ pub fn build(b: *std.Build) void {
         // §7.6: the root allocator conforms to a trait of its members, `M.any`'s among them.
         .{ .src = "stage1/fixtures/root_alloc.mpl", .want = "4251\n", .stage0 = false },
         .{ .src = "stage1/fixtures/ctor_recv.mpl", .want = "6652128997744", .stage0 = false },
+        // §4.10: an `$overload` member whose candidates name the receiver, the chosen one a
+        // closure over it called where it stands; and one of a constructor's block.
+        .{ .src = "stage1/fixtures/over_recv.mpl", .want = "93506211\n" },
+        .{ .src = "stage1/fixtures/over_recv_ctor.mpl", .want = "2145\n", .stage0 = false },
         // SPEC §5.3a's A0: storage holds no place that may end before it — so a frame `$new`
         // may hold places made before it, `$set` a lent place into a cell made here, and a
         // constructor keep a place its caller lent. Each aliases.
@@ -1093,6 +1097,25 @@ pub fn build(b: *std.Build) void {
         },
         // A top-level name is a global only where it is in scope: another module's, an
         // `$override`'s hidden one, and a top-level block's `$decl` are not.
+        // §4.10: an `$overload` member naming its receiver is reached through it, and no
+        // candidate's default names it. Stage 0 resolves the name lexically and runs both.
+        .{
+            .src = "stage1/fixtures/over_recv_bare.mpl",
+            .stage1 = &.{
+                "over_recv_bare.mpl:6:30: 'scale' names its receiver, so it is reached through it (§4.10)",
+            },
+            .count = "check errors: 1\n",
+            .stage0 = null,
+            .driver = "stage1/lower_dump.mpl",
+        },
+        .{
+            .src = "stage1/fixtures/over_recv_default.mpl",
+            .stage1 = &.{
+                "over_recv_default.mpl:4:23: a parameter default of an $overload's candidate may not name the receiver 'sq' (§4.10)",
+            },
+            .count = "errors: 1\n",
+            .stage0 = null,
+        },
         .{
             .src = "stage1/fixtures/prop_cap_scope.mpl",
             .stage1 = &.{
@@ -1253,6 +1276,10 @@ pub fn build(b: *std.Build) void {
             // the receiver, as any member is.
             .{ .src = "stage1/fixtures/ctor_recv.mpl", .want = "6652128997744",
                .mods = &.{"ctor_recv_util"} },
+            // A module's `$overload` member: its candidates are lifted in the module's output
+            // and closed over in the entry's.
+            .{ .src = "stage1/fixtures/over_recv_ctor.mpl", .want = "2145\n",
+               .mods = &.{"over_recv_util"} },
             .{ .src = "stage1/fixtures/ctor_top.mpl", .want = "e init main 11\na3 a2 b1 c5\n",
                .mods = &.{"ctor_top_util"} },
             .{ .src = "stage1/fixtures/ctor_alias.mpl", .want = "uauaxafagaga 2 31",

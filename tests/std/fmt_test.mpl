@@ -100,9 +100,9 @@ $decl main $func () {
                     ($do ($call F.put (b, " "))
                          ($do ($call F.put (b, 0.5)) ($call F.put (b, false)))), "1 0.5false"))
   $decl p   $call point (3, -4)
-  $decl c6  $call r.expect_str ("render a show member", $call F.render (p), "(3, -4)")
+  $decl c6  $call r.expect_eq ("render a show member", $call F.render (p), "(3, -4)")
   $decl sg  $call segment ($call point (1, 2), p)
-  $decl c7  $call r.expect_str ("...nested", $call F.render (sg), "(1, 2) -> (3, -4)")
+  $decl c7  $call r.expect_eq ("...nested", $call F.render (sg), "(1, 2) -> (3, -4)")
   $decl c8  $call r.expect ("show into a text in use", $call is ($func ($decl b F.text)
                 $do ($call b.write ("p = ")) ($call F.show (b, p)), "p = (3, -4)"))
   $decl xs  $call ($call ($call ($call ints.empty ()).push (3)).push (2)).push (1)
@@ -134,7 +134,7 @@ $decl main $func () {
                 $call F.quoted (b, "say \"hi\"\n\\ é\u{1}"), "\"say \\\"hi\\\"\\n\\\\ é\\u{1}\""))
   $decl c18 $call r.expect ("quoted plain", $call is ($func ($decl b F.text)
                 $call F.quoted (b, "plain"), "\"plain\""))
-  $decl c19 $call r.expect_str ("a showable object", $call via_object (sg), "(1, 2) -> (3, -4)")
+  $decl c19 $call r.expect_eq ("a showable object", $call via_object (sg), "(1, 2) -> (3, -4)")
   // Checked against C's `%.*f`: ties to even on the double's exact value, so 2.675 (just
   // below) goes down and 0.125 (exact) goes to the even 2.
   $decl c20 $call r.expect ("fixed rounds the exact value", $call C.and (
@@ -179,7 +179,7 @@ $decl main $func () {
                 $call is ($func ($decl b F.text) $call F.zeros (b, -9223372036854775808, 22),
                     "-009223372036854775808"),
                 $call is ($func ($decl b F.text) $call F.zeros (b, 0, 3), "000")))
-  $decl c30 $call r.expect_str ("radix_str", $call F.radix_str (-255, 16), "-ff")
+  $decl c30 $call r.expect_eq ("radix_str", $call F.radix_str (-255, 16), "-ff")
   $decl c31 $call r.expect ("fixed across limbs",
                 $call C.and ($call eq ($call F.fixed_str (123456789012.5, 1), "123456789012.5"),
                              $call eq ($call F.fixed_str (1000000000.0, 0), "1000000000")))
@@ -200,7 +200,7 @@ $decl main $func () {
                              $call eq ($call fl (tiny_f), "4.94065645841247e-324")),
                 $call C.and ($call eq ($call fl ($call halve (1.0, 1022)), "2.2250738585072014e-308"),
                              $call eq ($call fl ($call div (0.0, 0.0)), "nan"))))
-  $decl c35 $call r.expect_int ("float as to_str, on random bits",
+  $decl c35 $call r.expect_eq ("float as to_str, on random bits",
                 $call agree (88172645463325252, 20000, 0), 20000)
   $decl c36 $call r.expect ("value: each primitive, a Str quoted, a block by its show",
                 $call is ($func ($decl b F.text)

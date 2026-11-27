@@ -88,20 +88,20 @@ $decl all_arena $func () {
 $decl main $func () {
   $decl r   $call T.suite ()
   $decl xs  $call ($call ($call ($call strs.empty ()).push ("c")).push ("b")).push ("a")
-  $decl c6  $call r.expect_str ("concat_all", $call S.concat_all (xs), "abc")
-  $decl c7  $call r.expect_str ("join", $call S.join (xs, ", "), "a, b, c")
-  $decl c8  $call r.expect_str ("join of nothing", $call S.join ($call strs.empty (), ","), "")
-  $decl c9  $call r.expect_str ("split", $call bars ($call S.split ("a,,b", ",")), "a||b")
-  $decl c10 $call r.expect_str ("split at the ends",
+  $decl c6  $call r.expect_eq ("concat_all", $call S.concat_all (xs), "abc")
+  $decl c7  $call r.expect_eq ("join", $call S.join (xs, ", "), "a, b, c")
+  $decl c8  $call r.expect_eq ("join of nothing", $call S.join ($call strs.empty (), ","), "")
+  $decl c9  $call r.expect_eq ("split", $call bars ($call S.split ("a,,b", ",")), "a||b")
+  $decl c10 $call r.expect_eq ("split at the ends",
                 $call bars ($call S.split (",a,", ",")), "|a|")
-  $decl c11 $call r.expect_int ("split without the separator",
+  $decl c11 $call r.expect_eq ("split without the separator",
                 $call ($call S.split ("abc", "::")).length (), 1)
-  $decl c12 $call r.expect_str ("split by a longer separator",
+  $decl c12 $call r.expect_eq ("split by a longer separator",
                 $call bars ($call S.split ("a::b::c", "::")), "a|b|c")
-  $decl c13 $call r.expect_str ("join inverts split",
+  $decl c13 $call r.expect_eq ("join inverts split",
                 $call S.join ($call S.split ("x, y, z", ", "), ", "), "x, y, z")
-  $decl c14 $call r.expect_int ("find", $call at_or ($call S.find ("banana", "an", 0)), 1)
-  $decl c15 $call r.expect_int ("find from", $call at_or ($call S.find ("banana", "an", 2)), 3)
+  $decl c14 $call r.expect_eq ("find", $call at_or ($call S.find ("banana", "an", 0)), 1)
+  $decl c15 $call r.expect_eq ("find from", $call at_or ($call S.find ("banana", "an", 2)), 3)
   $decl c16 $call r.expect ("find nothing", $call C.is_none ($call S.find ("banana", "x", 0)))
   $decl c17 $call r.expect ("contains", $call C.and ($call S.contains ("banana", "nan"),
                                                          $call C.not ($call S.contains ("ban", "nan"))))
@@ -110,13 +110,13 @@ $decl main $func () {
                              $call C.not ($call S.starts_with ("p", "pre"))))
   $decl c19 $call r.expect ("ends_with", $call C.and ($call S.ends_with ("suffix", "fix"),
                                                          $call C.not ($call S.ends_with ("suffix", "suf"))))
-  $decl c20 $call r.expect_str ("trim", $call S.trim (" \t a b \u{d}\n"), "a b")
+  $decl c20 $call r.expect_eq ("trim", $call S.trim (" \t a b \u{d}\n"), "a b")
   $decl c21 $call r.expect ("trim_start and trim_end",
                 $call C.and ($call eq ($call S.trim_start ("  x "), "x "),
                              $call eq ($call S.trim_end ("  x "), "  x")))
-  $decl c22 $call r.expect_str ("trim of white space alone", $call S.trim (" \n "), "")
-  $decl c23 $call r.expect_str ("repeat", $call S.repeat ("ab", 5), "ababababab")
-  $decl c24 $call r.expect_str ("repeat none", $call S.repeat ("ab", 0), "")
+  $decl c22 $call r.expect_eq ("trim of white space alone", $call S.trim (" \n "), "")
+  $decl c23 $call r.expect_eq ("repeat", $call S.repeat ("ab", 5), "ababababab")
+  $decl c24 $call r.expect_eq ("repeat none", $call S.repeat ("ab", 0), "")
   // One code point of each width: 1, 2, 3 and 4 bytes.
   $decl u   "aé€😀"
   $decl cs  $call Q.to_list ($call S.codes (u, 0), $call ints.empty ())
@@ -125,7 +125,7 @@ $decl main $func () {
                                          $call eq ($call cs.nth (1), 233)),
                              $call C.and ($call eq ($call cs.nth (2), 8364),
                                          $call eq ($call cs.nth (3), 128512))))
-  $decl c26 $call r.expect_int ("...counted", $call Q.count ($call S.codes (u, 0), 0), 4)
+  $decl c26 $call r.expect_eq ("...counted", $call Q.count ($call S.codes (u, 0), 0), 4)
   $decl c27 $call r.expect ("...encoded back", $call eq ($call encode ($call S.codes (u, 0)), u))
   $decl c28 $call r.expect ("codes of nothing", $call ($call S.codes ("", 0)).is_empty ())
   $decl c29 $call r.expect ("compare, bytewise then shorter first",
@@ -136,17 +136,17 @@ $decl main $func () {
                                                     $call C.not ($call S.less ("b", "b"))))
   // `concat_all`'s edges: no pieces, one (answered as itself), and many in order.
   $decl one $call ($call strs.empty ()).push ("é")
-  $decl c31 $call r.expect_str ("concat_all of nothing",
+  $decl c31 $call r.expect_eq ("concat_all of nothing",
                 $call S.concat_all ($call strs.empty ()), "")
   $decl c32 $call r.expect ("concat_all and join of one",
                 $call C.and ($call eq ($call S.concat_all (one), "é"),
                              $call eq ($call S.join (one, ","), "é")))
-  $decl c33 $call r.expect_str ("join of many, in order",
+  $decl c33 $call r.expect_eq ("join of many, in order",
                 $call S.join ($call S.split ("1 2 3 4 5 6 7 8 9", " "), ""), "123456789")
   // Text: growth, a view across growth, a text written into itself.
   $decl t   $call S.text ()
   $decl f2  $call fill_text (t, 100000)
-  $decl c35 $call r.expect_int ("text grows", $call t.size (), 200000)
+  $decl c35 $call r.expect_eq ("text grows", $call t.size (), 200000)
   $decl t2  $call S.text ()
   $decl w5  $call t2.write ("hello")
   $decl v   $call t2.view ()
@@ -190,15 +190,15 @@ $decl main $func () {
   $decl w16 $call t6.write ("new")
   $decl c44 $call r.expect ("clear", $call C.and ($call eq ($call t6.size (), 3),
                                                      $call S.eq ($call t6.view (), "new")))
-  $decl c45 $call r.expect_str ("copy_out outlives its text", $call copied (), "kept")
+  $decl c45 $call r.expect_eq ("copy_out outlives its text", $call copied (), "kept")
   $decl h   $alloc $call S.text ()
   $decl w17 $call fill_text (h, 3)
   $decl c46 $call r.expect ("a heap text", $call S.eq ($call h.view (), "ababab"))
   $decl fr  $free h
-  $decl c47 $call r.expect_int ("a heap text in an arena", $call in_arena (), 2000)
+  $decl c47 $call r.expect_eq ("a heap text in an arena", $call in_arena (), 2000)
   // 32 for the header, then buffers of 16, 32 and 64 as it grows: an arena gives nothing back.
-  $decl c54 $call r.expect_int ("a text drawing from an arena", $call from_arena (), 112)
-  $decl c55 $call r.expect_int ("...heap, and released with it", $call all_arena (), 6000)
+  $decl c54 $call r.expect_eq ("a text drawing from an arena", $call from_arena (), 112)
+  $decl c55 $call r.expect_eq ("...heap, and released with it", $call all_arena (), 6000)
   $decl c48 $call r.expect ("an empty text", $call S.eq ($call ($call S.text ()).view (), ""))
   // Taking a view apart, into views of the same text.
   $decl t7  $call S.text ()
@@ -215,7 +215,7 @@ $decl main $func () {
                 $call C.and ($call S.eq ($call S.trim ($call t8.view ()), "a b"),
                 $call C.and ($call S.eq ($call S.trim_start ($call t8.view ()), "a b \n"),
                              $call S.eq ($call S.trim_end ($call t8.view ()), " \t a b"))))
-  $decl c52 $call r.expect_int ("...of white space alone",
+  $decl c52 $call r.expect_eq ("...of white space alone",
                 $call S.len ($call S.trim ($call S.slice ($call t8.view (), 0, 3))), 0)
   $decl t9  $call S.text ()
   $decl w20 $call t9.write (u)

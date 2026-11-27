@@ -101,17 +101,17 @@ $decl main $func () {
                 $call C.and ($call F.is_link ($call F.join (top, "link")),
                     $call C.and ($call F.is_dir ($call F.join (top, "link")),
                                  $call C.not ($call F.is_link ($call F.join (top, "sub"))))))
-  $decl c9  $call r.expect_str ("list: sorted, directories marked, a link's through it",
+  $decl c9  $call r.expect_eq ("list: sorted, directories marked, a link's through it",
                 $call shown (top), ".h.mpl,.hidden/,a.mpl,b.txt,link/,sub/")
-  $decl c10 $call r.expect_str ("...and none for what is not a directory",
+  $decl c10 $call r.expect_eq ("...and none for what is not a directory",
                 $call shown ($call F.join (top, "b.txt")), "none")
   $decl n   $call add ($call len (top), 1)
-  $decl c11 $call r.expect_str ("walk: every file, in listing order, hidden ones and links' insides not",
+  $decl c11 $call r.expect_eq ("walk: every file, in listing order, hidden ones and links' insides not",
                 $call paths_go ($call F.walk (top, false), n, ""), "a.mpl,b.txt,link,sub/c.mpl,sub/deep/d.mpl")
-  $decl c12 $call r.expect_str ("...and with them, hidden ones too",
+  $decl c12 $call r.expect_eq ("...and with them, hidden ones too",
                 $call paths_go ($call F.walk (top, true), n, ""), ".h.mpl,.hidden/e.mpl,a.mpl,b.txt,link,sub/c.mpl,sub/deep/d.mpl")
   $decl ws  $call F.walk_with (top, false, ".mpl")
-  $decl c18 $call r.expect_str ("walk_with keeps the names with the suffix, a link's too",
+  $decl c18 $call r.expect_eq ("walk_with keeps the names with the suffix, a link's too",
                 $call paths_go (ws, n, ""), "a.mpl,sub/c.mpl,sub/deep/d.mpl")
   $decl fw  $call F.free_paths (ws)
 

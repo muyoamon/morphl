@@ -6588,6 +6588,12 @@ $decl gp_keep $func ($decl cx proto_ctx, $decl id 0, $decl ds Pa.diags.node) $ma
   $case ds ()
 )
 
+// §4.10: a member is a prop whose value is a `$func`, or an `$overload` of them — each
+// candidate a `$func` that names the receiver as a lone member does, the overload resolved
+// at the call and the receiver passed to the candidate it chose.
+$decl is_member_init $func ($decl n Pa.proto_node)
+  $call P.or ($call is_form (n, "func"), $call is_form (n, "overload"))
+
 // The type of one prop. §4.10: the initializer sees other props and enclosing
 // scopes, but *not* ordered siblings — hence the prop-only environment.
 $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl it Pa.proto_node,
@@ -6618,7 +6624,7 @@ $decl prop_ty $func ($decl cx proto_ctx, $decl pe env.node, $decl nm "", $decl i
   // argument read off the untyped receiver is ⊥, which `check_one` takes for a value
   // coerced to a trait object, and the real typing has nothing to overwrite that with; a
   // `$set` of trait storage from one is noted for `set_check` the same way (`quiet_notes.mpl`).
-  $decl rcv  $if ($call is_form (init, "func")) ($call Pa.names_recv (init, rn)) false
+  $decl rcv  $if ($call is_member_init (init)) ($call Pa.names_recv (init, rn)) false
   $decl q0   $call bval (cx.quiet)
   $decl nt0  $call notes_of (cx)
   $decl mm0  $call eval_memo (cx.memo)
@@ -6841,6 +6847,49 @@ $decl replace_prop_ty $func ($decl xs T.props.node, $decl nm "", $decl t T.proto
   $case xs ($call T.props.reverse (acc, T.props.nil))
 )
 
+// An overload member's candidates, typed as members: a `$func` with the receiver bound and
+// the defaults seeing the block (`recv_one`), anything else as written. A candidate is
+// typed under a name no source can write, since the member's own name is the overload's.
+// A default naming the receiver is refused: lowering types a candidate's defaults where
+// the projection stands, with no block to see.
+$decl recv_cands_ty $func ($decl cx proto_ctx, $decl e env.node, $decl cs Pa.nodes.node,
+    $decl pe env.node, $decl rn "", $decl acc T.tys.node) $match cs (
+  $case {$prop tag "cons"} {
+    $decl c   cs.head
+    $decl fn  $call is_form (c, "func")
+    $decl bad $if fn ($call Pa.names_recv ($call op (c, 0), rn)) false
+    $decl rep $if bad ($call err (cx, $call concat ("a parameter default of an $overload's candidate may not name the receiver '",
+                  $call concat (rn, "' (§4.10)")), c)) T.t_bot
+    $decl t   $if fn ($call infer_rec_func (cx, e, "$ov", c, pe)) ($call infer (cx, e, c))
+    $decl ret $call recv_cands_ty (cx, e, $call Pa.nodes.val (cs.tail), pe, rn,
+                  $call T.tys.cons (t, acc))
+  }.ret,
+  $case cs $call T.tys.reverse (acc, T.tys.nil)
+)
+
+// A member's type with the receiver bound: a `$func`'s, or an overload of its candidates'.
+$decl recv_init_ty $func ($decl cx proto_ctx, $decl e env.node, $decl nm "",
+    $decl n Pa.proto_node, $decl pe env.node, $decl rn "")
+  $if ($call is_form (n, "overload")) {
+    $decl cs  $call group_items ($call op (n, 0))
+    $decl ts  $call recv_cands_ty (cx, e, cs, pe, rn, T.tys.nil)
+    $decl lnt $call lint_cands (cx, cs, ts, T.tys.nil)
+    $decl lna $call lint_arity (cx, cs, ts, T.tys.nil)
+    $decl lns $call lint_shadow (cx, cs, ts, T.tys.nil)
+    $decl ret $call T.t_over (ts)
+  }.ret ($call infer_rec_func (cx, e, nm, n, pe))
+
+// Marked as needing a mutable receiver: a member's function, or each of an overload's.
+$decl rmut_tys $func ($decl ts T.tys.node, $decl acc T.tys.node) $match ts (
+  $case {$prop tag "cons"}
+    $call rmut_tys ($call T.tys.val (ts.tail), $call T.tys.cons ($call T.with_rmut (ts.head), acc)),
+  $case ts $call T.tys.reverse (acc, T.tys.nil)
+)
+$decl rmut_all $func ($decl t T.proto_ty) $match t (
+  $case {$prop tag "over"} $call T.t_over ($call rmut_tys ($call T.tys.val (t.cands), T.tys.nil)),
+  $case t $call T.with_rmut (t)
+)
+
 // §4.10: "a member that writes through its receiver needs a mutable one, which is part
 // of the member's type." So a member is typed against a read-only receiver first. If that
 // fails and the declaration is `$mut`, it is retyped against a mutable one and its type
@@ -6862,14 +6911,14 @@ $decl recv_one $func ($decl cx proto_ctx, $decl pe env.node, $decl it Pa.proto_n
   $decl nt0  $call notes_of (cx)
   $decl dpe  $call bind (pe, rn, bt)
   $decl rpe  $call bind (pe, rn, $call T.t_ref ("const", bt))
-  $decl ty0  $call infer_rec_func (cx, rpe, nm, init, dpe)
+  $decl ty0  $call recv_init_ty (cx, rpe, nm, init, dpe, rn)
   $decl bad  $call lt ($call Pa.diags.length (e0, 0), $call Pa.diags.length (cx.errs, 0))
   $decl ty   $if ($call and (bad, mutok)) {
     $decl back $do ($call errs_back (cx, e0, k0)) ($do ($call notes_put (cx, nt0))
                    ($set cx.memo ($call memo_back (cx, $call bval (cx.quiet), mm0, lq0))))
     $decl mpe  $call bind (pe, rn, $call T.t_ref ("mut", bt))
-    $decl tm   $call infer_rec_func (cx, mpe, nm, init, dpe)
-    $decl ret2 $call T.with_rmut (tm)
+    $decl tm   $call recv_init_ty (cx, mpe, nm, init, dpe, rn)
+    $decl ret2 $call rmut_all (tm)
   }.ret2 ty0
   $decl ret  $call replace_prop_ty (acc, nm, ty, T.props.nil)
 }.ret
@@ -6882,7 +6931,7 @@ $decl recv_props $func ($decl cx proto_ctx, $decl pe env.node, $decl items Pa.no
     // Only a `$prop` has a second operand, and §7.1 makes a `$decl` strict, so each read
     // of one stays inside the test that it exists.
     $decl ok  $if ($call is_form (it, "prop"))
-                  ($if ($call is_form ($call op (it, 1), "func"))
+                  ($if ($call is_member_init ($call op (it, 1)))
                        ($call Pa.names_recv ($call op (it, 1), rn)) false) false
     $decl a2  $if ok ($call recv_one (cx, pe, it, rn, bt, mutok, acc)) acc
     $decl ret $call recv_props (cx, pe, $call Pa.nodes.val (items.tail), rn, bt, mutok, a2)

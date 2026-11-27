@@ -14,15 +14,15 @@ $decl in_arena $func ($decl r T.proto_suite) {
   $decl y   $alloc { $decl a 1  $decl b 2 }
   $decl z   $mut $alloc 0
   $decl w   $set z 30
-  $decl c1  $call r.expect_int ("values read back",
+  $decl c1  $call r.expect_eq ("values read back",
                 $call add ($call C.ival (x), $call C.ival (z)), 37)
-  $decl c2  $call r.expect_int ("a block reads back", $call add (y.a, y.b), 3)
-  $decl c3  $call r.expect_int ("three 16-byte slices", $call allocator.used (), 48)
-  $decl c4  $call r.expect_int ("another arena is separate", $call other.used (), 0)
+  $decl c2  $call r.expect_eq ("a block reads back", $call add (y.a, y.b), 3)
+  $decl c3  $call r.expect_eq ("three 16-byte slices", $call allocator.used (), 48)
+  $decl c4  $call r.expect_eq ("another arena is separate", $call other.used (), 0)
   $decl rs  $call allocator.reset ()
-  $decl c5  $call r.expect_int ("reset takes it all back", $call allocator.used (), 0)
+  $decl c5  $call r.expect_eq ("reset takes it all back", $call allocator.used (), 0)
   $decl v   $alloc 5
-  $decl c6  $call r.expect_int ("and it serves again", $call allocator.used (), 16)
+  $decl c6  $call r.expect_eq ("and it serves again", $call allocator.used (), 16)
   $decl f1  $call allocator.release ()
   $decl f2  $call other.release ()
   $decl ret 0
@@ -40,13 +40,13 @@ $decl deferring $func ($decl r T.proto_suite) {
   $decl b   $alloc { $decl k 2  $defer $call note (2) }
   $decl c   $alloc { $decl k 3  $defer $call note (k) }
   $decl f   $free b
-  $decl c7  $call r.expect_int ("$free runs that storage's deferrals", $call C.ival (seen), 2)
+  $decl c7  $call r.expect_eq ("$free runs that storage's deferrals", $call C.ival (seen), 2)
   $decl rs  $call allocator.reset ()
-  $decl c8  $call r.expect_int ("reset runs the rest, newest first, reading the fields",
+  $decl c8  $call r.expect_eq ("reset runs the rest, newest first, reading the fields",
                 $call C.ival (seen), 231)
   $decl d   $alloc { $decl k 4  $defer $call note (4) }
   $decl rl  $call allocator.release ()
-  $decl c9  $call r.expect_int ("release runs what is left", $call C.ival (seen), 2314)
+  $decl c9  $call r.expect_eq ("release runs what is left", $call C.ival (seen), 2314)
   $decl ret 0
 }.ret
 
@@ -69,13 +69,13 @@ $decl constructed $func ($decl r T.proto_suite) {
   $decl a   $alloc $call made (6)
   $decl b   $alloc $call made (7)
   $decl f   $free b
-  $decl c11 $call r.expect_int ("$free runs a constructed block's deferrals",
+  $decl c11 $call r.expect_eq ("$free runs a constructed block's deferrals",
                 $call C.ival (seen), 7)
   $decl in  { $decl s $call made (8)  $decl ret2 $call C.ival (s.k) }.ret2
-  $decl c12 $call r.expect_int ("the one in a frame runs at its scope's end",
+  $decl c12 $call r.expect_eq ("the one in a frame runs at its scope's end",
                 $call C.ival (seen), 78)
   $decl rl  $call allocator.release ()
-  $decl c13 $call r.expect_int ("release runs the arena's",
+  $decl c13 $call r.expect_eq ("release runs the arena's",
                 $call C.ival (seen), 786)
   $decl ret 0
 }.ret
@@ -86,7 +86,7 @@ $decl main $func () {
   $decl d   $call deferring (r)
   $decl z   $set seen 0
   $decl i   $call idiom ()
-  $decl c10 $call r.expect_int ("$defer $free beside the $alloc, the arena released last",
+  $decl c10 $call r.expect_eq ("$defer $free beside the $alloc, the arena released last",
                 $call C.ival (seen), 5)
   $decl z2  $set seen 0
   $decl cs  $call constructed (r)
