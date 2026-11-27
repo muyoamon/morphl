@@ -39,7 +39,7 @@ syn keyword morphlBoolean     true false
 syn match   morphlBadKeyword  "\$\w*"
 syn match   morphlDefine      "\$\%(decl\|prop\|fwd\|template\|override\|impl\|derive\)\>"
 syn match   morphlStorage     "\$\%(new\|alloc\|mut\|const\|set\|free\|defer\)\>"
-syn match   morphlConditional "\$\%(if\|match\|case\)\>"
+syn match   morphlConditional "\$\%(if\|match\|case\|and\|or\)\>"
 syn match   morphlStatement   "\$\%(do\|call\|try\|specialize\)\>"
 syn match   morphlStructure   "\$\%(func\|union\|overload\|traitsof\|array\)\>"
 syn match   morphlInclude     "\$\%(import\|extern\|primitives\)\>"
