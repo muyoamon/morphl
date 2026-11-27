@@ -168,8 +168,9 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   binder (`μx. μy. F(x, y)` is `μy. F(y, y)`) rather than nesting two. That uncovered a second
   half: `unroll`'s memo is keyed by `same`, which ignores a prop's type, so the settled `μ` was
   handed the mid-knot one's unrolling, placeholders and all. An unrolling still holding a
-  placeholder anywhere is no longer stored (`occurs_all (t, -1)`). Neither half is about
-  templates. `stage1/fixtures/wrap_self.mpl` (6205), in both stages.
+  placeholder anywhere (`occurs_all (t, -1)`) is no longer stored there; it goes in
+  `vntable`, which answers only when `same_full` (props' types too) agrees (PERF.md,
+  2026-11-26). Neither half is about templates. `stage1/fixtures/wrap_self.mpl` (6205), in both stages.
 - **P13. Joining the receiver with another value of its type loses the members.**
   `$prop me $func ($decl o w, $decl f true) $if f w o` checks, but `$call ($call x.me (x,
   true)).get ()` is refused — "cannot project '.get' from `&const {v:Int,get=…,me=…}`" —

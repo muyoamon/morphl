@@ -3618,3 +3618,44 @@ Three more bugs showed only when a record written in one program was replayed in
 the requests made. The fixes add logging to every build that writes records: a request that
 finds what it asks for is logged once per load, found by a scan of the load's log. The
 measurements above include it.
+
+## `std/derive_test`: 4 GB → 875 MB, by memoising the unrolling of a `μ` mid-knot (2026-11-26)
+
+`std/derive_test` peaked at **4 GB**, which made `zig build test` depend on how many steps ran
+at once. One run under the 9 GB cap was killed while the same tree passed with `-j6`, and the
+test took the same 4 GB under the committed compiler too. Nearly all of it was inference. The
+LSP's `--check` child, which parses and infers but does not lower, measured 3.8 GB. Two lines did
+it: `$specialize L.list ($call sh (none))`, a library template at a type whose members are
+derived, cost ~610 MB on its own, and the `HM.map` lines after it ~0.8 GB more.
+
+`perf` (`--call-graph fp`, on a frame-pointer build of `bootstrap/mplc.c`) put **80%** of the time
+under `T.unroll`, nearly all in `subst_bnd` and `remap` rebuilding the body. The memo was never
+hit. `untable` is keyed by `cid`, and a `cid` leaves out props' types (`same` ignores them). So
+since P12 (STDLIB.md) a `μ` holding a placeholder anywhere (`occurs_all (t, -1)`) was not stored:
+a settled `μ` of the same class would otherwise be handed members whose knot had not closed.
+Deriving is what makes that the common case. Each derived member (`eq`, `lt`, `show`, `hash`)
+takes another value of its own type, so while the list's body is typed every unrolling of the
+list type holds placeholders in props' types, and each one rebuilt the whole body.
+
+The hazard is real, and measured: storing such `μ`s in `untable` regardless took `derive_test` to
+**660 MB**, and `derive_test` no longer compiled.
+
+`vntable` is a second class-keyed table, only for `μ`s that hold a placeholder. An entry answers
+only when `same_full` agrees with its key: `same`, plus every prop's type, compared recursively
+without allocating. Below any node where neither side holds a placeholder (`has_pa`) the
+comparison is plain `same`, which is exactly what `untable` already trusts. An intersection is
+compared in order, so two orderings of one set can only miss. `untable` is unchanged, so a settled
+`μ` is never handed a mid-knot unrolling, and a mid-knot one only ever gets an unrolling built
+for a `μ` identical to it.
+
+| | committed | `vntable` |
+|---|---|---|
+| `std/derive_test` | 4 GB, 7.2s | **875 MB, 2.1s** |
+| the language server (`zig build lsp`) | 2.0 GB, 6.3s | 1.9 GB, 6.2s |
+| a self-emit (`mplc stage1/mplc.mpl`) | 1.3 GB, 4.3s | 1.3 GB, 4.5s (noise) |
+| `zig build test`, default parallelism | killed at 9 GB, sometimes | passes, peak 7.6 GB |
+
+Peaks are a systemd scope's (`MemoryMax=7G`), as `journalctl` reports them on exit. Part of
+the gap to the unsafe 660 MB is probably `μ`s that are one type but differ in a placeholder's
+number, which `same_full` keeps apart. That is unmeasured: count `vntable`'s hits and misses
+before trying to close it.
