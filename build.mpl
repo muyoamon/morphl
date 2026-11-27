@@ -20,7 +20,7 @@ $decl main $func () {
   $decl l   $call p.exe ("morphl-lsp", "lsp/morphl_lsp.mpl")
   $decl l1  $call l.roots ($array "stage1")
   // Each `std/*_test.mpl`: its `main` answers how many checks passed, and a failing one
-  // panics, so the exit status is the verdict.
+  // exits with 1, so the exit status is the verdict.
   $decl t   $call p.tests ("std", "_test.mpl")
   $decl ret $call p.done ()
 }.ret

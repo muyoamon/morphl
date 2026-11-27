@@ -1,5 +1,5 @@
 // std/core's tests, as §9's test blocks run by `std/test`: `mplc std/core_test.mpl -L .
-// -o …` from the repository root. A failure is reported on stderr and aborts; `main`
+// -o …` from the repository root. A failure is reported on stderr and fails the run; `main`
 // answers how many passed, which `zig build test-std` compares.
 
 $decl C $import "std/core"
@@ -99,23 +99,23 @@ $decl t_ok   { $prop name "ok is the success shape write_file answers"
   }.ret }
 
 $decl main $func () {
-  $decl r   $call T.results ()
-  $decl a1  $call T.check (r, t_not)
-  $decl a2  $call T.check (r, t_and)
-  $decl a3  $call T.check (r, t_or)
-  $decl a4  $call T.check (r, t_max)
-  $decl a5  $call T.check (r, t_maxf)
-  $decl a6  $call T.check (r, t_some)
-  $decl a7  $call T.check (r, t_else)
-  $decl a8  $call T.check (r, t_map)
-  $decl a9  $call T.check (r, t_try)
-  $decl a10 $call T.check (r, t_val)
-  $decl a11 $call T.check (r, t_eq)
-  $decl a12 $call T.check (r, t_ord)
-  $decl a13 $call T.check (r, t_maxo)
-  $decl a14 $call T.check (r, t_peq)
-  $decl a15 $call T.check (r, t_pord)
-  $decl a16 $call T.check (r, t_pmax)
-  $decl a17 $call T.check (r, t_ok)
-  $decl ret $call T.finish (r)
+  $decl r   $call T.suite ()
+  $decl a1  $call r.check (t_not)
+  $decl a2  $call r.check (t_and)
+  $decl a3  $call r.check (t_or)
+  $decl a4  $call r.check (t_max)
+  $decl a5  $call r.check (t_maxf)
+  $decl a6  $call r.check (t_some)
+  $decl a7  $call r.check (t_else)
+  $decl a8  $call r.check (t_map)
+  $decl a9  $call r.check (t_try)
+  $decl a10 $call r.check (t_val)
+  $decl a11 $call r.check (t_eq)
+  $decl a12 $call r.check (t_ord)
+  $decl a13 $call r.check (t_maxo)
+  $decl a14 $call r.check (t_peq)
+  $decl a15 $call r.check (t_pord)
+  $decl a16 $call r.check (t_pmax)
+  $decl a17 $call r.check (t_ok)
+  $decl ret $call r.finish ()
 }.ret

@@ -1,5 +1,5 @@
 // std/json's tests, as inline checks run by `std/test`: `mplc std/json_test.mpl -L . -o …`
-// from the repository root. A failure is reported on stderr and aborts; `main` answers how
+// from the repository root. A failure is reported on stderr and fails the run; `main` answers how
 // many passed, which `zig build test-std` compares.
 
 $decl C $import "std/core"
@@ -29,39 +29,39 @@ $decl doc $call val ($call concat ("{\"id\": 7, \"method\": \"init\", \"ok\": tr
                                     "  \"params\": {\"xs\": [10, -2, 3.5], \"name\": null}}"))
 
 $decl main $func () {
-  $decl r   $call T.results ()
-  $decl c1  $call T.expect (r, "scalars", $call C.and ($call same ("true", "true"),
+  $decl r   $call T.suite ()
+  $decl c1  $call r.expect ("scalars", $call C.and ($call same ("true", "true"),
                 $call C.and ($call same ("false", "false"), $call same (" null ", "null"))))
-  $decl c2  $call T.expect (r, "numbers keep their text",
+  $decl c2  $call r.expect ("numbers keep their text",
                 $call same ("[0, -1, 12.25, 1e9, -0.5E-3]", "[0,-1,12.25,1e9,-0.5E-3]"))
-  $decl c3  $call T.expect (r, "escapes read",
+  $decl c3  $call r.expect ("escapes read",
                 $call same ("\"a\\\"b\\\\c\\/d\\n\\t\\r\\b\\f\"", "\"a\\\"b\\\\c/d\\n\\t\\r\\u0008\\u000c\""))
-  $decl c4  $call T.expect (r, "\\u escapes and surrogate pairs",
+  $decl c4  $call r.expect ("\\u escapes and surrogate pairs",
                 $call same ("\"\\u00e9\\u4e2d\\ud83d\\ude00\"", "\"é中😀\""))
-  $decl c5  $call T.expect (r, "whitespace between tokens",
+  $decl c5  $call r.expect ("whitespace between tokens",
                 $call same (" { \"a\" :\n[ 1 ,2 ] , \"b\"\t: { } } ", "{\"a\":[1,2],\"b\":{}}"))
-  $decl c6  $call T.expect (r, "members in order, a key twice kept twice",
+  $decl c6  $call r.expect ("members in order, a key twice kept twice",
                 $call same ("{\"z\":1,\"a\":2,\"z\":3}", "{\"z\":1,\"a\":2,\"z\":3}"))
-  $decl c7  $call T.expect (r, "get and the accessors",
+  $decl c7  $call r.expect ("get and the accessors",
                 $call C.and ($call eq ($call J.int_or ($call J.get (doc, "id"), -1), 7),
                 $call C.and ($call eq_str ($call J.str_or ($call J.get (doc, "method"), ""), "init"),
                              $call J.bool_or ($call J.get (doc, "ok"), false))))
   $decl ps  $call J.get (doc, "params")
   $decl xs  $call J.get (ps, "xs")
-  $decl c8  $call T.expect (r, "at, and a number that is not an integer",
+  $decl c8  $call r.expect ("at, and a number that is not an integer",
                 $call C.and ($call eq ($call J.int_or ($call J.at (xs, 1), 0), -2),
                              $call eq ($call J.int_or ($call J.at (xs, 2), 0), 0)))
-  $decl c9  $call T.expect (r, "what is not there is null",
+  $decl c9  $call r.expect ("what is not there is null",
                 $call C.and ($call J.is_null ($call J.get (doc, "nope")),
                 $call C.and ($call J.is_null ($call J.at ($call J.get (ps, "xs"), 3)),
                 $call C.and ($call J.is_null ($call J.get ($call J.get (doc, "id"), "x")),
                              $call J.is_null ($call J.at (doc, 0))))))
-  $decl c10 $call T.expect (r, "has tells a null member from no member",
+  $decl c10 $call r.expect ("has tells a null member from no member",
                 $call C.and ($call J.has (ps, "name"), $call C.not ($call J.has (ps, "nope"))))
-  $decl c11 $call T.expect (r, "a value of the wrong kind reads as the default",
+  $decl c11 $call r.expect ("a value of the wrong kind reads as the default",
                 $call C.and ($call eq_str ($call J.str_or ($call J.get (doc, "id"), "d"), "d"),
                              $call eq ($call J.int_or ($call J.get (doc, "method"), 9), 9)))
-  $decl c12 $call T.expect (r, "kind and length",
+  $decl c12 $call r.expect ("kind and length",
                 $call C.and ($call eq_str ($call J.kind (ps), "obj"),
                 $call C.and ($call eq ($call J.length (ps), 2),
                 $call C.and ($call eq ($call J.length ($call J.get (ps, "xs")), 3),
@@ -74,27 +74,27 @@ $decl main $func () {
   $decl a2  $call a.push (J.null)
   $decl a3  $call a.push ($call J.str ("q\"\u{1}\n"))
   $decl o3  $call o.put ("result", $call a.build ())
-  $decl c13 $call T.expect (r, "built and written",
+  $decl c13 $call r.expect ("built and written",
                 $call eq_str ($call J.text ($call o.build ()),
                     "{\"jsonrpc\":\"2.0\",\"id\":-12,\"result\":[true,null,\"q\\\"\\u0001\\n\"]}"))
-  $decl c14 $call T.expect (r, "unfinished input",
+  $decl c14 $call r.expect ("unfinished input",
                 $call C.and ($call same ("[1,", "err unexpected end of input at 3"),
                 $call C.and ($call same ("\"abc", "err unterminated string at 4"),
                 $call C.and ($call same ("", "err unexpected end of input at 0"),
                              $call same ("{\"a\":1", "err expected ',' or '}' at 6")))))
-  $decl c15 $call T.expect (r, "malformed input",
+  $decl c15 $call r.expect ("malformed input",
                 $call C.and ($call same ("[1 2]", "err expected ',' or ']' at 3"),
                 $call C.and ($call same ("{\"a\" 1}", "err expected ':' at 5"),
                 $call C.and ($call same ("{1:2}", "err expected a string at 1"),
                 $call C.and ($call same ("tru", "err unexpected character at 0"),
                              $call same ("[nul]", "err unexpected character at 1"))))))
-  $decl c16 $call T.expect (r, "numbers outside the grammar",
+  $decl c16 $call r.expect ("numbers outside the grammar",
                 $call C.and ($call same ("01", "err unexpected text after the value at 1"),
                 $call C.and ($call same ("-", "err expected a digit at 1"),
                 $call C.and ($call same ("1.", "err expected a digit after '.' at 2"),
                 $call C.and ($call same ("1e+", "err expected a digit in the exponent at 3"),
                              $call same ("+1", "err unexpected character at 0"))))))
-  $decl c17 $call T.expect (r, "strings outside the grammar",
+  $decl c17 $call r.expect ("strings outside the grammar",
                 $call C.and ($call same ("\"\\x\"", "err invalid escape in string at 1"),
                 $call C.and ($call same ("\"\\ud800\"", "err invalid escape in string at 1"),
                 $call C.and ($call same ("\"\\u12\"", "err invalid escape in string at 1"),
@@ -102,7 +102,7 @@ $decl main $func () {
   // Every loop is a tail call, so neither of these grows the stack: a block around the
   // recursive call made the first one crash.
   $decl long $call S.repeat ("ab\\n", 500000)
-  $decl c18 $call T.expect (r, "a long string and a long array",
+  $decl c18 $call r.expect ("a long string and a long array",
                 $call C.and ($call eq ($call len ($call J.str_or ($call val ($call concat ("\"",
                                  $call concat (long, "\""))), "")), 1500000),
                              $call eq ($call J.length ($call val ($call concat ("[",
@@ -120,7 +120,7 @@ $decl main $func () {
   $decl ob3 $call ob.put ("s", $call J.str_own ($call concat ("o", "wn")))
   $decl b1  $call ob.build ()
   $decl b2  $call ob.build ()
-  $decl c19 $call T.expect (r, "a tree freed, and a builder emptied by build",
+  $decl c19 $call r.expect ("a tree freed, and a builder emptied by build",
                 $call C.and ($call eq_str (txt,
                                  "{\"a\":[1,\"x\\ny\",{\"b\\t\":[true,null]}],\"c\":\"plain\"}"),
                 $call C.and ($call eq_str ($call J.text (b1), "{\"k\":\"lit\",\"n\":42,\"s\":\"own\"}"),
@@ -132,11 +132,11 @@ $decl main $func () {
   $decl wo  $call J.object ()
   $decl wo1 $call wo.put ("in", in)
   $decl wt  $call wo.build ()
-  $decl c20 $call T.expect (r, "free_top keeps the members",
+  $decl c20 $call r.expect ("free_top keeps the members",
                 $call eq_str ($call J.text (wt), "{\"in\":[7]}"))
   $decl f2  $call J.free (b1)
   $decl f3  $call J.free (b2)
   $decl f4  $call J.free_top (wt)
   $decl f5  $call J.free (in)
-  $decl ret $call T.finish (r)
+  $decl ret $call r.finish ()
 }.ret

@@ -1,5 +1,5 @@
 // std/rand's tests: `mplc std/rand_test.mpl -L . -o …` from the repository root, run with no
-// arguments. A failure is reported on stderr and aborts; `main` answers how many passed.
+// arguments. A failure is reported on stderr and fails the run; `main` answers how many passed.
 
 $decl C $import "std/core"
 $decl R $import "std/rand"
@@ -60,14 +60,14 @@ $decl heads $func ($decl g $call R.new (0), $decl k 0, $decl acc 0)
       ($call heads (g, $call sub (k, 1), $if ($call g.coin ()) ($call add (acc, 1)) acc))
 
 $decl main $func () {
-  $decl r   $call T.results ()
+  $decl r   $call T.suite ()
 
   // SplitMix64 from seed 0, as its reference implementation gives it (OS.md).
   $decl g0  $call R.new (0)
   $decl a1  $call g0.next ()
   $decl a2  $call g0.next ()
   $decl a3  $call g0.next ()
-  $decl c1  $call T.expect (r, "seed 0's first three numbers are SplitMix64's",
+  $decl c1  $call r.expect ("seed 0's first three numbers are SplitMix64's",
                 $call C.and ($call eq (a1, -2152535657050944081),
                              $call C.and ($call eq (a2, 7960286522194355700),
                                           $call eq (a3, 487617019471545679))))
@@ -77,44 +77,44 @@ $decl main $func () {
   $decl b2  $call gb.next ()
   $decl b3  $call ga.next ()
   $decl b4  $call gb.next ()
-  $decl c2  $call T.expect (r, "one seed gives one sequence",
+  $decl c2  $call r.expect ("one seed gives one sequence",
                 $call C.and ($call eq (b1, b2), $call eq (b3, b4)))
   $decl gc  $call R.new (43)
-  $decl c3  $call T.expect (r, "another seed another",
+  $decl c3  $call r.expect ("another seed another",
                 $call C.not ($call eq ($call gc.next (), b1)))
-  $decl c4  $call T.expect (r, "two generators keep their own state",
+  $decl c4  $call r.expect ("two generators keep their own state",
                 $call C.not ($call eq (b1, b3)))
 
   $decl gd  $call R.new (1)
-  $decl c5  $call T.expect (r, "below (7) stays in 0 .. 6", $call below_ok (gd, 7, 10000))
-  $decl c6  $call T.expect (r, "below (1) is always 0", $call below_ok (gd, 1, 1000))
+  $decl c5  $call r.expect ("below (7) stays in 0 .. 6", $call below_ok (gd, 7, 10000))
+  $decl c6  $call r.expect ("below (1) is always 0", $call below_ok (gd, 1, 1000))
   // Just over 2^62: nearly half the 63-bit draws fall in the partial span and are drawn again.
-  $decl c7  $call T.expect (r, "below of a bound past 2^62 stays below it",
+  $decl c7  $call r.expect ("below of a bound past 2^62 stays below it",
                 $call below_ok (gd, 4611686018427387905, 1000))
-  $decl c8  $call T.expect (r, "a fair die is fair", $call fair_from (0))
+  $decl c8  $call r.expect ("a fair die is fair", $call fair_from (0))
   // 3 · 2^61: a 63-bit draw past 2^63 - 2^61 is drawn again, so a third of the answers are
   // under 2^61. Taking it mod `n` instead would put half of them there.
   $decl lo3 $call under (gd, 6917529027641081856, 2305843009213693952, 30000, 0)
-  $decl c15 $call T.expect (r, "below rejects the partial span",
+  $decl c15 $call r.expect ("below rejects the partial span",
                 $call C.and ($call lt (9500, lo3), $call lt (lo3, 10500)))
 
   $decl ge  $call R.new (2)
-  $decl c9  $call T.expect (r, "range (10, 20) stays in 10 .. 19 and reaches both",
+  $decl c9  $call r.expect ("range (10, 20) stays in 10 .. 19 and reaches both",
                 $call range_go (ge, 10, 20, 2000, false, false))
-  $decl c10 $call T.expect (r, "range over negatives",
+  $decl c10 $call r.expect ("range over negatives",
                 $call range_go (ge, -5, 0, 2000, false, false))
 
   $decl gf  $call R.new (3)
   $decl sum $call float_sum (gf, 100000, 0.0)
-  $decl c11 $call T.expect (r, "float stays in [0, 1) and averages a half",
+  $decl c11 $call r.expect ("float stays in [0, 1) and averages a half",
                 $call C.and ($call lt (49000.0, sum), $call lt (sum, 51000.0)))
   $decl hd  $call heads (gf, 100000, 0)
-  $decl c12 $call T.expect (r, "a coin is fair", $call C.and ($call lt (49000, hd), $call lt (hd, 51000)))
+  $decl c12 $call r.expect ("a coin is fair", $call C.and ($call lt (49000, hd), $call lt (hd, 51000)))
 
   $decl s1  $call R.secure ()
   $decl s2  $call R.secure ()
-  $decl c13 $call T.expect (r, "secure differs call to call", $call C.not ($call eq (s1, s2)))
+  $decl c13 $call r.expect ("secure differs call to call", $call C.not ($call eq (s1, s2)))
   $decl gs  $call R.new ($call R.seed ())
-  $decl c14 $call T.expect (r, "a generator from seed () draws", $call below_ok (gs, 100, 100))
-  $decl ret $call T.finish (r)
+  $decl c14 $call r.expect ("a generator from seed () draws", $call below_ok (gs, 100, 100))
+  $decl ret $call r.finish ()
 }.ret

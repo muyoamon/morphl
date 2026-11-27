@@ -1,5 +1,5 @@
 // std/result's tests, as §9's test blocks run by `std/test`: `mplc std/result_test.mpl -L .
-// -o …` from the repository root. A failure is reported on stderr and aborts; `main`
+// -o …` from the repository root. A failure is reported on stderr and fails the run; `main`
 // answers how many passed, which `zig build test-std` compares.
 
 $decl C $import "std/core"
@@ -91,16 +91,16 @@ $decl t_fmerr { $prop name "map_err changes the failure and keeps a value"
   }.ret }
 
 $decl main $func () {
-  $decl r   $call T.results ()
-  $decl a1  $call T.check (r, t_ok)
-  $decl a2  $call T.check (r, t_err)
-  $decl a3  $call T.check (r, t_join)
-  $decl a4  $call T.check (r, t_try)
-  $decl a5  $call T.check (r, t_bare)
-  $decl a6  $call T.check (r, t_arm)
-  $decl a7  $call T.check (r, t_wrap)
-  $decl a8  $call T.check (r, t_same)
-  $decl a9  $call T.check (r, t_fmap)
-  $decl a10 $call T.check (r, t_fmerr)
-  $decl ret $call T.finish (r)
+  $decl r   $call T.suite ()
+  $decl a1  $call r.check (t_ok)
+  $decl a2  $call r.check (t_err)
+  $decl a3  $call r.check (t_join)
+  $decl a4  $call r.check (t_try)
+  $decl a5  $call r.check (t_bare)
+  $decl a6  $call r.check (t_arm)
+  $decl a7  $call r.check (t_wrap)
+  $decl a8  $call r.check (t_same)
+  $decl a9  $call r.check (t_fmap)
+  $decl a10 $call r.check (t_fmerr)
+  $decl ret $call r.finish ()
 }.ret

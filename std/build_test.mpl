@@ -1,5 +1,5 @@
 // std/build's tests, as inline checks run by `std/test`: `mplc std/build_test.mpl -L . -o …`
-// from the repository root. A failure is reported on stderr and aborts; `main` answers how
+// from the repository root. A failure is reported on stderr and fails the run; `main` answers how
 // many passed, which `zig build test-std` compares.
 
 $decl B $import "std/build"
@@ -123,15 +123,15 @@ $decl written $func () {
 }.ret
 
 $decl main $func () {
-  $decl r   $call T.results ()
-  $decl c1  $call T.expect (r, "an empty project", $call empty ())
-  $decl c2  $call T.expect (r, "-D options, the last for a name winning", $call options ())
-  $decl c3  $call T.expect (r, "a project, its targets amended through their handles",
+  $decl r   $call T.suite ()
+  $decl c1  $call r.expect ("an empty project", $call empty ())
+  $decl c2  $call r.expect ("-D options, the last for a name winning", $call options ())
+  $decl c3  $call r.expect ("a project, its targets amended through their handles",
                 $call whole ())
-  $decl c4  $call T.expect (r, "a directory's entries and its files by suffix", $call listed ())
-  $decl c5  $call T.expect (r, "a test per file", $call tests ())
-  $decl c6  $call T.expect (r, "--out", $call written ())
-  $decl c7  $call T.expect (r, "a target's passes, and whether verify runs after each",
+  $decl c4  $call r.expect ("a directory's entries and its files by suffix", $call listed ())
+  $decl c5  $call r.expect ("a test per file", $call tests ())
+  $decl c6  $call r.expect ("--out", $call written ())
+  $decl c7  $call r.expect ("a target's passes, and whether verify runs after each",
                 $call passes ())
-  $decl ret $call T.finish (r)
+  $decl ret $call r.finish ()
 }.ret

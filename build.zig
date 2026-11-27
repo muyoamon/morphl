@@ -1535,8 +1535,9 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&gl.step);
     }
     {
-        // The runner's failure path: a failing test is named on stderr and the run aborts,
-        // so a test file cannot pass by accident.
+        // The runner's failure path: a failing test is named on stderr, a failed comparison
+        // with what it got and wanted, and the run exits with 1, so a test file cannot pass
+        // by accident.
         const build_exe = std.Build.Step.Run.create(b, "mplc std/test_fails.mpl");
         build_exe.addFileArg(mplc_bin);
         build_exe.addArgs(&.{ "std/test_fails.mpl", "-L", ".", "-o" });
@@ -1548,7 +1549,9 @@ pub fn build(b: *std.Build) void {
         run_exe.addFileArg(exe_out);
         run_exe.has_side_effects = true;
         run_exe.addCheck(.{ .expect_stderr_match = "FAIL broken" });
-        run_exe.addCheck(.{ .expect_stderr_match = "1 of 3 checks failed" });
+        run_exe.addCheck(.{ .expect_stderr_match = "FAIL ints: got 1, want 2\n" });
+        run_exe.addCheck(.{ .expect_stderr_match = "FAIL strs: got \"a\", want \"b\"\n" });
+        run_exe.addCheck(.{ .expect_stderr_match = "3 of 5 checks failed" });
         run_exe.addCheck(.{ .expect_term = .{ .exited = 1 } });
         std_step.dependOn(&run_exe.step);
         test_step.dependOn(&run_exe.step);
