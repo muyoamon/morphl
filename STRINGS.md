@@ -154,5 +154,5 @@ copies it once.
 5. **`std/str`**. Done: `concat_all`, `join` and the builder's `build` over the intrinsic,
    reached as `cat_all` above the module's own `concat_all`; `join` and `build` fill the
    array from the far end, as `P.join_chunks` does, so neither reverses its pieces any more.
-   The fourth pairwise joiner is gone, `std/str_test.mpl` gained the empty, single and
+   The fourth pairwise joiner is gone, `tests/std/str_test.mpl` gained the empty, single and
    many-piece edges (34), and STDLIB.md's D6 says so.

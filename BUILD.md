@@ -157,7 +157,7 @@ three answer handles. The JSON is
 
 every list in the order written, the project's roots, map, warnings and `cc` arguments applying
 to each target before its own. `entries (dir)` and `files (dir, suffix)` split `list_dir`'s listing.
-`std/build_test.mpl` (`test-std`) checks the text byte for byte.
+`tests/std/build_test.mpl` (`test-std`) checks the text byte for byte.
 
 The language server reads the same file (`.morphl/project.json`) for its roots, map and
 warning levels, where it reads `initializationOptions` today.
@@ -206,7 +206,7 @@ project root `.`; `-Dasan` adds `-fsanitize=address,undefined` to every target t
 project's own `cc` (`std/build`'s `p.cc`, the JSON's `"cc"`, before a target's). `zig build`
 runs `mplc build morphl-lsp`, `mplc test` and `mplc test -Dasan` in that order, since they share
 `.morphl/`, and checks the tests' counts on stdout; `lsp` installs from `.morphl/bin/`. The
-two programs that must fail are not `_test.mpl` (`std/test_fails.mpl`, `std/str_panics.mpl`)
+two programs that must fail are not `_test.mpl` (`tests/std/test_fails.mpl`, `tests/std/str_panics.mpl`)
 and keep their own steps. Built as 22 objects, the server takes 72s cold, as one unit did,
 and 18s warm, which is the emit.
 
@@ -376,7 +376,7 @@ its `cc` arguments hold `-g`, as a `build.mpl` gives them on a flag:
 $decl g $if ($call p.flag ("g")) ($call p.cc ($array ("-g", "-O1"))) ()
 ```
 
-The repository's own `build.mpl` does, so `mplc test -Dg std/rand_test` builds that test with
+The repository's own `build.mpl` does, so `mplc test -Dg tests/std/rand_test` builds that test with
 lines and `gdb .morphl/bin/std-rand_test` names `std/rand.mpl`'s; `-O1`, not `-O0`, because
 only an optimising `cc` makes a C sibling call a jump, and a deep tail call between functions
 overflows the stack without it. `test-std` builds one test that way.
@@ -411,7 +411,7 @@ reads
 #0  mpl_frand_m8_mix (…) at std/rand.mpl:33
 #1  mpl_frand_m9_step (…) at std/rand.mpl:39
 #2  mpl_frand_b52_14_m0_next (…) at std/rand.mpl:52
-#3  mpl_fe_10_main (…) at std/rand_test.mpl:67
+#3  mpl_fe_10_main (…) at tests/std/rand_test.mpl:67
 ```
 
 and `break mpl_frand_m8_mix` (or gdb's `rbreak _mix$`) finds it. The key before the name is

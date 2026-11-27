@@ -1,4 +1,4 @@
-// std/hashmap's tests: `mplc std/hashmap_test.mpl -L . -o …` from the repository root, run
+// std/hashmap's tests: `mplc tests/std/hashmap_test.mpl -L . -o …` from the repository root, run
 // with no arguments. A failure is reported on stderr and fails the run; `main` answers how
 // many passed.
 
@@ -67,7 +67,7 @@ $decl sall $func ($decl m $call ages.new (HM.str_hash, C.str_eq), $decl i 0, $de
            false)
       true
 
-// An allocator counting what it has handed out and not had back (as `std/vec_test` has it).
+// An allocator counting what it has handed out and not had back (as `tests/std/vec_test` has it).
 $decl live  $mut $new 0
 $decl tally {
   $prop alloc $func ($decl size 0)

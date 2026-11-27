@@ -3619,9 +3619,9 @@ the requests made. The fixes add logging to every build that writes records: a r
 finds what it asks for is logged once per load, found by a scan of the load's log. The
 measurements above include it.
 
-## `std/derive_test`: 4 GB → 875 MB, by memoising the unrolling of a `μ` mid-knot (2026-11-26)
+## `tests/std/derive_test`: 4 GB → 875 MB, by memoising the unrolling of a `μ` mid-knot (2026-11-26)
 
-`std/derive_test` peaked at **4 GB**, which made `zig build test` depend on how many steps ran
+`tests/std/derive_test` peaked at **4 GB**, which made `zig build test` depend on how many steps ran
 at once. One run under the 9 GB cap was killed while the same tree passed with `-j6`, and the
 test took the same 4 GB under the committed compiler too. Nearly all of it was inference. The
 LSP's `--check` child, which parses and infers but does not lower, measured 3.8 GB. Two lines did
@@ -3650,7 +3650,7 @@ for a `μ` identical to it.
 
 | | committed | `vntable` |
 |---|---|---|
-| `std/derive_test` | 4 GB, 7.2s | **875 MB, 2.1s** |
+| `tests/std/derive_test` | 4 GB, 7.2s | **875 MB, 2.1s** |
 | the language server (`zig build lsp`) | 2.0 GB, 6.3s | 1.9 GB, 6.2s |
 | a self-emit (`mplc stage1/mplc.mpl`) | 1.3 GB, 4.3s | 1.3 GB, 4.5s (noise) |
 | `zig build test`, default parallelism | killed at 9 GB, sometimes | passes, peak 7.6 GB |

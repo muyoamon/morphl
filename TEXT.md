@@ -334,7 +334,7 @@ without a new form, and widening types belongs to a different design.
    Stage 0 refuses one with deferrals, as it refuses `$alloc { … $defer … }`; it used to run
    them when the frame ended, while the compiled program ran them at `$free`. Fixtures:
    `ctor_alloc.mpl` (frame and heap from one constructor, `$free`, never freed, `$mut`,
-   fallible built and not; compiled only) and `std/mem_test.mpl`'s arena case (13).
+   fallible built and not; compiled only) and `tests/std/mem_test.mpl`'s arena case (13).
 4. **The byte type**, `$primitives.view`, and the FFI group's move. Done. `u8` is a leaf
    type (`T.t_u8`, rendered `u8`, `uint8_t` in C, `y` in an interface); `u8`, `to_u8`,
    `of_u8` and `view` have no root binding, so both passes type them from one table,
@@ -374,8 +374,8 @@ without a new form, and widening types belongs to a different design.
    text's header itself, through `S.header`, `S.put`, `S.whole` and `S.drop_header`, since a
    block can hold neither a frame text (A0) nor an `$alloc`ed one its deferral could free.
    The builder stays for `std/json` and the language server until step 5e.
-   `std/str_test.mpl` covers growth, a view across growth, `t.write (t.view ())`, code points,
-   `truncate` and `clear`, a heap text `$free`d and one in an arena; `std/str_panics.mpl`
+   `tests/std/str_test.mpl` covers growth, a view across growth, `t.write (t.view ())`, code points,
+   `truncate` and `clear`, a heap text `$free`d and one in an arena; `tests/std/str_panics.mpl`
    the stale views and a cut inside a code point, one run each; all run under ASan. Two
    compiler fixes came with it. A projection whose value is a function no longer releases its
    target's storage: `($call mk ()).m ()` released the constructed block before `m` ran,
@@ -396,7 +396,7 @@ without a new form, and widening types belongs to a different design.
    through it. Emit needed one thing: a reference to a block coerced to a reference to its
    §5.1 prefix is a pointer cast (`layout_prefix` in `same_layout_refs`) — the view's owner,
    `&const {hd}`, from a text that now has a second field, was refused as "cannot coerce".
-   `std/str_test.mpl` checks the arena hands out exactly the header and the buffers, and a
+   `tests/std/str_test.mpl` checks the arena hands out exactly the header and the buffers, and a
    heap text drawing from the arena it lives in, released with it.
 5d. **The allocator trait, and a text's state its own.** Done. `std/mem` has `M.any`, the
    trait of `alloc (size)` and `free (addr, size)`, and `M.root`, the root's raw memory as a
@@ -427,7 +427,7 @@ without a new form, and widening types belongs to a different design.
    first, and a URI's `%XX` is read with `J.hex_val` rather than `J.hex4` over `"00"`. A
    decoded `%XX` above 127 was written as the code point of that value, not the byte, as it
    always had been, so `caf%C3%A9` named `cafÃ©`; the escapes of a code point's UTF-8
-   encoding are now read as that code point, and ones that encode none stay as written. `std/str_test.mpl` lost the builder's six checks (55 to 49); `test-lsp`'s
+   encoding are now read as that code point, and ones that encode none stay as written. `tests/std/str_test.mpl` lost the builder's six checks (55 to 49); `test-lsp`'s
    recorded session replies byte for byte as before.
 5f. **A double's digits written into the text.** Done. `F.float` writes what `to_str`
    answers — the shortest of 15, 16 and 17 significant digits that reads back, in `%g`'s
@@ -437,7 +437,7 @@ without a new form, and widening types belongs to a different design.
    `q + 1/2`, ties to even, and they read back when they lie between the halfway points to
    the neighbouring doubles (on one when `m` is even). The whole numbers live in raw
    memory, `raw_alloc`ed and freed per comparison, since list cells are never reclaimed: the
-   first cut on `std/list` limbs took ~200 KB a double. `std/fmt_test.mpl` checks the
+   first cut on `std/list` limbs took ~200 KB a double. `tests/std/fmt_test.mpl` checks the
    layout's and the range's edges and 20,000 doubles of random bits against `to_str` (31 to
    35); a million more agreed. Each call to one of a text's members allocated an 8-byte
    environment for its receiver that was never freed, about 22 of them a double; emit now
@@ -491,6 +491,6 @@ without a new form, and widening types belongs to a different design.
    (`infer_test`'s `ct05`/`ct06`). And lowering's `src_unseen` looks through a reference,
    since a parameter defaulted to a constructor's call is one: the source of the members it
    reaches was never lowered first, and the read was refused ("names its receiver and was
-   reached before its block was lowered"). `std/vec_test.mpl` (31) and `std/map_test.mpl`
+   reached before its block was lowered"). `tests/std/vec_test.mpl` (31) and `tests/std/map_test.mpl`
    (17) count, through an allocator of their own, the bytes a vec holds while it lives and
    that none are left after.

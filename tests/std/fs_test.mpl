@@ -1,4 +1,4 @@
-// std/fs's tests: `mplc std/fs_test.mpl -L . -o …` from the repository root, run with no
+// std/fs's tests: `mplc tests/std/fs_test.mpl -L . -o …` from the repository root, run with no
 // arguments. They build a tree under `$TMPDIR` (or /tmp), named by the process id, and remove
 // it. A failure is reported on stderr and fails the run; `main` answers how many passed.
 

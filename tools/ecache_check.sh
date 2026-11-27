@@ -65,7 +65,7 @@ ef="$w/emit_files"
 # -O2: at -O1 emitting the server overflows the default stack, as `mplc` would.
 cc -O2 -w -o "$ef" "$ef.c" || fail "cc emit_files"
 k=0
-for p in std/*_test.mpl lsp/morphl_lsp.mpl "$w/a/lsp/zz_stub.mpl" \
+for p in tests/std/*_test.mpl lsp/morphl_lsp.mpl "$w/a/lsp/zz_stub.mpl" \
          $(grep -l '\$import' stage1/fixtures/*.mpl); do
   k=$((k + 1))
   mkdir -p "$w/em/$k"
@@ -98,7 +98,7 @@ diff <(objs a) <(objs b) > "$w/objs.diff" || { cat "$w/objs.diff"; fail "a cache
 # is lowered and emitted whole; each test must link from the same objects. (It once could not:
 # a module's output named declarations it took from the program that emitted it.)
 mkdir -p "$w/c" "$w/d" || fail "mkdir c d"
-for t in c d; do cp -r "$repo/stage1" "$repo/std" "$repo/lsp" "$repo/build.mpl" "$w/$t/" \
+for t in c d; do cp -r "$repo/stage1" "$repo/std" "$repo/tests" "$repo/lsp" "$repo/build.mpl" "$w/$t/" \
   || fail "copy $t"; done
 (cd "$w/c" && ulimit -v 8000000 && ulimit -c 0 && "$mplc" test > test.log 2>&1) \
   || { tail -5 "$w/c/test.log"; fail "mplc test through one cache"; }

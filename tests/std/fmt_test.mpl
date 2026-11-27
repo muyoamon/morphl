@@ -1,4 +1,4 @@
-// std/fmt's tests, as inline checks run by `std/test`: `mplc std/fmt_test.mpl -L . -o …`
+// std/fmt's tests, as inline checks run by `std/test`: `mplc tests/std/fmt_test.mpl -L . -o …`
 // from the repository root. A failure is reported on stderr and fails the run; `main` answers how
 // many passed, which `zig build test-std` compares.
 

@@ -235,7 +235,7 @@ hit would drop what it said; a target with passes does not use the cache, since 
 nothing of what a pass does.
 
 **The premise did not hold, and the cache found it.** `mplc test` builds every std test
-through one cache, and `std/core_test` failed to link: `std/test`'s output, cached from a test
+through one cache, and `tests/std/core_test` failed to link: `std/test`'s output, cached from a test
 with an indirect tail call, drove §6a's trampoline after its indirect calls, and `core_test`'s
 `main.c` defined no trampoline. An indirect call drove only in a program that had an indirect
 tail call somewhere (`any_reports`), so the text of every module with an indirect call depended
@@ -396,7 +396,7 @@ the same objects as the same builds with every record and every cached output re
 
 **That comparison used to be against the records alone, because of a defect in the
 emitted-text cache.** A cached output carries the declarations it names, and two of them
-depended on the program that emitted it. `std/io_test` built after the other tests linked a
+depended on the program that emitted it. `tests/std/io_test` built after the other tests linked a
 different `str.o` from `io_test` built alone:
 
 - **Identifiers in comments were scanned.** `str.c`'s `/* write */` (a function's morphl

@@ -1,4 +1,4 @@
-// std/mem's tests: `mplc std/mem_test.mpl -L . -o …` from the repository root. A failure
+// std/mem's tests: `mplc tests/std/mem_test.mpl -L . -o …` from the repository root. A failure
 // is reported on stderr and fails the run; `main` answers how many passed.
 
 $decl C $import "std/core"

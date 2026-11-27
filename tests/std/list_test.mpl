@@ -1,4 +1,4 @@
-// std/list's tests, as inline checks on a `std/test` suite: `mplc std/list_test.mpl -L . -o …`
+// std/list's tests, as inline checks on a `std/test` suite: `mplc tests/std/list_test.mpl -L . -o …`
 // from the repository root. A failure is reported on stderr, with what an `expect_int` or
 // `expect_str` got and wanted, and the run exits with 1; `main` answers how many passed, which
 // `zig build test-std` compares. `map`, `fold` and the bounded forms are

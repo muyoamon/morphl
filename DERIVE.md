@@ -181,7 +181,7 @@ then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 
    (`t55`–`t64`). The regeneration needed the compiler's walks over program-sized lists made
    tail calls first: the new members pushed self-compilation past an 8 MB stack.
 4. The fixture and the `test-reject` cases; SPEC, STDLIB.md and CLAUDE.md. **Done**: the
-   compiled test is `std/derive_test.mpl` (11 checks), since a fixture cannot reach `std/`;
+   compiled test is `tests/std/derive_test.mpl` (11 checks), since a fixture cannot reach `std/`;
    `derive_bad.mpl` and `derive_shadow.mpl` are the `test-reject` cases; SPEC §4.10a. The test
    found that generated sites shared spans, which are identities (an overload's choice is kept by
    call site): a member now sits in its own column of `$derive`, a field's call for it in its own
@@ -306,6 +306,6 @@ site its own column, as for blocks) are as for a block.
    refusals; regenerate. **Done** (`t65`–`t70`): a pass over the finished tree (`ud_items`),
    run only for a file with a `$derive` token the block expansion left, carries the binders in
    scope by syntax and rewrites each `$decl`/`$prop` whose `$impl` override derives.
-2. `std/derive_test.mpl`'s union cases (a union with `none`, `C.equal`, `C.less`, `Q.sort`,
+2. `tests/std/derive_test.mpl`'s union cases (a union with `none`, `C.equal`, `C.less`, `Q.sort`,
    `F.render`), a `test-reject` case for an imported union, SPEC §4.10a and §11. **Done**
    (`c12`–`c15`; `derive_union.mpl`).

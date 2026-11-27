@@ -1,5 +1,5 @@
 // `$derive`'s members (DERIVE.md), compiled, through the library they conform to: `mplc
-// std/derive_test.mpl -L . -o …` from the repository root. A failure is reported on stderr
+// tests/std/derive_test.mpl -L . -o …` from the repository root. A failure is reported on stderr
 // and fails the run; `main` answers how many passed. Here rather than among the fixtures
 // because the expansion names `std/core` and `std/fmt`, which a program reaches through a root.
 

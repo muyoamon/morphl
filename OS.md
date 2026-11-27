@@ -2,8 +2,8 @@
 
 A sketch of `std/os` and two siblings: what a program needs from the operating system beyond
 files and `args` — its environment, the clock, randomness, and processes it can talk to.
-Status: **all three are in** (`std/os_test.mpl`, 22; `std/proc_test.mpl`, 21;
-`std/rand_test.mpl`, 15).
+Status: **all three are in** (`tests/std/os_test.mpl`, 22; `tests/std/proc_test.mpl`, 21;
+`tests/std/rand_test.mpl`, 15).
 The decisions at the end were taken as recommended.
 
 ## Why
@@ -188,7 +188,7 @@ is the state the rest of the project is in already: §4.16's mapping assumes LP6
 
 ## Tests
 
-`std/os_test.mpl`, `std/proc_test.mpl` and `std/rand_test.mpl`, run by `zig build test-std` and
+`tests/std/os_test.mpl`, `tests/std/proc_test.mpl` and `tests/std/rand_test.mpl`, run by `zig build test-std` and
 `test-asan`:
 
 - **Environment**: set, get, unset and get again.

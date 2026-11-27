@@ -472,7 +472,7 @@ activation and must not run early; `$free` calling `defer_at`-registered functio
    - **The allocator's half**: `free` runs what was registered for the address first, and
      bulk release runs the rest. `std/mem`'s arena does both — a sized `free`, `defer_at`
      into a list cell of its own, and `reset`/`release` running everything outstanding,
-     newest first. `std/mem_test.mpl` (10) covers `$free`, `reset`, `release` and the
+     newest first. `tests/std/mem_test.mpl` (10) covers `$free`, `reset`, `release` and the
      `$defer $free` idiom.
    - **The root's `defer_at`**: a table in the runtime, shared state defined once beside
      `main` (as `mpl_argc` is), since storage registered in one output may be freed in

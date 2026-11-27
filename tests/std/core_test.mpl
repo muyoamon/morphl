@@ -1,4 +1,4 @@
-// std/core's tests, as §9's test blocks run by `std/test`: `mplc std/core_test.mpl -L .
+// std/core's tests, as §9's test blocks run by `std/test`: `mplc tests/std/core_test.mpl -L .
 // -o …` from the repository root. A failure is reported on stderr and fails the run; `main`
 // answers how many passed, which `zig build test-std` compares.
 

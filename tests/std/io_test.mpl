@@ -1,4 +1,4 @@
-// std/io's tests: `mplc std/io_test.mpl -L . -o …` from the repository root, run with no
+// std/io's tests: `mplc tests/std/io_test.mpl -L . -o …` from the repository root, run with no
 // arguments. A failure is reported on stderr and fails the run; `main` answers how many passed.
 
 $decl C $import "std/core"

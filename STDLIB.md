@@ -391,7 +391,7 @@ block — it cannot see the fields. So:
   block a `$decl` or `$prop` names. Not a build-time pass after all: a pass runs after `check`
   has typed the calls the members answer, and one before it would need a hook in module
   loading and a key in every cache. A union declared in the same file derives them too, in
-  the override of the `$impl` that gives it members (P15). `std/derive_test.mpl` is the test.
+  the override of the `$impl` that gives it members (P15). `tests/std/derive_test.mpl` is the test.
 - **Not chosen:** extending the `eq` intrinsic to compare blocks field by field. It would be
   convenient, and §8 rules it out by saying structural equality on blocks is a trait.
   Equality on a type is the type's decision, not the compiler's, and §8's own `Float` caveat
@@ -429,7 +429,7 @@ since it copies the text about twice as it doubles (STRINGS.md, S3).
 §3.1 makes a `Str` UTF-8 and its operations byte-indexed; code-point iteration is library
 (§8), and `std/str` provides it, decoding as `from_code` encodes.
 
-**Done**, with `std/str_test.mpl` (34):
+**Done**, with `tests/std/str_test.mpl` (34):
 
 - **`builder ()`**, removed once `std/json` and the language server wrote into a text
   (TEXT.md, step 5e): `write`, `line`, `bytes` and `build`. `write` and `line` answer unit, so
@@ -559,7 +559,7 @@ any value with the right capabilities (TRAITS.md's traits, as bounds).
     `index_of` (`eq_like`), `sort`, `max_of`, `min_of`, `is_sorted` (`ord_like`). These
     replace `ord_list E` and the template members `contains`/`index_of`, which point 4 rules
     out as methods anyway.
-  - **Done**, with `std/seq_test.mpl` (29), which runs them over a list and over a sequence
+  - **Done**, with `tests/std/seq_test.mpl` (29), which runs them over a list and over a sequence
     that is not one (a countdown block). Three things the design did not say:
     - **The element type is never the algorithm's generic**, since nothing names it. Where it
       must be named, a helper takes one element as an example and reads `E` off it
@@ -635,12 +635,12 @@ they are, as `std/str`'s text is.
    equal one out; there is no `set` and no `push`. Its `search` therefore needs no
    precondition — the same scrambled 0 .. 999 inserted, all 1000 are found — and it is an
    `indexed_of` too, so `std/seq`'s `search` works on it. `insert`/`remove` are O(n), and
-   `search`, `get`, `min` and `max` O(log n) or better. `std/vec_test.mpl` is 31 now, the last five a counting allocator seeing a frame vec, a
+   `search`, `get`, `min` and `max` O(log n) or better. `tests/std/vec_test.mpl` is 31 now, the last five a counting allocator seeing a frame vec, a
    heap vec and a sorted_vec's vec give their buffers back. The measurement came (STRINGS.md): the
    pairwise join is 106 MB of a self-emit, and the answer is §8's `concat_all`, not a byte
    buffer — nothing writes a byte to memory, and `str_from_ptr` is FFI, which stage 0 lacks.
 4. **P2, bounds**, then **`std/fmt`**, **`std/map`**, and `sort`. **`std/fmt` is done**
-   (`std/fmt_test.mpl`, 27): every writer takes a builder first and answers unit — `int`,
+   (`tests/std/fmt_test.mpl`, 27): every writer takes a builder first and answers unit — `int`,
    `float` (§8's shortest round-trip `to_str`), `str`, `bool`, `code` (U+FFFD for what
    `from_code` refuses), and `put`, an `$overload` of the four; `radix (b, n, base)` and `hex`,
    correct at both ends of `Int`; `pad_left`/`pad_right` in code points and `zeros` with the
@@ -654,7 +654,7 @@ they are, as `std/str`'s text is.
    value, which is C's `%.*f`: `x` is split exactly into `m · 2^e`, and `m · 5^d ·
    2^(e+d)` is worked in base-10⁹ limbs, so nothing is rounded twice (3,000 random values
    agreed with `printf` byte for byte). `sort` is `std/seq`'s, and
-   **`std/map` is done** (`std/map_test.mpl`, 16): `$specialize M.map (<key>, <value>)`, then
+   **`std/map` is done** (`tests/std/map_test.mpl`, 16): `$specialize M.map (<key>, <value>)`, then
    `new (less)`; `put` (whether the key is new), `get` (an option), `get_or`, `has`,
    `remove`, `length`, `is_empty`, `key_at`/`value_at` by position, `min_key`/`max_key`,
    `keys`/`values` as `std/seq` sequences in key order, and `clear`. The keys sit sorted in
@@ -662,7 +662,7 @@ they are, as `std/str`'s text is.
    binary search with no precondition, and two keys are one when neither is less. Not the
    balanced tree this table first named: `put`/`remove` are O(n), right for a map built
    once and read often, and a tree is the version for one that is not. **It is that tree
-   now** (`std/map_test.mpl`, 22): weight-balanced, Adams's with Hirai and Yamamoto's ⟨3, 2⟩,
+   now** (`tests/std/map_test.mpl`, 22): weight-balanced, Adams's with Hirai and Yamamoto's ⟨3, 2⟩,
    every node's size kept, so `key_at`/`value_at` and `slot` read by rank in O(log n), and the
    interface is unchanged but for `height`, which the tests bound. The nodes are five dense vecs (keys, values, left, right, size;
    node 0 the empty tree, its left child the root), so it is still a constructor and

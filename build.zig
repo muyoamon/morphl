@@ -56,7 +56,7 @@ pub fn build(b: *std.Build) void {
     });
     const style_run = b.addRunArtifact(style_exe);
     style_run.setCwd(b.path("."));
-    style_run.addArgs(&.{ "stage1", "stage1/fixtures", "std", "lsp" });
+    style_run.addArgs(&.{ "stage1", "stage1/fixtures", "std", "tests", "lsp" });
     style_run.has_side_effects = true;
     const style_step = b.step("test-style", "Check stage 1's morphl source against STYLE.md");
     style_step.dependOn(&style_run.step);
@@ -1517,9 +1517,9 @@ pub fn build(b: *std.Build) void {
         }
         // `mplc test -Dg` (BUILD.md's B9): one test built with `#line` and `-g`, which must
         // still pass, and whose C must name its module's own lines.
-        const g = std.Build.Step.Run.create(b, "mplc test -Dg std/rand_test");
+        const g = std.Build.Step.Run.create(b, "mplc test -Dg tests/std/rand_test");
         g.addFileArg(mplc_bin);
-        g.addArgs(&.{ "test", "-Dg", "std/rand_test" });
+        g.addArgs(&.{ "test", "-Dg", "tests/std/rand_test" });
         g.setCwd(b.path("."));
         g.has_side_effects = true;
         g.addCheck(.{ .expect_stdout_exact = "15\n" });
@@ -1538,9 +1538,9 @@ pub fn build(b: *std.Build) void {
         // The runner's failure path: a failing test is named on stderr, a failed comparison
         // with what it got and wanted, and the run exits with 1, so a test file cannot pass
         // by accident.
-        const build_exe = std.Build.Step.Run.create(b, "mplc std/test_fails.mpl");
+        const build_exe = std.Build.Step.Run.create(b, "mplc tests/std/test_fails.mpl");
         build_exe.addFileArg(mplc_bin);
-        build_exe.addArgs(&.{ "std/test_fails.mpl", "-L", ".", "-o" });
+        build_exe.addArgs(&.{ "tests/std/test_fails.mpl", "-L", ".", "-o" });
         const exe_out = build_exe.addOutputFileArg("prog");
         build_exe.setCwd(b.path("."));
         build_exe.has_side_effects = true;
@@ -1559,9 +1559,9 @@ pub fn build(b: *std.Build) void {
     {
         // std/str's panics (TEXT.md, T6): a view read after its text was cleared or
         // truncated, and a text cut inside a code point. Each aborts, so one run per case.
-        const build_exe = std.Build.Step.Run.create(b, "mplc std/str_panics.mpl");
+        const build_exe = std.Build.Step.Run.create(b, "mplc tests/std/str_panics.mpl");
         build_exe.addFileArg(mplc_bin);
-        build_exe.addArgs(&.{ "std/str_panics.mpl", "-L", ".", "-o" });
+        build_exe.addArgs(&.{ "tests/std/str_panics.mpl", "-L", ".", "-o" });
         const exe_out = build_exe.addOutputFileArg("prog");
         build_exe.setCwd(b.path("."));
         build_exe.has_side_effects = true;
@@ -1618,9 +1618,9 @@ pub fn build(b: *std.Build) void {
         // /nonexistent): the module defining the field, named through the deepest root; a test,
         // which binds `main`, and the buffer itself left out; two answers, shortest first.
         for ([_][2][]const u8{
-            .{ "str_hash ./std/hashmap.mpl ./std/map.mpl ./std/hashmap_test.mpl ./lsp/test/imports.mpl",
+            .{ "str_hash ./std/hashmap.mpl ./std/map.mpl ./tests/std/hashmap_test.mpl ./lsp/test/imports.mpl",
                "{\"line\":3,\"names\":[\"std/hashmap\"]}" },
-            .{ "less ./std/str.mpl ./std/core.mpl ./std/map_test.mpl ./stage1/types.mpl",
+            .{ "less ./std/str.mpl ./std/core.mpl ./tests/std/map_test.mpl ./stage1/types.mpl",
                "{\"line\":3,\"names\":[\"std/str\",\"std/core\"]}" },
         }) |c| {
             const imp = b.addSystemCommand(&.{ "sh", "-c",
