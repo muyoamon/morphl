@@ -110,8 +110,9 @@ $decl is_sum_file $func ($decl n "")
 $decl not_ours $func ($decl own "", $decl xs I.strs.node, $decl acc I.strs.node) $match xs (
   $case {$prop tag "cons"}
     $call not_ours (own, $call I.strs.val (xs.tail),
-        $if ($call eq_str (xs.head, own)) acc
-            ($if ($call is_sum_file (xs.head)) acc ($call I.strs.cons (xs.head, acc)))),
+        $if ($or $call eq_str (xs.head, own) $call is_sum_file (xs.head))
+            acc
+            ($call I.strs.cons (xs.head, acc))),
   $case xs acc
 )
 // The cache directory itself, made, or "" with no checksum (the cache is off). Whatever
@@ -262,9 +263,8 @@ $decl line_end $func ($decl s "", $decl n 0, $decl i 0)
 // Past the `#endif /* MPLH */` line ending the block that starts before `i`.
 $decl block_end $func ($decl s "", $decl n 0, $decl i 0)
   $if ($call lt (i, n))
-      ($if ($and $call eq_int ($call byte (s, i), 35) $call at_line (s, i))
-           ($if ($call has_at (s, i, guard_end)) ($call add (i, $call len (guard_end)))
-                ($call block_end (s, n, $call add (i, 1))))
+      ($if ($and $and $call eq_int ($call byte (s, i), 35) $call at_line (s, i)
+                 $call has_at (s, i, guard_end)) ($call add (i, $call len (guard_end)))
            ($call block_end (s, n, $call add (i, 1))))
       n
 // Text `s` from `i` on, the pieces kept newest first onto `acc`, a piece starting at `from`.
@@ -285,10 +285,9 @@ $decl dedup_at $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen
 $decl dedup_go $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
                       $decl acc E.strs.node)
   $if ($call lt (i, n))
-      ($if ($and $call eq_int ($call byte (s, i), 35) $call at_line (s, i))
-           ($if ($call has_at (s, i, guard_open))
-                ($call dedup_at (s, n, i, from, seen, acc, $call line_end (s, n, i)))
-                ($call dedup_go (s, n, $call add (i, 1), from, seen, acc)))
+      ($if ($and $and $call eq_int ($call byte (s, i), 35) $call at_line (s, i)
+                 $call has_at (s, i, guard_open))
+           ($call dedup_at (s, n, i, from, seen, acc, $call line_end (s, n, i)))
            ($call dedup_go (s, n, $call add (i, 1), from, seen, acc)))
       ($call E.strs.cons ($call slice (s, from, n), acc))
 $decl sole_text $func ($decl e proto_emitted) {
@@ -510,8 +509,7 @@ $decl fact_walk $func ($decl st L.proto_lst, $decl est E.proto_est, $decl top IR
   $case {$prop tag "cons"} {
     $decl f    fs.head
     $decl mine $call eq_str ($call P.sval (f.mod), fl)
-    $decl a2   $if ($if mine ($if f.pub ($call E.mem_int ($call IR.ints.val (est.reps), i)) false)
-                       false)
+    $decl a2   $if ($and $and mine f.pub $call E.mem_int ($call IR.ints.val (est.reps), i))
                    ($call L.lc_line (a, $call L.tj ("Y", $call L.lc_key (st, top, true, i)))) a
     $decl sg2  $if mine ($call E.tail_sigs (est, $call IR.eval (f.body), sg)) sg
     $decl ret  $call fact_walk (st, est, top, $call IR.fns.val (fs.tail), $call add (i, 1), fl, a2,
@@ -534,7 +532,7 @@ $decl with_facts $func ($decl st L.proto_lst, $decl est E.proto_est, $decl top I
                         $decl xs L.lcrec_list.node, $decl acc L.lcrec_list.node) $match xs (
   $case {$prop tag "cons"} {
     $decl r   xs.head
-    $decl r2  $if ($if r.sub true ($call eq_str (r.text, ""))) r
+    $decl r2  $if ($or r.sub $call eq_str (r.text, "")) r
                   ($call L.lcrec (r.key, r.text, r.delta, r.ord, $call IR.ints.val (r.blens),
                       $call IR.ints.val (r.alens), r.mid, r.sub, r.reqs,
                       $call facts_of (st, est, top, ($call L.lc_mem (st, r.mid)).file)))

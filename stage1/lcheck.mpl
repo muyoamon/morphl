@@ -289,8 +289,9 @@ $decl modof $func ($decl p "", $decl i 0)
       p
 $decl own_out $func ($decl p "") {
   $decl m   $call modof (p, 0)
-  $decl ret $if ($call eq_str (m, "main")) false
-                ($if ($call eq_str (m, "mpl_req")) false ($call P.not ($call eq_str (m, "mpl"))))
+  $decl ret $if ($or $call eq_str (m, "main") $call eq_str (m, "mpl_req"))
+                false
+                ($call P.not ($call eq_str (m, "mpl")))
 }.ret
 $decl files_of $func ($decl fs IR.ofiles.node, $decl m "", $decl acc IR.ofiles.node) $match fs (
   $case {$prop tag "cons"}
@@ -342,8 +343,7 @@ $decl fact_walk $func ($decl st L.proto_lst, $decl est E.proto_est, $decl top IR
   $case {$prop tag "cons"} {
     $decl f    fs.head
     $decl mine $call eq_str ($call P.sval (f.mod), fl)
-    $decl a2   $if ($if mine ($if f.pub ($call E.mem_int ($call IR.ints.val (est.reps), i)) false)
-                       false)
+    $decl a2   $if ($and $and mine f.pub $call E.mem_int ($call IR.ints.val (est.reps), i))
                    ($call L.lc_line (a, $call L.tj ("Y", $call L.lc_key (st, top, true, i)))) a
     $decl sg2  $if mine ($call E.tail_sigs (est, $call IR.eval (f.body), sg)) sg
     $decl ret  $call fact_walk (st, est, top, $call IR.fns.val (fs.tail), $call add (i, 1), fl, a2,

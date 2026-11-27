@@ -281,10 +281,9 @@ $decl small $func ($decl c 0)
   $if ($and $call lt (64, c) $call lt (c, 91)) ($call add (c, 32)) c
 $decl starts_nocase $func ($decl h "", $decl k "", $decl i 0)
   $if ($call lt (i, $call len (k)))
-      ($if ($call lt (i, $call len (h)))
-           ($if ($call eq ($call small ($call byte (h, i)), $call byte (k, i)))
-                ($call starts_nocase (h, k, $call add (i, 1))) false)
-           false)
+      ($if ($and $call lt (i, $call len (h))
+                 $call eq ($call small ($call byte (h, i)), $call byte (k, i)))
+           ($call starts_nocase (h, k, $call add (i, 1))) false)
       true
 
 // The `Content-Length` among the header lines, or 0.
@@ -469,9 +468,13 @@ $decl line_end $func ($decl s "", $decl i 0)
 
 // A token ends at white space or punctuation.
 $decl is_delim $func ($decl c 0)
-  $if ($call S.is_space (c)) true
-  ($if ($call eq (c, 40)) true ($if ($call eq (c, 41)) true ($if ($call eq (c, 44)) true
-  ($if ($call eq (c, 123)) true ($if ($call eq (c, 125)) true ($call eq (c, 34)))))))
+  $if ($or $call S.is_space (c)
+       $or $call eq (c, 40)
+       $or $call eq (c, 41)
+       $or $call eq (c, 44)
+       $or $call eq (c, 123) $call eq (c, 125))
+      true
+      ($call eq (c, 34))
 $decl tok_end $func ($decl s "", $decl i 0, $decl e 0)
   $if ($call lt (i, e))
       ($if ($call is_delim ($call byte (s, i))) i ($call tok_end (s, $call add (i, 1), e))) i
@@ -663,9 +666,10 @@ $decl flush $func () $do ($call flush_go (0)) ($call dirty.clear ())
 // when it does not, the line is replaced by that name alone, after the `a.b.` it follows.
 $decl sentinel "mpl__cursor__"
 $decl is_word $func ($decl c 0)
-  $if ($or $and $call lt (96, c) $call lt (c, 123)
-           $and $call lt (64, c) $call lt (c, 91)) true
-      ($if ($and $call lt (47, c) $call lt (c, 58)) true ($call eq (c, 95)))
+  $if ($or $or $and $call lt (96, c) $call lt (c, 123)
+               $and $call lt (64, c) $call lt (c, 91) $and $call lt (47, c) $call lt (c, 58))
+      true
+      ($call eq (c, 95))
 // Where the run of word bytes (and, `dots`, dots) ending at `i` starts, not before `lo`.
 $decl word_from $func ($decl s "", $decl i 0, $decl lo 0, $decl dots $union (false, true))
   $if ($and $call lt (lo, i)
@@ -822,7 +826,7 @@ $decl entry_at $func ($decl us Pa.pstrs.node, $decl l 0, $decl c 0) $match us (
 $decl entry_in $func ($decl us J.values.node, $decl l 0, $decl c 0, $decl text "") $match us (
   $case {$prop tag "cons"} {
     $decl e    $call J.str_or (us.head, "")
-    $decl ret2 $if ($if ($call entry_hit (e, l, c)) ($call spelt (text, e)) false) e
+    $decl ret2 $if ($and $call entry_hit (e, l, c) $call spelt (text, e)) e
                    ($call entry_in (us.tail, l, c, text))
   }.ret2,
   $case us ""
@@ -1398,10 +1402,10 @@ $decl imp_name $func ($decl f "", $decl rs Pa.pstrs.node, $decl best "") $match 
 // Whether a top-level item of `xs` binds `nm`.
 $decl binds_top $func ($decl xs Pa.nodes.node, $decl nm "") $match xs (
   $case {$prop tag "cons"}
-    $if ($if ($or $call Pa.is_kw (xs.head, "decl")
+    $if ($and $or $call Pa.is_kw (xs.head, "decl")
                   $or $call Pa.is_kw (xs.head, "prop")
-                      $call Pa.is_kw (xs.head, "fwd"))
-             ($call eq_str ($call Pa.name_text ($call Pa.operand (xs.head, 0)), nm)) false)
+                      $call Pa.is_kw (xs.head, "fwd")
+              $call eq_str ($call Pa.name_text ($call Pa.operand (xs.head, 0)), nm))
         true ($call binds_top ($call Pa.nodes.val (xs.tail), nm)),
   $case xs false
 )
@@ -1409,8 +1413,8 @@ $decl defines $func ($decl f "", $decl nm "") {
   $decl src $call read_text (f)
   $decl p   $if ($call S.contains (src, nm)) ($call Pa.parse (src)) ($call Pa.parse (""))
   $decl xs  $call Pa.nodes.val (p.exprs)
-  $decl ret $if ($call Pa.diags.is_nil ($call Pa.diags.val (p.errs)))
-                ($if ($call binds_top (xs, nm)) ($call Co.not ($call binds_top (xs, "main"))) false)
+  $decl ret $if ($and $call Pa.diags.is_nil ($call Pa.diags.val (p.errs)) $call binds_top (xs, nm))
+                ($call Co.not ($call binds_top (xs, "main")))
                 false
 }.ret
 // Names in order of length, then of bytes, none twice.
@@ -2221,11 +2225,15 @@ $decl semantic_tokens $func ($decl id J.null, $decl ps J.null) {
 // A `file://` URI for a path: every byte but an unreserved one and `/` escaped (RFC 3986).
 $decl hex_digit $func ($decl d 0) $call slice ("0123456789ABCDEF", d, $call add (d, 1))
 $decl plain_byte $func ($decl b 0)
-  $if ($or $and $call lt (96, b) $call lt (b, 123)
-           $and $call lt (64, b) $call lt (b, 91)) true
-  ($if ($and $call lt (47, b) $call lt (b, 58)) true
-  ($if ($call eq (b, 45)) true ($if ($call eq (b, 46)) true ($if ($call eq (b, 95)) true
-  ($if ($call eq (b, 126)) true ($call eq (b, 47)))))))
+  $if ($or $or $and $call lt (96, b) $call lt (b, 123)
+               $and $call lt (64, b) $call lt (b, 91)
+       $or $and $call lt (47, b) $call lt (b, 58)
+       $or $call eq (b, 45)
+       $or $call eq (b, 46)
+       $or $call eq (b, 95)
+           $call eq (b, 126))
+      true
+      ($call eq (b, 47))
 $decl uri_go $func ($decl p "", $decl i 0, $decl t S.proto_text)
   $if ($call lt (i, $call len (p))) {
     $decl b    $call byte (p, i)
@@ -2756,7 +2764,7 @@ $decl field_after $func ($decl text "", $decl d J.null, $decl x "") {
                  $call J.int_or ($call J.get (st, "character"), 0)), 1)), $call len (x))
   $decl dot  $and $call lt ($call add (b, 1), $call len (text))
                  $call eq ($call byte (text, b), 46)
-  $decl ret  $if ($if dot ($call Lx.is_ident_start ($call byte (text, $call add (b, 1)))) false)
+  $decl ret  $if ($and dot $call Lx.is_ident_start ($call byte (text, $call add (b, 1))))
                  ($call slice (text, $call add (b, 1), $call ident_end (text, $call add (b, 1))))
                  ""
 }.ret
@@ -3009,13 +3017,13 @@ $decl leave $func () {
 // `/proc/self/status` says (0 where there is none). `zig build test-lsp-memory` asks it before
 // and after a few hundred messages, since what a message leaves behind is kept for good.
 $decl digits_to $func ($decl s "", $decl i 0)
-  $if ($call lt (i, $call len (s)))
-      ($if ($and $call lt (47, $call byte (s, i)) $call lt ($call byte (s, i), 58))
-           ($call digits_to (s, $call add (i, 1))) i)
-      i
+  $if ($and $call lt (i, $call len (s))
+       $and $call lt (47, $call byte (s, i)) $call lt ($call byte (s, i), 58))
+      ($call digits_to (s, $call add (i, 1))) i
 $decl spaces_to $func ($decl s "", $decl i 0)
-  $if ($call lt (i, $call len (s)))
-      ($if ($call S.is_space ($call byte (s, i))) ($call spaces_to (s, $call add (i, 1))) i) i
+  $if ($and $call lt (i, $call len (s)) $call S.is_space ($call byte (s, i)))
+      ($call spaces_to (s, $call add (i, 1)))
+      i
 $decl rss_kb $func () {
   $decl t   $call read_text ("/proc/self/status")
   $decl f   $call S.find (t, "VmRSS:", 0)

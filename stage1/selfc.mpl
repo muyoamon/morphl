@@ -19,10 +19,8 @@ $decl raw $match tf (
 // One trailing newline stripped, so `echo <path> > target` works.
 $decl chomp $func ($decl s "") {
   $decl n $call len (s)
-  $decl ret $if ($call lt (0, n))
-      ($if ($call eq_int ($call byte (s, $call sub (n, 1)), 10))
-           ($call slice (s, 0, $call sub (n, 1))) s)
-      s
+  $decl ret $if ($and $call lt (0, n) $call eq_int ($call byte (s, $call sub (n, 1)), 10))
+                ($call slice (s, 0, $call sub (n, 1))) s
 }.ret
 
 $decl path $call chomp (raw)

@@ -183,9 +183,9 @@ $decl owned_in $func ($decl x "", $decl src "") {
                      $call C.not ($call lt (p, $call add (s, $call len (src)))))
 }.ret
 $decl drop_str $func ($decl x "", $decl src "", $decl strs C.bool)
-  $if ($if strs ($call owned_in (x, src)) false) ($call raw_free ($call str_ptr (x))) ()
+  $if ($and strs $call owned_in (x, src)) ($call raw_free ($call str_ptr (x))) ()
 $decl drop_own $func ($decl x "", $decl own C.bool)
-  $if ($if own ($call lt (0, $call len (x))) false) ($call raw_free ($call str_ptr (x))) ()
+  $if ($and own $call lt (0, $call len (x))) ($call raw_free ($call str_ptr (x))) ()
 $decl drop_keys $func ($decl ks strs.node, $decl src "", $decl strs C.bool) $match ks (
   $case {$prop tag "cons"} $do ($call drop_str (ks.head, src, strs))
                                ($call drop_keys ($call cl.val (ks.tail), src, strs)),

@@ -145,16 +145,14 @@ $decl str_split $func ($decl s "", $decl sep "")
 
 // ASCII white space: space, tab, newline, carriage return.
 $decl is_space $func ($decl b 0)
-  $if ($call eq (b, 32)) true ($if ($call eq (b, 9)) true
-      ($if ($call eq (b, 10)) true ($call eq (b, 13))))
+  $if ($or $call eq (b, 32) $or $call eq (b, 9) $call eq (b, 10)) true ($call eq (b, 13))
 $decl first_non $func ($decl s "", $decl i 0)
-  $if ($call lt (i, $call len (s)))
-      ($if ($call is_space ($call byte (s, i))) ($call first_non (s, $call add (i, 1))) i) i
+  $if ($and $call lt (i, $call len (s)) $call is_space ($call byte (s, i)))
+      ($call first_non (s, $call add (i, 1)))
+      i
 $decl last_non $func ($decl s "", $decl j 0)
-  $if ($call lt (0, j))
-      ($if ($call is_space ($call byte (s, $call sub (j, 1))))
-           ($call last_non (s, $call sub (j, 1))) j)
-      j
+  $if ($and $call lt (0, j) $call is_space ($call byte (s, $call sub (j, 1))))
+      ($call last_non (s, $call sub (j, 1))) j
 $decl str_trim_start $func ($decl s "") $call slice (s, $call first_non (s, 0), $call len (s))
 $decl str_trim_end   $func ($decl s "") $call slice (s, 0, $call last_non (s, $call len (s)))
 $decl str_trim       $func ($decl s "") $call str_trim_end ($call str_trim_start (s))
@@ -309,9 +307,8 @@ $decl cut $func ($decl s proto_st, $decl n 0) {
   $decl ok  $if ($or $call lt (n, 0) $call lt (u, n))
                 ($call panic ($call concat ("str: truncate to ", $call concat ($call int_to_str (n),
                      $call concat (" of ", $call int_to_str (u))))))
-                ($if ($call lt (n, u))
-                     ($if ($call is_cont ($call C.ival (s.p), n))
-                          ($call panic ("str: truncate inside a code point")) 0) 0)
+                ($if ($and $call lt (n, u) $call is_cont ($call C.ival (s.p), n))
+                     ($call panic ("str: truncate inside a code point")) 0)
   $decl s2  $set s.used n
   $decl ret $do ($set s.gen ($call add ($call C.ival (s.gen), 1))) ()
 }.ret
@@ -414,13 +411,12 @@ $decl view_has    $func ($decl v proto_view, $decl p "") $call str_contains ($ca
 
 // Trimmed: a view of the same text, without the white space at either end.
 $decl view_first_non $func ($decl a 0, $decl n 0, $decl i 0)
-  $if ($call lt (i, n))
-      ($if ($call is_space ($call peek (a, i))) ($call view_first_non (a, n, $call add (i, 1))) i) i
+  $if ($and $call lt (i, n) $call is_space ($call peek (a, i)))
+      ($call view_first_non (a, n, $call add (i, 1)))
+      i
 $decl view_last_non $func ($decl a 0, $decl j 0)
-  $if ($call lt (0, j))
-      ($if ($call is_space ($call peek (a, $call sub (j, 1))))
-           ($call view_last_non (a, $call sub (j, 1))) j)
-      j
+  $if ($and $call lt (0, j) $call is_space ($call peek (a, $call sub (j, 1))))
+      ($call view_last_non (a, $call sub (j, 1))) j
 $decl view_trim_start $func ($decl v proto_view)
   $call view_slice (v, $call view_first_non ($call view_addr (v), v.n, 0), v.n)
 $decl view_trim_end   $func ($decl v proto_view)

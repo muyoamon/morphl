@@ -703,8 +703,8 @@ $decl hx_of $func ($decl xs T.tys.node) $call hx_fill (trie_empty, xs, 0)
 $decl hx_scan $func ($decl xs tyents.node, $decl t T.proto_ty, $decl ok P.boolean, $decl best 0)
   $match xs (
     $case {$prop tag "cons"}
-      $if ($if ($call T.same ($call T.tval (xs.head.ty), t))
-               ($if ok ($call lt (xs.head.idx, best)) true) false)
+      $if ($and $call T.same ($call T.tval (xs.head.ty), t)
+                $if ok ($call lt (xs.head.idx, best)) true)
           ($call hx_scan ($call tyents.val (xs.tail), t, true, xs.head.idx))
           ($call hx_scan ($call tyents.val (xs.tail), t, ok, best)),
     $case xs ($call found (ok, best))

@@ -26,7 +26,7 @@ $decl src $match rf (
 $decl nargv $call alen (argv)
 $decl arg_at $func ($decl i 0) $if ($call lt (i, nargv)) ($call P.sval ($call at (argv, i))) ""
 $decl lib_roots $func ($decl i 0, $decl acc Pa.pstrs.node)
-  $if ($if ($call eq_str ($call arg_at (i), "-L")) ($call lt ($call add (i, 1), nargv)) false)
+  $if ($and $call eq_str ($call arg_at (i), "-L") $call lt ($call add (i, 1), nargv))
       ($call lib_roots ($call add (i, 2),
            $call Pa.pstrs.cons ($call arg_at ($call add (i, 1)), acc)))
       ($call Pa.pstrs.reverse (acc, Pa.pstrs.nil))

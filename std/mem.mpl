@@ -51,7 +51,7 @@ $decl run_all $func ($decl xs fins.node) $match xs (
 // function's scope binds.
 $decl arena $func ($decl cap 0) {
   $decl b   $call $primitives.raw_alloc (cap)
-  $decl ok  $if ($if ($call lt (0, cap)) ($call eq (b, 0)) false)
+  $decl ok  $if ($and $call lt (0, cap) $call eq (b, 0))
                 ($call panic ("arena: out of memory")) 0
   $decl a   { $decl base b  $decl top $mut $alloc b  $decl end $call add (b, cap)
     $decl fns $mut $alloc fins.node

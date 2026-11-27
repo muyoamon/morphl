@@ -248,8 +248,7 @@ $decl hc_b $mut $alloc ""
 $decl hc_t $mut $alloc 0
 $decl hc_h $mut $alloc 0
 $decl hash_ctx $func ($decl a "", $decl b "", $decl tag 0)
-  $if ($if ($call eq_int (tag, hc_t)) ($if ($call eq_str (b, hc_b)) ($call eq_str (a, hc_a)) false)
-           false)
+  $if ($and $and $call eq_int (tag, hc_t) $call eq_str (b, hc_b) $call eq_str (a, hc_a))
       ($call ival_h (hc_h)) {
     $decl h   $call hash_str (a, 0, $call hash_str (b, 0, tag))
     $decl w   $do ($set hc_a a) ($do ($set hc_b b) ($do ($set hc_t tag) ($set hc_h h)))
@@ -673,14 +672,14 @@ $decl cv_list_eq $func ($decl xs cvals.node, $decl ys cvals.node) $match xs (
   $case xs ($call cvals.is_nil (ys))
 )
 $decl ckey_eq $func ($decl a proto_ckey, $decl b proto_ckey)
-  $if ($call not ($call eq_int (a.tag, b.tag))) false
-  ($if ($call not ($call eq_int (a.num, b.num))) false
-  ($if ($call not ($call eq_str (a.s1, b.s1))) false
-  ($if ($call not ($call eq_str (a.s2, b.s2))) false
-  ($if ($call not ($call ci_eq ($call cints.val (a.kids), $call cints.val (b.kids)))) false
-  ($if ($call not ($call cs_eq ($call strs.val (a.names), $call strs.val (b.names)))) false
-  ($if ($call not ($call cs_eq ($call strs.val (a.pnames), $call strs.val (b.pnames)))) false
-       ($call cv_list_eq ($call cvals.val (a.pvals), $call cvals.val (b.pvals)))))))))
+  $if ($or $call not ($call eq_int (a.tag, b.tag))
+       $or $call not ($call eq_int (a.num, b.num))
+       $or $call not ($call eq_str (a.s1, b.s1))
+       $or $call not ($call eq_str (a.s2, b.s2))
+       $or $call not ($call ci_eq ($call cints.val (a.kids), $call cints.val (b.kids)))
+       $or $call not ($call cs_eq ($call strs.val (a.names), $call strs.val (b.names)))
+           $call not ($call cs_eq ($call strs.val (a.pnames), $call strs.val (b.pnames)))) false
+      ($call cv_list_eq ($call cvals.val (a.pvals), $call cvals.val (b.pvals)))
 
 // The table: buckets by the key's hash (`cbucket`), 16,381 of them in an array, each a list
 // written in place. **It and the other class-keyed tables below are never rolled back** —
@@ -913,8 +912,8 @@ $decl t_func_x $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
   $decl ks  $call cints.cons ($call cid_of (r), $call kids_of (ps, cints.nil))
   $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (3, $if rm "m" "", ess, ks, strs.nil,
       strs.nil, cvals.nil, 0))
-  $decl pvv $if ($if ($call has_var_tys (ps, 0)) true ($call has_var (r, 0))) true false
-  $decl pav $if ($if ($call has_pa_tys (ps, 0)) true ($call has_pa (r, 0))) true false
+  $decl pvv $if ($or $call has_var_tys (ps, 0) $call has_var (r, 0)) true false
+  $decl pav $if ($or $call has_pa_tys (ps, 0) $call has_pa (r, 0)) true false
   $decl n  {
     $prop tag "func" $decl params $alloc ps  $decl result $alloc r  $decl frame fr  $decl rmut rm
     $decl esc $alloc es  $decl marks $alloc mk  $decl h hv  $decl cid c  $decl pv pvv
@@ -1392,8 +1391,8 @@ $decl same_tys $func ($decl xs tys.node, $decl ys tys.node) $match xs (
 $decl same_fields $func ($decl xs fields.node, $decl ys fields.node) $match xs (
   $case {$prop tag "cons"} $match ys (
       $case {$prop tag "cons"}
-        $if ($call eq_str (xs.head.name, ys.head.name))
-            ($if ($call same (xs.head.ty, ys.head.ty)) ($call same_fields (xs.tail, ys.tail)) false)
+        $if ($and $call eq_str (xs.head.name, ys.head.name) $call same (xs.head.ty, ys.head.ty))
+            ($call same_fields (xs.tail, ys.tail))
             false,
       $case ys false
     ),
@@ -1403,10 +1402,9 @@ $decl same_fields $func ($decl xs fields.node, $decl ys fields.node) $match xs (
 $decl same_props $func ($decl xs props.node, $decl ys props.node) $match xs (
   $case {$prop tag "cons"} $match ys (
       $case {$prop tag "cons"}
-        $if ($call eq_str (xs.head.name, ys.head.name))
-            ($if ($call cv_eq (xs.head.value, ys.head.value)) ($call same_props (xs.tail,
-                ys.tail)) false)
-            false,
+        $if ($and $call eq_str (xs.head.name, ys.head.name)
+                  $call cv_eq (xs.head.value, ys.head.value)) ($call same_props (xs.tail,
+           ys.tail)) false,
       $case ys false
     ),
   $case xs ($call props.is_nil (ys))
@@ -1437,18 +1435,16 @@ $decl same_deep $func ($decl a proto_ty, $decl b proto_ty) $match a (
       $case {$prop tag "group"} $call same_tys (a.items, b.items), $case b false),
   $case {$prop tag "func"} $match b (
       $case {$prop tag "func"}
-        $if ($call same_tys (a.params, b.params))
-            ($if ($call same (a.result, b.result))
-                 ($if ($if a.rmut b.rmut ($call not (b.rmut)))
-                      ($call ci_eq ($call cints.val (a.esc), $call cints.val (b.esc))) false)
-                 false)
-            false,
+        $if ($and $call same_tys (a.params, b.params)
+             $and $call same (a.result, b.result) $if a.rmut b.rmut ($call not (b.rmut)))
+            ($call ci_eq ($call cints.val (a.esc), $call cints.val (b.esc))) false,
       $case b false
     ),
   $case {$prop tag "ref"} $match b (
       $case {$prop tag "ref"}
-        $if ($call eq_str (a.qual, b.qual))
-            ($if ($call eq_str (a.kind, b.kind)) ($call same (a.inner, b.inner)) false) false,
+        $if ($and $call eq_str (a.qual, b.qual) $call eq_str (a.kind, b.kind))
+            ($call same (a.inner, b.inner))
+            false,
       $case b false
     ),
   $case {$prop tag "array"} $match b (
@@ -1674,12 +1670,11 @@ $decl shtys      $specialize P.list proto_shty
 
 // Paranoid mode's tie count (`pz_counts`); off, one read of the flag.
 $decl pz_tie_at $func ($decl p proto_shty, $decl q proto_shty)
-  $if ($call P.bval (paranoid))
-      ($if ($if ($call eq_str (p.key, q.key))
-               ($call not ($call eq_int ($call cid_of ($call tval (p.ty)),
-                   $call cid_of ($call tval (q.ty))))) false)
-           ($do ($call pz_bump (pz_tie)) ()) ())
-      ()
+  $if ($and $call P.bval (paranoid)
+       $and $call eq_str (p.key, q.key)
+            $call not ($call eq_int ($call cid_of ($call tval (p.ty)),
+               $call cid_of ($call tval (q.ty)))))
+      ($do ($call pz_bump (pz_tie)) ()) ()
 $decl shty_ins $func ($decl p proto_shty, $decl xs shtys.node) $match xs (
   $case {$prop tag "cons"}
     $if ($do ($call pz_tie_at (p, xs.head)) ($call str_lt (p.key, xs.head.key)))
@@ -1821,9 +1816,8 @@ $decl has_bottom $func ($decl xs tys.node) $match xs (
 $decl t_inter $func ($decl xs tys.node) {
   $decl m $call inter_addall (xs, tys.nil)
   $decl n $call tys.length (m, 0)
-  $decl ret $if ($call has_bottom (m)) t_bot
-           ($if ($call eq_int (n, 0)) t_bot
-           ($if ($call eq_int (n, 1)) ($call tys.nth (m, 0)) ($call raw_inter (m))))
+  $decl ret $if ($or $call has_bottom (m) $call eq_int (n, 0)) t_bot
+           ($if ($call eq_int (n, 1)) ($call tys.nth (m, 0)) ($call raw_inter (m)))
 }.ret
 
 // §3.2: `Bool` is the union `true | false`. It is derived, not primitive.
@@ -2032,10 +2026,9 @@ $fwd remap_go
 // PERF.md). A bound-variable operation (`shift`, `bnd`) changes what no placeholder test
 // can see, so it always walks.
 $decl remap $func ($decl t proto_ty, $decl o proto_rop, $decl d 0)
-  $if ($call has_pa (t, 0)) ($call remap_go (t, o, d))
-  ($if ($call eq_str (o.kind, "shift")) ($call remap_go (t, o, d))
-  ($if ($call eq_str (o.kind, "bnd")) ($call remap_go (t, o, d))
-  ($if ($call eq_str (o.kind, "env")) ($call remap_go (t, o, d)) t)))
+  $if ($or $call has_pa (t, 0)
+       $or $call eq_str (o.kind, "shift")
+       $or $call eq_str (o.kind, "bnd") $call eq_str (o.kind, "env")) ($call remap_go (t, o, d)) t
 
 // `env`: every bound variable free in the subtree replaced by the closed type `vs` gives
 // its index (`canon`'s context), so an open subterm of a `μ` can be compared as a type.
@@ -2435,7 +2428,7 @@ $decl proto_vnent $call vnent (0, t_bot, t_bot)
 $decl vnents      $specialize P.list proto_vnent
 $decl vn_scan $func ($decl xs vnents.node, $decl c 0, $decl k proto_ty) $match xs (
   $case {$prop tag "cons"}
-    $if ($if ($call eq_int (xs.head.cid, c)) ($call same_full ($call tval (xs.head.key), k)) false)
+    $if ($and $call eq_int (xs.head.cid, c) $call same_full ($call tval (xs.head.key), k))
         xs ($call vn_scan ($call vnents.val (xs.tail), c, k)),
   $case xs xs
 )
@@ -2559,8 +2552,8 @@ $decl with_goal $func ($decl st proto_actx, $decl x proto_ty, $decl y proto_ty)
 // right ones, so the cheap comparison has to be the one that can skip the other.
 $decl mem_goal $func ($decl gs goal_list.node, $decl x proto_ty, $decl y proto_ty) $match gs (
   $case {$prop tag "cons"}
-    $if ($call same (gs.head.l, x))
-        ($if ($call same (gs.head.r, y)) true ($call mem_goal (gs.tail, x, y)))
+    $if ($and $call same (gs.head.l, x) $call same (gs.head.r, y))
+        true
         ($call mem_goal (gs.tail, x, y)),
   $case gs false
 )
@@ -3000,10 +2993,9 @@ $decl sub_fields $func ($decl s fields.node, $decl want fields.node,
     $decl st proto_actx) $match want (
   $case {$prop tag "cons"} $match s (
       $case {$prop tag "cons"}
-        $if ($call eq_str (s.head.name, want.head.name))
-            ($if ($call sub_seen (s.head.ty, want.head.ty, st))
-                 ($call sub_fields (s.tail, want.tail, st))
-                 false)
+        $if ($and $call eq_str (s.head.name, want.head.name)
+                  $call sub_seen (s.head.ty, want.head.ty, st))
+            ($call sub_fields (s.tail, want.tail, st))
             false,
       $case s false
     ),
@@ -3049,10 +3041,9 @@ $fwd repr_up
 $decl repr_fields $func ($decl xs fields.node, $decl ys fields.node, $decl d 0) $match ys (
   $case {$prop tag "cons"} $match xs (
       $case {$prop tag "cons"}
-        $if ($call eq_str (xs.head.name, ys.head.name))
-            ($if ($call repr_up ($call tval (xs.head.ty), $call tval (ys.head.ty), d))
-                 ($call repr_fields ($call fields.val (xs.tail), $call fields.val (ys.tail), d))
-                 false)
+        $if ($and $call eq_str (xs.head.name, ys.head.name)
+                  $call repr_up ($call tval (xs.head.ty), $call tval (ys.head.ty), d))
+            ($call repr_fields ($call fields.val (xs.tail), $call fields.val (ys.tail), d))
             false,
       $case xs false),
   $case ys true
@@ -3097,7 +3088,7 @@ $decl repr_up $func ($decl a proto_ty, $decl b proto_ty, $decl d 0)
 // (`equi_on`), the same up to §5.5.
 $decl inv_eq $func ($decl a proto_ty, $decl b proto_ty, $decl st proto_actx)
   $if ($call same (a, b)) true
-      ($if equi_on ($if ($call sub_seen (a, b, st)) ($call sub_seen (b, a, st)) false) false)
+      ($if ($and equi_on $call sub_seen (a, b, st)) ($call sub_seen (b, a, st)) false)
 
 $decl sub_ref $func ($decl a proto_ref, $decl b proto_ref, $decl st proto_actx)
   $if ($call not ($call sub_kind (a.kind, b.kind))) false
@@ -3273,19 +3264,14 @@ $decl sub_step $func ($decl a proto_ty, $decl b proto_ty, $decl st proto_actx) $
               // §4.10: a function that needs a mutable receiver cannot stand where one that
               // does not is expected — it would be called through a read-only one.
               $case {$prop tag "func"}
-                $if ($and a.rmut $call not (b.rmut)) false
-                // §5.3a: a function letting a parameter escape cannot stand where one that
-                // does not is expected — its callers may pass that one frame-bound.
-                ($if ($call not ($call ci_subset ($call cints.val (a.esc),
-                         $call cints.val (b.esc)))) false
-                // ...and one that constructs (2000) is called differently from one that does
-                // not, so neither stands for the other: a plain function's borrowed result
-                // would be copied into fresh storage, and a constructor's call would make none.
-                ($if ($if ($call ci_mem ($call cints.val (a.esc), 2000))
-                          ($call not ($call ci_mem ($call cints.val (b.esc), 2000)))
-                          ($call ci_mem ($call cints.val (b.esc), 2000))) false
-                ($if ($call subs_zip_flipped (a.params, b.params, st))
-                     ($call sub_seen (a.result, b.result, st)) false))),
+                $if ($or $and a.rmut $call not (b.rmut)
+                     $or $call not ($call ci_subset ($call cints.val (a.esc),
+                            $call cints.val (b.esc)))
+                         $if ($call ci_mem ($call cints.val (a.esc), 2000))
+                             ($call not ($call ci_mem ($call cints.val (b.esc), 2000)))
+                             ($call ci_mem ($call cints.val (b.esc), 2000))) false
+               ($if ($call subs_zip_flipped (a.params, b.params, st))
+                    ($call sub_seen (a.result, b.result, st)) false),
               $case b false
             ),
           $case {$prop tag "ref"} $match b (
@@ -3374,9 +3360,8 @@ $decl why_items $func ($decl xs tys.node, $decl ys tys.node, $decl path "", $dec
 $decl why_path $func ($decl a proto_ty, $decl b proto_ty, $decl path "") $match b (
   $case {$prop tag "ref"} $match a (
       $case {$prop tag "ref"}
-        $if ($and $call eq_str (b.qual, "const") $call sub_kind (a.kind, b.kind))
-            ($if ($call sub ($call tval (a.inner), $call tval (b.inner))) ($call why_at (path)) "")
-            "",
+        $if ($and $and $call eq_str (b.qual, "const") $call sub_kind (a.kind, b.kind)
+                  $call sub ($call tval (a.inner), $call tval (b.inner))) ($call why_at (path)) "",
       $case a ""),
   $case {$prop tag "block"} $match a (
       $case {$prop tag "block"}
@@ -3745,7 +3730,7 @@ $fwd canon_node
 // into, and its unions were joined when they were built.
 $decl canon_closed $func ($decl t proto_ty, $decl g P.boolean) {
   $decl c   $call cid_of (t)
-  $decl ret $if ($if ($call lt (c, 0)) true ($call has_pa (t, 0)))
+  $decl ret $if ($or $call lt (c, 0) $call has_pa (t, 0))
                 ($call canon_node (t, vsubs.nil, g)) {
     $decl b    $call mod ($call div (c, 4), 16381)
     $decl f    $call cn_find (cntable, b, c)
@@ -3883,8 +3868,9 @@ $decl mfield_all $func ($decl ms tys.node, $decl f "", $decl acc proto_mfield) $
     $decl h    $call mfield_of ($call tval (ms.head), f)
     $decl nx   $if ($call eq_int (h.n, 0)) acc
                    ($if ($call eq_int (acc.n, 0)) h
-                   ($if ($call eq_int (acc.n, 2)) acc
-                   ($if ($call eq_up (acc.ty, h.ty)) acc ($call mfield (2, acc.ty)))))
+                   ($if ($or $call eq_int (acc.n, 2) $call eq_up (acc.ty, h.ty))
+                        acc
+                        ($call mfield (2, acc.ty))))
     $decl ret2 $call mfield_all ($call tys.val (ms.tail), f, nx)
   }.ret2,
   $case ms acc
@@ -3946,7 +3932,7 @@ $decl proto_xent $call xent (0, 0, t_bot)
 $decl xents      $specialize P.list proto_xent
 $decl xt_scan $func ($decl xs xents.node, $decl a 0, $decl b 0) $match xs (
   $case {$prop tag "cons"}
-    $if ($if ($call eq_int (xs.head.ca, a)) ($call eq_int (xs.head.cb, b)) false) xs
+    $if ($and $call eq_int (xs.head.ca, a) $call eq_int (xs.head.cb, b)) xs
         ($call xt_scan ($call xents.val (xs.tail), a, b)),
   $case xs xs
 )
@@ -3959,7 +3945,7 @@ $decl xtable $call array (nbuckets, xents.node)
 $decl restrict_rec $func ($decl t proto_ty, $decl pat proto_ty) {
   $decl a   $call cid_of (t)
   $decl b   $call cid_of (pat)
-  $decl ret $if ($if ($call lt (a, 0)) true ($call lt (b, 0))) ($call restrict_at (t, pat)) {
+  $decl ret $if ($or $call lt (a, 0) $call lt (b, 0)) ($call restrict_at (t, pat)) {
     $decl k    $call mod ($call add ($call mul ($call mod (a, 1000003), 31), b), 16381)
     $decl f    $call xt_find (xtable, k, a, b)
     $decl ret2 $match f (
@@ -3979,10 +3965,10 @@ $decl restrict $func ($decl t proto_ty, $decl pat proto_ty)
   // §4.7's catch-all arm narrows the scrutinee by its own type, and `T & T` is
   // `T`. Without this the common arm re-checks every member against every
   // member, which is quadratic for no information.
-  $if ($call same (t, pat)) t ($if ($call is_unit_pat (pat)) t ($match t (
-      $case {$prop tag "rec"} ($call restrict_rec (t, pat)),
-      $case t ($call restrict_at (t, pat))
-    )))
+  $if ($or $call same (t, pat) $call is_unit_pat (pat)) t ($match t (
+$case {$prop tag "rec"} ($call restrict_rec (t, pat)),
+$case t ($call restrict_at (t, pat))
+))
 
 // `t` with the props `ps` added back — and nothing, if narrowing left nothing (§3.6's ⊥).
 $decl with_kept $func ($decl t proto_ty, $decl ps props.node) $match t (

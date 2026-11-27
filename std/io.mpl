@@ -273,8 +273,9 @@ $decl from_str $func ($decl s "") {
     $decl pos  $mut $alloc 0
     // The first index at or below `i` where a code point starts.
     $prop back $func ($decl i 0)
-      $if ($call lt (i, $call len (r.text)))
-          ($if ($call c_cont ($call byte (r.text, i))) ($call r.back ($call sub (i, 1))) i) i
+      $if ($and $call lt (i, $call len (r.text)) $call c_cont ($call byte (r.text, i)))
+          ($call r.back ($call sub (i, 1)))
+          i
     $prop read $func ($decl max 0) {
       $decl p    $call C.ival (r.pos)
       $decl k    $call C.min ($call C.max (max, 4), $call sub ($call len (r.text), p))
@@ -344,8 +345,8 @@ $decl line_reader $func ($decl src reader, $decl crlf C.bool) {
       $decl ret2 $if ($call lt (i, n))
           ($if ($call eq ($call byte (c, i), c_nl)) {
              $decl w    $set lr.carry ($call slice (c, $call add (i, 1), n))
-             $decl cr   $if lr.strip ($if ($call lt (0, i)) ($call eq ($call byte (c,
-                            $call sub (i, 1)), c_cr)) false) false
+             $decl cr   $if ($and lr.strip $call lt (0, i)) ($call eq ($call byte (c,
+              $call sub (i, 1)), c_cr)) false
              $decl ret3 $call line_got ($call slice (c, 0, $if cr ($call sub (i, 1)) i))
            }.ret3 ($call lr.scan ($call add (i, 1))))
           ($call lr.more (n))

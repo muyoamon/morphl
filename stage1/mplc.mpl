@@ -48,7 +48,7 @@ $decl map_entry $func ($decl a "") {
                     $call slice (a, $call add (k, 1), $call len (a)))))
 }.ret
 $decl is_lib $func ($decl a "")
-  $if ($call eq_str (a, "-L")) true ($if ($call eq_str (a, "-I")) true ($call eq_str (a, "-W")))
+  $if ($or $call eq_str (a, "-L") $call eq_str (a, "-I")) true ($call eq_str (a, "-W"))
 $decl is_g $func ($decl i 0) $call eq_str ($call arg_at (i), "-g")
 // The `-L <dir>` and `-I <name>=<path>` pairs from position `i` on, in order, and where
 // they end; `w` true takes the `-W <code>=<level>` ones instead.

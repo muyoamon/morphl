@@ -342,13 +342,10 @@ $decl vexpr $func ($decl st proto_vst, $decl cx proto_vcx, $decl e IR.proto_expr
     // from lifted code is ordinary and needs no initialisation at all.
     $case {$prop tag "global"}
       $do ($call need (st, cx, e.id, e.fn, cx.nfuncs, "function"))
-          ($if ($and cx.early $call lt (e.fn, cx.fnbase))
-               ($if ($call lt (e.fn, cx.nfuncs))
-                    ($if ($call fn_at (cx, e.fn)).thunk
-                         ($call err (st, cx, e.id,
-                             "a lifted thunk reads a static of the entry file; §4.10 initialises the lifted region first, so this runs before that static is assigned"))
-                         0)
-                    0)
+          ($if ($and $and cx.early $call lt (e.fn, cx.fnbase)
+                $and $call lt (e.fn, cx.nfuncs) ($call fn_at (cx, e.fn)).thunk)
+               ($call err (st, cx, e.id,
+                   "a lifted thunk reads a static of the entry file; §4.10 initialises the lifted region first, so this runs before that static is assigned"))
                0),
 
     // §7.3: the captures are the environment the body will read, so there are

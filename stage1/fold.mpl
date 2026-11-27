@@ -99,12 +99,10 @@ $decl fold_call $func ($decl t 0, $decl f IR.proto_expr, $decl xs IR.exprs.node,
                        $decl tl P.boolean) {
   $decl op  $call prim_name (f)
   $decl two $call eq_int ($call IR.exprs.length (xs, 0), 2)
-  $decl hit $if two
-      ($if ($call foldable (op))
-           ($and $call is_int ($call IR.exprs.nth (xs, 0))
-                 $call is_int ($call IR.exprs.nth (xs, 1)))
-           false)
-      false
+  $decl hit $if ($and two $call foldable (op))
+                ($and $call is_int ($call IR.exprs.nth (xs, 0))
+                      $call is_int ($call IR.exprs.nth (xs, 1)))
+                false
   $decl ok  $if hit ($call safe (op, $call int_val ($call IR.exprs.nth (xs, 0)),
                          $call int_val ($call IR.exprs.nth (xs, 1)))) false
   $decl ret $if ok

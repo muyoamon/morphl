@@ -124,17 +124,16 @@ $decl bad_json $func ($decl i 0)
 
 $decl at_b $func ($decl s "", $decl i 0) $if ($call lt (i, $call len (s))) ($call byte (s, i)) -1
 $decl is_ws $func ($decl c 0)
-  $if ($call eq (c, 32)) true ($if ($call eq (c, 10)) true
-      ($if ($call eq (c, 13)) true ($call eq (c, 9))))
+  $if ($or $call eq (c, 32) $or $call eq (c, 10) $call eq (c, 13)) true ($call eq (c, 9))
 // Every loop here is a tail call, so §7.7 makes it one: a block around the call would cost a
 // frame per byte.
 $decl skip_ws $func ($decl s "", $decl i 0)
   $if ($call is_ws ($call at_b (s, i))) ($call skip_ws (s, $call add (i, 1))) i
 
 $decl hex_digit $func ($decl c 0)
-  $if ($if ($call lt (47, c)) ($call lt (c, 58)) false) ($call sub (c, 48))
-  ($if ($if ($call lt (96, c)) ($call lt (c, 103)) false) ($call sub (c, 87))
-  ($if ($if ($call lt (64, c)) ($call lt (c, 71)) false) ($call sub (c, 55)) -1))
+  $if ($and $call lt (47, c) $call lt (c, 58)) ($call sub (c, 48))
+  ($if ($and $call lt (96, c) $call lt (c, 103)) ($call sub (c, 87))
+  ($if ($and $call lt (64, c) $call lt (c, 71)) ($call sub (c, 55)) -1))
 $decl hex4 $func ($decl s "", $decl i 0, $decl k 0, $decl acc 0)
   $if ($call eq (k, 4)) acc {
     $decl d   $call hex_digit ($call at_b (s, i))
@@ -157,7 +156,7 @@ $decl esc_at $func ($decl s "", $decl i 0) {
   $decl u    $call eq (e, 117)
   $decl hi   $if u ($call hex4 (s, $call add (i, 2), 0, 0)) 0
   // A surrogate pair is one code point, written as two escapes.
-  $decl pair $if ($if u ($if ($call lt (55295, hi)) ($call lt (hi, 56320)) false) false)
+  $decl pair $if ($and $and u $call lt (55295, hi) $call lt (hi, 56320))
                  ($call eq ($call at_b (s, $call add (i, 6)), 92)) false
   $decl lo   $if pair ($call hex4 (s, $call add (i, 8), 0, 0)) 0
   $decl cp   $if pair ($call add (65536, $call add ($call mul ($call sub (hi, 55296), 1024),
@@ -221,8 +220,12 @@ $decl jmembers $func ($decl s "", $decl i 0, $decl ks strs.node, $decl vs jvs.no
 }.ret
 // Anything else runs to the next `,`, `]`, `}` or space, and is `other` unless it is `true`.
 $decl is_end $func ($decl c 0)
-  $if ($call lt (c, 0)) true ($if ($call eq (c, 44)) true ($if ($call eq (c, 93)) true
-      ($if ($call eq (c, 125)) true ($call lt (c, 33)))))
+  $if ($or $call lt (c, 0)
+       $or $call eq (c, 44)
+       $or $call eq (c, 93)
+           $call eq (c, 125))
+      true
+      ($call lt (c, 33))
 $decl jscalar $func ($decl s "", $decl i 0, $decl from 0)
   $if ($call is_end ($call at_b (s, i)))
       ($call jres ($if ($call eq_str ($call slice (s, from, i), "true"))
@@ -286,9 +289,8 @@ $decl items_of $func ($decl v jv) $match v (
 // `p` from the project's root `r`: as it stands when `r` is the working directory or `p` is
 // absolute. `rooted ("", p)` is `p`.
 $decl rooted $func ($decl r "", $decl p "")
-  $if ($call eq_str (r, "")) p
-      ($if ($if ($call lt (0, $call len (p))) ($call eq ($call byte (p, 0), 47)) false) p
-           ($call Pa.norm_path ($call concat (r, $call concat ("/", p)))))
+  $if ($or $call eq_str (r, "") $and $call lt (0, $call len (p)) $call eq ($call byte (p, 0), 47)) p
+      ($call Pa.norm_path ($call concat (r, $call concat ("/", p))))
 // An object of strings as `<key><sep><value>` entries, in order.
 $decl pairs_go $func ($decl ks strs.node, $decl vs jvs.node, $decl sep "", $decl f "",
                       $decl acc strs.node) $match ks (
@@ -572,8 +574,7 @@ $decl import_after $func ($decl ts L.toks.node, $decl acc strs.node) $match ts (
 $decl tok_imports $func ($decl ts L.toks.node, $decl acc strs.node) $match ts (
   $case {$prop tag "cons"}
     $call tok_imports ($call L.toks.val (ts.tail),
-        $if ($if ($call eq_str (ts.head.kind, "keyword")) ($call eq_str (ts.head.text, "import"))
-                 false)
+        $if ($and $call eq_str (ts.head.kind, "keyword") $call eq_str (ts.head.text, "import"))
             ($call import_after ($call L.toks.val (ts.tail), acc)) acc),
   $case ts acc
 )
@@ -591,12 +592,12 @@ $decl is_word $func ($decl s "", $decl i 0, $decl w "", $decl k 0)
 $decl quote_end $func ($decl s "", $decl i 0) {
   $decl c   $call at_b (s, i)
   $decl ret $if ($call eq (c, 34)) i
-      ($if ($if ($call eq (c, 92)) true ($if ($call eq (c, 10)) true ($call lt (c, 0)))) -1
+      ($if ($or $or $call eq (c, 92) $call eq (c, 10) $call lt (c, 0)) -1
            ($call quote_end (s, $call add (i, 1))))
 }.ret
 $decl raw_imports $func ($decl s "", $decl i 0, $decl acc strs.node)
   $if ($call P.not ($call lt (i, $call len (s)))) ($call scan_r (acc, true))
-      ($if ($if ($call eq ($call byte (s, i), 36)) ($call is_word (s, i, "$import", 0)) false) {
+      ($if ($and $call eq ($call byte (s, i), 36) $call is_word (s, i, "$import", 0)) {
           $decl j   $call skip_ws (s, $call add (i, 7))
           $decl e   $if ($call eq ($call at_b (s, j), 34)) ($call quote_end (s, $call add (j, 1)))
                         -1
@@ -808,7 +809,7 @@ $decl lr_ser $func ($decl r C.proto_lcrec, $decl subs C.lcrecs.node, $decl acc I
     $match subs (
   $case {$prop tag "cons"}
     $call lr_ser (r, $call C.lcrecs.val (subs.tail),
-        $if ($if subs.head.sub ($call eq_int (subs.head.ord, r.ord)) false)
+        $if ($and subs.head.sub $call eq_int (subs.head.ord, r.ord))
             ($call IR.ofiles.cons ($call IR.ofile ($call concat ("S\t", subs.head.key),
                  subs.head.text), acc)) acc),
   $case subs ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
@@ -940,7 +941,7 @@ $decl ec_emit $func ($decl path "", $decl pr IR.proto_program, $decl ec no_ec, $
   $decl st   $if ok ($call ec_store (ec, ks, hs, o.dirty, $call IR.ofiles.val (o.files),
                  strs.nil)) strs.nil
   $decl es   $call append (hr.names, st)
-  $decl ls   $if ($if ok lr.use false)
+  $decl ls   $if ($and ok lr.use)
                  ($call lr_store (ec, ks, lr.got.paths, es,
                      $call C.lcrecs.reverse ($call C.lcrecs.val (er.recs), C.lcrecs.nil), strs.nil))
                  strs.nil
@@ -993,7 +994,7 @@ $decl emit_go $func ($decl path "", $decl pr IR.proto_program, $decl levels strs
 // since emit must not be handed one a pass broke.
 $decl passed_go $func ($decl path "", $decl s proto_staged, $decl levels strs.node,
                        $decl ec no_ec, $decl lr no_lr) {
-  $decl bad $if ($if s.checked true ($call P.not ($call eq_str (s.msg, "")))) Pa.diags.nil
+  $decl bad $if ($or s.checked $call P.not ($call eq_str (s.msg, ""))) Pa.diags.nil
                 ($call C.verify (s.program))
   $decl nv  $call Pa.diags.length (bad, 0)
   $decl ret $if ($call P.not ($call eq_str (s.msg, ""))) ($call emitted_r (s.msg, C.proto_emitted))
@@ -1120,8 +1121,9 @@ $decl run_program $func ($decl r "", $decl c proto_cmd) {
 // (`-I dir`) is written joined (`-Idir`), or the argument is taken for a file.
 $decl is_cflag $func ($decl a "")
   $if ($call starts_with (a, "-"))
-      ($if ($call starts_with (a, "-l")) false
-           ($if ($call starts_with (a, "-L")) false ($call P.not ($call starts_with (a, "-Wl,")))))
+      ($if ($or $call starts_with (a, "-l") $call starts_with (a, "-L"))
+           false
+           ($call P.not ($call starts_with (a, "-Wl,"))))
       false
 $decl cflags $func ($decl xs strs.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"}
@@ -1265,8 +1267,9 @@ $decl obj_one $func ($decl u proto_unit, $decl f IR.proto_ofile, $decl k proto_o
 $decl objs_go $func ($decl u proto_unit, $decl fs IR.ofiles.node, $decl k proto_objs) $match fs (
   $case {$prop tag "cons"}
     $call objs_go (u, $call IR.ofiles.val (fs.tail),
-        $if ($call P.not ($call eq_str (k.msg, ""))) k
-            ($if ($call eq_str (fs.head.path, "mpl.h")) k ($call obj_one (u, fs.head, k)))),
+        $if ($or $call P.not ($call eq_str (k.msg, "")) $call eq_str (fs.head.path, "mpl.h"))
+            k
+            ($call obj_one (u, fs.head, k))),
   $case fs k
 )
 $decl header_of $func ($decl fs IR.ofiles.node) $match fs (
@@ -1384,7 +1387,7 @@ $decl compile_target $func ($decl r "", $decl nm "", $decl entry "", $decl roots
 // A pass's name in the driver's text, or a refusal: it is written in a string literal.
 $decl pass_name $func ($decl nm "", $decl i 0)
   $if ($call eq (i, $call len (nm))) nm
-      ($if ($if ($call eq ($call byte (nm, i), 34)) true ($call eq ($call byte (nm, i), 92)))
+      ($if ($or $call eq ($call byte (nm, i), 34) $call eq ($call byte (nm, i), 92))
            ($call fail ($call concat ("mplc build: a pass's name may not hold a quote or a",
                $call concat (" backslash: ", nm))))
            ($call pass_name (nm, $call add (i, 1))))
@@ -1541,8 +1544,10 @@ $decl each $func ($decl r "", $decl c proto_cmd, $decl proj jv, $decl ts jvs.nod
        }.ret2 {
          $decl exe  $call build_one (r, c, proj, t)
          $decl ret2 $if testing {
-             $decl st   $call status_of ($call strs.cons ($if ($call starts_with (exe, "/")) exe
-                            ($if ($call starts_with (exe, ".")) exe ($call concat ("./", exe))),
+             $decl st   $call status_of ($call strs.cons ($if ($or $call starts_with (exe, "/")
+                                                                   $call starts_with (exe, "."))
+                                                              exe
+                                                              ($call concat ("./", exe)),
                             strs.nil))
              $decl ok   $call eq (st, 0)
              $decl say  $call eprint ($call concat ($if ok "mplc test: PASS " "mplc test: FAIL ",

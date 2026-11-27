@@ -589,18 +589,13 @@ $decl c_scalar $func ($decl st proto_est, $decl t T.proto_ty)
   $if ($call T.same (t, T.t_int))   "int64_t"
   ($if ($call T.same (t, T.t_float)) "double"
   ($if ($call T.same (t, T.t_u8))   "uint8_t"
-  ($if ($call T.same (t, T.t_bool)) "int64_t"
-  ($if ($call T.same (t, T.t_true)) "int64_t"
-  ($if ($call T.same (t, T.t_false)) "int64_t"
-  ($if ($call T.same (t, T.t_str))  "mpl_str"
-  ($if ($call T.same (t, T.t_unit)) "int64_t"
-  // §7.8: `panic` aborts, so it is a terminator and its type is ⊥ — the type
-  // of an expression that does not return. No value ever has it, so the C
-  // type is only a placeholder for a slot nothing will ever read.
-  ($if ($call T.same (t, T.t_bot))  "int64_t" {
-    $decl e   $call eerr (st, $call concat ("cannot emit the type ", $call T.show (t)))
-    $decl ret "int64_t"
-  }.ret))))))))
+  ($if ($or $call T.same (t, T.t_bool) $or $call T.same (t, T.t_true) $call T.same (t, T.t_false))
+       "int64_t"
+       ($if ($call T.same (t, T.t_str))  "mpl_str"
+       ($if ($or $call T.same (t, T.t_unit) $call T.same (t, T.t_bot))  "int64_t" {
+         $decl e   $call eerr (st, $call concat ("cannot emit the type ", $call T.show (t)))
+         $decl ret "int64_t"
+       }.ret)))))
 
 // A signature or layout part that was never interned: a function value and a trait object
 // have one C type whatever their type (§7.3, §6) — including a trait closed into a μ
@@ -678,12 +673,11 @@ $decl prim_op $func ($decl n "")
   ($if ($call eq_str (n, "div")) "/"
   ($if ($call eq_str (n, "mod")) "%"
   ($if ($call eq_str (n, "lt")) "<"
-  ($if ($call eq_str (n, "eq_int")) "=="
-  ($if ($call eq_str (n, "eq_float")) "=="
+  ($if ($or $call eq_str (n, "eq_int") $call eq_str (n, "eq_float")) "=="
   ($if ($call eq_str (n, "band")) "&"
   ($if ($call eq_str (n, "bor"))  "|"
   ($if ($call eq_str (n, "bxor")) "^"
-       ""))))))))))
+       "")))))))))
 
 // §8's unary intrinsics that are C operators: a prefix, applied to one temporary.
 $decl prim_un $func ($decl n "")
@@ -831,7 +825,7 @@ $decl rec_tag $func ($decl t T.proto_ty)
   $if ($call is_rec (t))
       ($if ($call T.has_var (t, 0)) "" {
         $decl u    $call T.unroll (t)
-        $decl ret2 $if ($if ($call is_structy (u)) ($call not ($call is_rec (u))) false)
+        $decl ret2 $if ($and $call is_structy (u) $call not ($call is_rec (u)))
                        ($call concat ("mpl_t", $call int_to_str ($call T.hash_of (u)))) ""
       }.ret2)
       ""
@@ -858,14 +852,13 @@ $decl emit_fwd1 $func ($decl st proto_est, $decl all T.tys.node, $decl t0 T.prot
     $decl mk $call mark (st, "f", nm)
     $decl u  $call T.unroll (t)
     $decl hu $call T.hash_of (u)
-    $decl ret2 $if ($call eq_str (tg, "")) ()
-        ($if ($call in_table (u)) ()
-             ($if ($call IR.ix_has ($call IR.tval_trie (em_ftags), hu)) () {
-               $decl w    $set em_ftags ($call IR.ix_put ($call IR.tval_trie (em_ftags), hu, u))
-               $decl d1   $call say (st, $call concat ("typedef struct ", $call concat (tg,
-                              $call concat (" ", $call concat (tg, ";\n")))))
-               $decl ret3 $call mark (st, "f", tg)
-             }.ret3))
+    $decl ret2 $if ($or $call eq_str (tg, "")
+                    $or $call in_table (u) $call IR.ix_has ($call IR.tval_trie (em_ftags), hu)) () {
+      $decl w    $set em_ftags ($call IR.ix_put ($call IR.tval_trie (em_ftags), hu, u))
+      $decl d1   $call say (st, $call concat ("typedef struct ", $call concat (tg,
+                     $call concat (" ", $call concat (tg, ";\n")))))
+      $decl ret3 $call mark (st, "f", tg)
+    }.ret3
   }.ret2
       ()
 }.ret
@@ -1456,10 +1449,9 @@ $decl layout_ty $func ($decl t T.proto_ty) {
 $decl fields_prefix $func ($decl fs T.fields.node, $decl ws T.fields.node) $match ws (
   $case {$prop tag "cons"} $match fs (
       $case {$prop tag "cons"}
-        $if ($call eq_str (fs.head.name, ws.head.name))
-            ($if ($call T.same ($call T.tval (fs.head.ty), $call T.tval (ws.head.ty)))
-                 ($call fields_prefix ($call T.fields.val (fs.tail), $call T.fields.val (ws.tail)))
-                 false)
+        $if ($and $call eq_str (fs.head.name, ws.head.name)
+                  $call T.same ($call T.tval (fs.head.ty), $call T.tval (ws.head.ty)))
+            ($call fields_prefix ($call T.fields.val (fs.tail), $call T.fields.val (ws.tail)))
             false,
       $case fs false),
   $case ws true
@@ -1550,7 +1542,7 @@ $decl proto_tpair $call tpair (T.t_bot, T.t_bot)
 $decl tpairs     $specialize P.list proto_tpair
 $decl pair_seen $func ($decl xs tpairs.node, $decl x T.proto_ty, $decl y T.proto_ty) $match xs (
   $case {$prop tag "cons"}
-    $if ($if ($call T.same (xs.head.a, x)) ($call T.same (xs.head.b, y)) false) true
+    $if ($and $call T.same (xs.head.a, x) $call T.same (xs.head.b, y)) true
         ($call pair_seen ($call tpairs.val (xs.tail), x, y)),
   $case xs false
 )
@@ -1605,11 +1597,11 @@ $decl tbl_compat_in $func ($decl x T.proto_ty, $decl y T.proto_ty, $decl seen tp
 // trait was taken — inside the block it describes (`comp_free_or`) — and is taken as
 // agreeing, which is what the table did before.
 $decl ty_compat $func ($decl x T.proto_ty, $decl y T.proto_ty, $decl seen tpairs.node)
-  $if ($or $call T.same (x, T.t_bot) $call T.same (y, T.t_bot)) true
-  ($if ($if ($call T.same (x, y)) true ($if ($call T.sub (x, y)) ($call T.sub (y, x)) false)) true
-  ($if ($call pair_seen (seen, x, y)) true
-  ($if ($and $call T.is_trait (x) $call T.is_trait (y))
-       ($call tbl_compat_in (x, y, seen)) {
+  $if ($or $or $call T.same (x, T.t_bot) $call T.same (y, T.t_bot)
+       $or $or $call T.same (x, y) $and $call T.sub (x, y) $call T.sub (y, x)
+           $call pair_seen (seen, x, y)) true
+ ($if ($and $call T.is_trait (x) $call T.is_trait (y))
+      ($call tbl_compat_in (x, y, seen)) {
     $decl a   $call T.unroll (x)
     $decl b   $call T.unroll (y)
     $decl ret $match a (
@@ -1620,7 +1612,7 @@ $decl ty_compat $func ($decl x T.proto_ty, $decl y T.proto_ty, $decl seen tpairs
             $case b false),
         $case a false
       )
-  }.ret)))
+  }.ret)
 $decl tbl_compat $func ($decl x T.proto_ty, $decl y T.proto_ty)
   $call tbl_compat_in (x, y, tpairs.nil)
 $decl is_trait_at $func ($decl ts T.tys.node, $decl i 0) $call T.is_trait ($call type_at (ts, i))
@@ -1632,11 +1624,10 @@ $decl tys_free $func ($decl st proto_est, $decl ts T.tys.node, $decl as T.tys.no
       $case {$prop tag "cons"} {
         $decl fa  $call find_ty (ts, as.head)
         $decl fb  $call find_ty (ts, bs.head)
-        $decl ret $if ($and fa.hit fb.hit)
-            ($if ($call comp_free (st, ts, fa.id, fb.id, d))
-                 ($call tys_free (st, ts, $call T.tys.val (as.tail), $call T.tys.val (bs.tail), d))
-                 false)
-            false
+        $decl ret $if ($and $and fa.hit fb.hit $call comp_free (st, ts, fa.id, fb.id, d))
+                      ($call tys_free (st, ts, $call T.tys.val (as.tail), $call T.tys.val (bs.tail),
+                                       d))
+                      false
       }.ret,
       $case bs false),
   $case as $match bs ($case {$prop tag "cons"} false, $case bs true)
@@ -1654,11 +1645,10 @@ $decl fn_free $func ($decl st proto_est, $decl ts T.tys.node, $decl from 0, $dec
             $decl ra   $call find_ty (ts, a.result)
             $decl rb   $call find_ty (ts, b.result)
             $decl ret2 $if ($call lt (16, d)) false
-                ($if ($and ra.hit rb.hit)
-                     ($if ($call comp_free (st, ts, ra.id, rb.id, $call add (d, 1)))
-                          ($call tys_free (st, ts, $call T.tys.val (b.params),
-                               $call T.tys.val (a.params), $call add (d, 1)))
-                          false)
+                ($if ($and $and ra.hit rb.hit
+                           $call comp_free (st, ts, ra.id, rb.id, $call add (d, 1)))
+                     ($call tys_free (st, ts, $call T.tys.val (b.params),
+                          $call T.tys.val (a.params), $call add (d, 1)))
                      false)
           }.ret2,
           $case b true),
@@ -1677,9 +1667,8 @@ $decl comp_free $func ($decl st proto_est, $decl ts T.tys.node, $decl a 0, $decl
 $decl ad_find $func ($decl xs adents.node, $decl f 0, $decl w 0, $decl sl -1, $decl pn "")
     $match xs (
   $case {$prop tag "cons"}
-    $if ($if ($and $call eq_int (xs.head.from, f) $call eq_int (xs.head.want, w))
-             ($and $call eq_int (xs.head.slot, sl) $call eq_str (xs.head.prim, pn))
-             false) xs.head.name
+    $if ($and $and $call eq_int (xs.head.from, f) $call eq_int (xs.head.want, w)
+         $and $call eq_int (xs.head.slot, sl) $call eq_str (xs.head.prim, pn)) xs.head.name
         ($call ad_find ($call adents.val (xs.tail), f, w, sl, pn)),
   $case xs ""
 )
@@ -1784,9 +1773,8 @@ $decl rt_thunks $func ($decl st proto_est, $decl ts T.tys.node, $decl a T.proto_
     $decl sb   $call msig (b, nm)
     $decl sid  $call ty_id (ts, sa)
     $decl wid  $call ty_id (ts, sb)
-    $decl ok   $if ($call lt (i, 0)) false
-                   ($if ($or $call lt (sid, 0) $call lt (wid, 0)) false
-                        ($call T.sub (sa, sb)))
+    $decl ok   $if ($or $call lt (i, 0) $or $call lt (sid, 0) $call lt (wid, 0)) false
+                   ($call T.sub (sa, sb))
     $decl tn   $if ok ($call ad_name (st, sid, wid, i)) {
       $decl e    $call eerr (st, $call concat ("cannot coerce a trait object: member '",
                      $call concat (nm, "' cannot be adapted to the target trait's (§6, §7.4)")))
@@ -1897,10 +1885,8 @@ $decl emit_inject $func ($decl st proto_est, $decl ts T.tys.node, $decl dest "",
   $decl fns  $if same_c ($and $call is_fn_at (ts, from) $call is_fn_at (ts, want)) false
   $decl adp  $if fns ($call not ($call fn_free (st, ts, from, want, 0))) false
   // Two trait objects are both `mpl_tobj`, and that is not enough either (`tbl_compat`).
-  $decl trt  $if same_c
-                 ($if ($and $call T.is_trait (ft) $call T.is_trait (wt))
-                      ($call not ($call tbl_compat (ft, wt))) false)
-                 false
+  $decl trt  $if ($and same_c $and $call T.is_trait (ft) $call T.is_trait (wt))
+                 ($call not ($call tbl_compat (ft, wt))) false
   $decl free $if ($or adp trt) false same_c
   // §5.5: a `μ` is laid out as its unrolling, so the members a value can be
   // injected into are the unrolling's — the discriminator is the member's
@@ -2145,9 +2131,8 @@ $decl alias_of_body $func ($decl i 0, $decl e IR.proto_expr) $match e (
 )
 
 $decl is_alias $func ($decl a proto_fnal)
-  $if ($call lt (-1, a.to)) true
-      ($if ($call not ($call eq_str (a.prim, ""))) true
-           ($call not ($call eq_str (a.xsym, ""))))
+  $if ($or $call lt (-1, a.to) $call not ($call eq_str (a.prim, ""))) true
+      ($call not ($call eq_str (a.xsym, "")))
 
 // Each entry apart, so the walk over the function table is a tail call (§7.7): inside its
 // block, the compiler's 3,400 functions held 3,400 frames.
@@ -2411,15 +2396,13 @@ $decl is_space $func ($decl b 0)
   $or $call eq_int (b, 32) $or $call eq_int (b, 9) $call eq_int (b, 10)
 
 $decl skip_sp $func ($decl s "", $decl i 0)
-  $if ($call lt (i, $call len (s)))
-      ($if ($call is_space ($call byte (s, i))) ($call skip_sp (s, $call add (i, 1))) i)
+  $if ($and $call lt (i, $call len (s)) $call is_space ($call byte (s, i)))
+      ($call skip_sp (s, $call add (i, 1)))
       i
 
 $decl back_sp $func ($decl s "", $decl j 0)
-  $if ($call lt (0, j))
-      ($if ($call is_space ($call byte (s, $call sub (j, 1))))
-           ($call back_sp (s, $call sub (j, 1))) j)
-      j
+  $if ($and $call lt (0, j) $call is_space ($call byte (s, $call sub (j, 1))))
+      ($call back_sp (s, $call sub (j, 1))) j
 
 $decl trim $func ($decl s "") {
   $decl a   $call skip_sp (s, 0)
@@ -2434,10 +2417,8 @@ $decl is_idb $func ($decl b 0)
 
 // Where the identifier ending at `j` starts.
 $decl id_start $func ($decl s "", $decl j 0)
-  $if ($call lt (0, j))
-      ($if ($call is_idb ($call byte (s, $call sub (j, 1))))
-           ($call id_start (s, $call sub (j, 1))) j)
-      j
+  $if ($and $call lt (0, j) $call is_idb ($call byte (s, $call sub (j, 1))))
+      ($call id_start (s, $call sub (j, 1))) j
 
 $decl xt_proto $func ($decl y "") $call lt (-1, $call find_byte (y, 40, 0))
 
@@ -2735,9 +2716,8 @@ $decl fn_inside $func ($decl ts T.tys.node, $decl t T.proto_ty, $decl inner P.bo
     // A callback's own signature is an FFI position too, by the same argument, so
     // the rule applies inside it at top-level status rather than stopping here.
     $case {$prop tag "func"}
-      $if inner true
-          ($if ($call fn_in_tys (ts, $call T.tys.val (t.params), false)) true
-               ($call fn_inside (ts, $call T.tval (t.result), false))),
+      $if ($or inner $call fn_in_tys (ts, $call T.tys.val (t.params), false)) true
+          ($call fn_inside (ts, $call T.tval (t.result), false)),
     // A reference crosses as a pointer, so what it points at is written through
     // the pointer and the pair is fine there — the top-level status carries.
     $case {$prop tag "ref"} ($call fn_inside (ts, $call T.tval (t.inner), inner)),
@@ -3010,8 +2990,9 @@ $decl tail_sigs $func ($decl st proto_est, $decl e IR.proto_expr, $decl acc IR.i
     $case {$prop tag "call"} {
       $decl c $call IR.eval (e.callee)
       $decl ret $if e.tail
-          ($if ($call is_direct_callee (st, c)) acc
-               ($if ($call mem_int (acc, c.ty)) acc ($call IR.ints.cons (c.ty, acc))))
+          ($if ($or $call is_direct_callee (st, c) $call mem_int (acc, c.ty))
+               acc
+               ($call IR.ints.cons (c.ty, acc)))
           acc
     }.ret,
     $case {$prop tag "if"}
@@ -3055,8 +3036,9 @@ $decl up_tails $func ($decl st proto_est, $decl ts T.tys.node, $decl reps IR.int
   $case {$prop tag "call"}
     $if e.tail {
       $decl k   $call direct_fn (st, $call IR.eval (e.callee))
-      $decl ret $if ($call lt (k, 0)) false
-          ($if ($call eq_int (k, self)) false ($call passes_up (st, ts, reps, k, e.ty, res)))
+      $decl ret $if ($or $call lt (k, 0) $call eq_int (k, self))
+                    false
+                    ($call passes_up (st, ts, reps, k, e.ty, res))
     }.ret false,
   $case {$prop tag "if"}
     $if ($call up_tails (st, ts, reps, self, res, e.then)) true
@@ -3082,8 +3064,7 @@ $decl effect_fns $func ($decl xs IR.effects.node, $decl acc IR.ints.node) $match
 $decl reports_at $func ($decl st proto_est, $decl ts T.tys.node, $decl f IR.proto_fn,
                         $decl gs IR.groups.node, $decl efs IR.ints.node,
                         $decl reps IR.ints.node, $decl i 0) {
-  $decl own $if ($call in_a_group (gs, i)) false
-                ($if f.thunk false ($call not ($call mem_int (efs, i))))
+  $decl own $if ($or $call in_a_group (gs, i) f.thunk) false ($call not ($call mem_int (efs, i)))
   $decl ret $if own
                 ($if ($call indirect_tails (st, f.body)) true
                      ($call up_tails (st, ts, reps, i, f.result, f.body)))
@@ -3158,7 +3139,7 @@ $decl callee_reports $func ($decl st proto_est, $decl c IR.proto_expr) $match c 
 $decl drives_after $func ($decl st proto_est, $decl ts T.tys.node, $decl c IR.proto_expr,
                           $decl tail P.boolean, $decl ty 0)
   $if ($call callee_reports (st, c))
-      ($if ($if tail ($call P.bval (st.inrep)) false)
+      ($if ($and tail $call P.bval (st.inrep))
            ($call not ($call passes_up (st, ts, st.reps, $call direct_fn (st, c), ty,
                 $call P.ival (st.fnres))))
            true)
@@ -3401,11 +3382,8 @@ $decl emit_opt_prim $func ($decl st proto_est, $decl ts T.tys.node, $decl cf "",
 // — stage 0 formats the index and the length into the message and `mpl_panic`
 // takes a C string — but the behaviour does not.
 $decl arr_prim $func ($decl n "")
-  $if ($call eq_str (n, "at")) true
-  ($if ($call eq_str (n, "alen")) true
-  ($if ($call eq_str (n, "array")) true
-  ($if ($call eq_str (n, "array_view")) true
-  ($if ($call eq_str (n, "args")) true false))))
+  $if ($or $call eq_str (n, "at") $or $call eq_str (n, "alen") $call eq_str (n, "array")) true
+ ($or $call eq_str (n, "array_view") $call eq_str (n, "args"))
 
 // §8's FFI addresses, all `Int` (§3.1): a `Str`'s or an array's base pointer, the
 // address of storage, and the reference at an address, typed by the call — lowering
@@ -3652,18 +3630,18 @@ $decl lets_env_out $func ($decl e IR.proto_expr, $decl fi 0) $match e (
     $if ($call lets_env_out ($call IR.eval (e.first), fi)) true
         ($call lets_env_out ($call IR.eval (e.then), fi)),
   $case {$prop tag "if"}
-    $if ($call lets_env_out ($call IR.eval (e.cond), fi)) true
-    ($if ($call lets_env_out ($call IR.eval (e.then), fi)) true
-         ($call lets_env_out ($call IR.eval (e.els), fi))),
+    $if ($or $call lets_env_out ($call IR.eval (e.cond), fi)
+             $call lets_env_out ($call IR.eval (e.then), fi)) true
+        ($call lets_env_out ($call IR.eval (e.els), fi)),
   $case {$prop tag "call"}
     $if ($call lets_env_callee ($call IR.eval (e.callee), fi)) true
         ($call lets_env_list ($call IR.exprs.val (e.args), fi)),
   $case {$prop tag "group"}   ($call lets_env_list ($call IR.exprs.val (e.items), fi)),
   $case {$prop tag "block"}   ($call lets_env_slots ($call IR.bslots.val (e.slots), fi)),
   $case {$prop tag "switch"}
-    $if ($call lets_env_out ($call IR.eval (e.scrut), fi)) true
-    ($if ($call lets_env_arms ($call IR.arms.val (e.arms), fi)) true
-         ($call lets_env_out ($call IR.eval (e.default), fi))),
+    $if ($or $call lets_env_out ($call IR.eval (e.scrut), fi)
+             $call lets_env_arms ($call IR.arms.val (e.arms), fi)) true
+        ($call lets_env_out ($call IR.eval (e.default), fi)),
   $case {$prop tag "tobj"}    ($call lets_env_out ($call IR.eval (e.ref), fi)),
   $case {$prop tag "tmem"}    ($call lets_env_out ($call IR.eval (e.obj), fi)),
   $case e false
@@ -3720,13 +3698,12 @@ $decl env_stays $func ($decl k 0)
 $decl frame_env $func ($decl st proto_est, $decl c IR.proto_expr, $decl fi 0, $decl tail P.boolean)
   $match c (
     $case {$prop tag "closure"}
-      $if ($call IR.exprs.is_nil ($call IR.exprs.val (c.captures))) false
-      ($if ($call is_self_closure (c, fi)) false
-      ($if ($call not ($call env_stays (c.fn))) false
-      ($if tail
-           ($call not ($call tail_reach (st, $call IR.ints.cons (c.fn, IR.ints.nil), IR.ints.nil,
-                                         fi)))
-           true))),
+      $if ($or $call IR.exprs.is_nil ($call IR.exprs.val (c.captures))
+           $or $call is_self_closure (c, fi) $call not ($call env_stays (c.fn))) false
+     ($if tail
+          ($call not ($call tail_reach (st, $call IR.ints.cons (c.fn, IR.ints.nil), IR.ints.nil,
+                                        fi)))
+          true),
     $case c false
   )
 
@@ -3908,10 +3885,8 @@ $decl emit_call $func ($decl st proto_est, $decl fi 0, $decl e proto_call,
             // reporter returns a zero and its caller's driver writes the chain's end
             // straight into the result, so `wide`'s `<b, c>` landed in its `<a, b, c>`
             // untagged and read as `a`. `passes_up` asks the same for a direct call.
-            $decl rep $if e.tail
-                          ($if ($call P.bval (st.inrep))
-                               ($call comp_free (st, ts, e.ty, $call P.ival (st.fnres), 0)) false)
-                          false
+            $decl rep $if ($and e.tail $call P.bval (st.inrep))
+                          ($call comp_free (st, ts, e.ty, $call P.ival (st.fnres), 0)) false
             $decl ret3  $if rep
                 ($call emit_report (st, ts, fv, as, dest, cal.ty, e.ty)) {
                   $decl d0 $call assign (st, dest,
@@ -5262,8 +5237,9 @@ $decl append_ofiles $func ($decl xs IR.ofiles.node, $decl ys IR.ofiles.node) $ma
 // Each entry apart, so the walk over the function table is a tail call (§7.7): inside its
 // block, the compiler's 3,400 functions held 3,400 frames.
 $decl mod_add $func ($decl m "", $decl acc strs.node)
-  $if ($call eq_str (m, "")) acc
-      ($if ($call has_str ($call strs.val (acc), m)) acc ($call strs.cons (m, acc)))
+  $if ($or $call eq_str (m, "") $call has_str ($call strs.val (acc), m))
+      acc
+      ($call strs.cons (m, acc))
 $decl mods_of $func ($decl fs IR.fns.node, $decl acc strs.node) $match fs (
   $case {$prop tag "cons"}
     $call mods_of ($call IR.fns.val (fs.tail), $call mod_add (fs.head.mod, acc)),
@@ -5574,25 +5550,21 @@ $decl fl_get $func ($decl a fl_empty, $decl n "")
 // output's text depended on the program (INCREMENTAL.md 3c).
 $decl is_idc $func ($decl c 0)
   $if ($call eq_int (c, 36)) true ($if ($call lt (c, 48)) false ($if ($call lt (c, 58)) true
-  ($if ($call lt (c, 65)) false ($if ($call lt (c, 91)) true ($if ($call eq_int (c, 95)) true
-  ($if ($call lt (c, 97)) false ($call lt (c, 123))))))))
+  ($if ($call lt (c, 65)) false ($if ($or $call lt (c, 91) $call eq_int (c, 95)) true
+($if ($call lt (c, 97)) false ($call lt (c, 123)))))))
 // With `xs`, a C symbol an `$extern` declares (`xsyms`) is taken too: a direct call
 // names the symbol and nothing `mpl_`.
 $decl took $func ($decl s "", $decl from 0, $decl i 0, $decl acc strs.node, $decl xs fl_empty,
                   $decl anyx P.boolean) {
   $decl mp  $if ($call lt ($call add (from, 4), i))
                 ($call eq_str ($call slice (s, from, $call add (from, 4)), "mpl_")) false
-  $decl ret $if mp ($call strs.cons ($call slice (s, from, i), acc))
-                ($if anyx ($if ($call lt (-1, ($call fl_get (xs, $call slice (s, from, i))).idx))
-                               ($call strs.cons ($call slice (s, from, i), acc)) acc)
-                     acc)
+  $decl ret $if ($or mp $and anyx $call lt (-1, ($call fl_get (xs, $call slice (s, from, i))).idx))
+                ($call strs.cons ($call slice (s, from, i), acc)) acc
 }.ret
 // The position after the `*/` closing a comment that opened before `i`, or `n`.
 $decl two_at $func ($decl s "", $decl n 0, $decl i 0, $decl a 0, $decl b 0)
-  $if ($call lt ($call add (i, 1), n))
-      ($if ($call eq_int ($call byte (s, i), a))
-           ($call eq_int ($call byte (s, $call add (i, 1)), b)) false)
-      false
+  $if ($and $call lt ($call add (i, 1), n) $call eq_int ($call byte (s, i), a))
+      ($call eq_int ($call byte (s, $call add (i, 1)), b)) false
 $decl cmt_end $func ($decl s "", $decl n 0, $decl i 0)
   $if ($call lt (i, n))
       ($if ($call two_at (s, n, i, 42, 47)) ($call add (i, 2))
@@ -5626,9 +5598,9 @@ $decl rt_names $call names_in (dt_nil, $call ids_of (runtime_c))
 // A kind-2 chunk declares each name it holds that nothing before it or the runtime does.
 $decl names_new $func ($decl tr dtrie, $decl ns strs.node, $decl k 0) $match ns (
   $case {$prop tag "cons"}
-    $call names_new ($if ($call lt (-1, ($call nm_get (tr, ns.head)).idx)) tr
-                         ($if ($call lt (-1, ($call nm_get (rt_names, ns.head)).idx)) tr
-                              ($call nm_add (tr, ns.head, k))),
+    $call names_new ($if ($or $call lt (-1, ($call nm_get (tr, ns.head)).idx)
+                              $call lt (-1, ($call nm_get (rt_names, ns.head)).idx)) tr
+                         ($call nm_add (tr, ns.head, k)),
                      ns.tail, k),
   $case ns tr
 )
@@ -5730,11 +5702,11 @@ $decl id_before $func ($decl s "", $decl i 0)
 $decl byval $func ($decl t "", $decl nm "", $decl i 0) {
   $decl n   $call len (nm)
   $decl ret $if ($call lt ($call len (t), $call add (i, $call add (n, 2)))) false
-      ($if ($if ($call eq_str ($call slice (t, i, $call add (i, n)), nm))
-                ($if ($call id_before (t, $call sub (i, 1))) false
+      ($if ($and $call eq_str ($call slice (t, i, $call add (i, n)), nm)
+                 $if ($call id_before (t, $call sub (i, 1))) false
                      ($if ($call eq_int ($call byte (t, $call add (i, n)), 32))
                           ($call not ($call eq_int ($call byte (t, $call add (i, $call add (n, 1))),
-                              42))) false)) false)
+                              42))) false))
            true ($call byval (t, nm, $call add (i, 1))))
 }.ret
 $decl needs $func ($decl x proto_dctx, $decl c proto_dent, $decl d 0) {
@@ -5743,7 +5715,7 @@ $decl needs $func ($decl x proto_dctx, $decl c proto_dent, $decl d 0) {
   $decl kd  $call kind_of (e.name)
   $decl ret $if ($call eq_int (d, c.idx)) false
       ($if ($call eq_str (kc, "f_")) ($or $call eq_str (kd, "f_") $call eq_str (kd, "o_"))
-      ($if ($if ($call eq_str (kc, "d_")) ($call eq_str (kd, "d_")) false)
+      ($if ($and $call eq_str (kc, "d_") $call eq_str (kd, "d_"))
            ($call byval (c.text, $call slice (e.name, 2, $call len (e.name)), 0))
            true))
 }.ret
@@ -5760,10 +5732,9 @@ $decl own_fwd $func ($decl t "", $decl nm "") {
 $decl alias_defs $func ($decl x proto_dctx, $decl c proto_dent, $decl d 0) {
   $decl e   $call at (x.store, d)
   $decl en  $call slice (e.name, 2, $call len (e.name))
-  $decl ret $if ($call eq_str ($call kind_of (c.name), "d_"))
-      ($if ($call eq_str ($call kind_of (e.name), "f_"))
-           ($if ($call P.not ($call own_fwd (e.text, en))) ($call byval (c.text, en, 0)) false)
-           false) false
+  $decl ret $if ($and $call eq_str ($call kind_of (c.name), "d_")
+                 $and $call eq_str ($call kind_of (e.name), "f_")
+                      $call P.not ($call own_fwd (e.text, en))) ($call byval (c.text, en, 0)) false
 }.ret
 $decl d_refs $func ($decl x proto_dctx, $decl ds IR.ints.node, $decl acc IR.ints.node) $match ds (
   $case {$prop tag "cons"}
@@ -5783,8 +5754,8 @@ $decl take_ds $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl ds 
 $decl take_deps $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl c proto_dent,
                        $decl ds IR.ints.node, $decl acc strs.node) $match ds (
   $case {$prop tag "cons"} {
-    $decl a1  $if ($if ($call eq_int ($call at (sel, ds.head), 1)) ($call needs (x, c, ds.head))
-                  false) ($call take_one (x, sel, ds.head, acc)) acc
+    $decl a1  $if ($and $call eq_int ($call at (sel, ds.head), 1) $call needs (x, c, ds.head))
+                  ($call take_one (x, sel, ds.head, acc)) acc
     $decl a2  $if ($call alias_defs (x, c, ds.head))
                   ($call take_ds (x, sel, $call d_refs (x, $call IR.ints.val (($call at (x.store,
                       ds.head)).ints), IR.ints.nil), a1)) a1
@@ -6213,7 +6184,7 @@ $decl tab_entries $func ($decl st proto_est, $decl ts T.tys.node, $decl tn "", $
     $decl nm   $if own ($call tsh_name (st, xs.head)) ($call tad_name (tn, j))
     $decl item $if ($call eq_int (mode, 0))
         ($call concat ($if ($call eq_str (acc, "")) "" ", ", $call concat ("(void *)", nm)))
-        ($if ($if own true ($call not ($call eq_int (mode, 1)))) ""
+        ($if ($or own $call not ($call eq_int (mode, 1))) ""
              ($call concat ($call tad_head (st, ts, nm, want), ";\n")))
     $decl d    $if ($if own false ($call eq_int (mode, 2)))
                    ($call emit_tad (st, ts, nm, want, xs.head)) ()

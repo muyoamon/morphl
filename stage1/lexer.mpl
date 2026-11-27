@@ -149,9 +149,8 @@ $decl advance $func ($decl cu proto_cursor) {
 // -------------------------------------------------------------------- trivia
 
 $decl skip_line $func ($decl cu proto_cursor)
-  $if ($call at_end (cu)) ()
-  ($if ($call eq_int ($call peek (cu), c_nl)) ()
-       ($do ($call advance (cu)) ($call skip_line (cu))))
+  $if ($or $call at_end (cu) $call eq_int ($call peek (cu), c_nl)) ()
+      ($do ($call advance (cu)) ($call skip_line (cu)))
 
 // Non-nesting (§2.1): the first `*/` closes it. Called with `/*` consumed.
 $decl skip_block $func ($decl cu proto_cursor)
@@ -221,9 +220,9 @@ $decl is_e $func ($decl ch 0) $or $call eq_int (ch, c_e) $call eq_int (ch, c_ee)
 $decl exp_at $func ($decl cu proto_cursor)
   $if ($call is_e ($call peek (cu)))
       ($if ($call is_digit ($call peek_at (cu, 1))) 1
-           ($if ($or $call eq_int ($call peek_at (cu, 1), c_plus)
-                     $call eq_int ($call peek_at (cu, 1), c_minus))
-                ($if ($call is_digit ($call peek_at (cu, 2))) 2 0) 0))
+           ($if ($and $or $call eq_int ($call peek_at (cu, 1), c_plus)
+                          $call eq_int ($call peek_at (cu, 1), c_minus)
+                      $call is_digit ($call peek_at (cu, 2))) 2 0))
       0
 $decl take_exp $func ($decl cu proto_cursor, $decl k 0)
   $if ($call lt (0, k)) ($do ($call advance (cu)) ($call take_exp (cu, $call sub (k, 1))))
