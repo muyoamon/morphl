@@ -1453,6 +1453,8 @@ pub const Interp = struct {
             .@"extern" => self.outOfSubset(node.span, "$extern", "stage 0 provides the platform as builtins instead (BOOTSTRAP.md §2)"),
             .override => self.outOfSubset(node.span, "$override", "nothing stage 1 runs uses it, and the library's tests are compiled (STDLIB.md, P8)"),
             .derive => self.outOfSubset(node.span, "$derive", "stage 1's parser expands it, and nothing stage 1 runs uses it (DERIVE.md)"),
+            // The parser writes them as `$if`s (§2.2), so no form of either reaches here.
+            .@"and", .@"or" => unreachable,
             // §2.2: there is no value of the whole set, only its members.
             .primitives => self.rt.fail(node.span, "$primitives is only the target of a projection, as in $primitives.concat", .{}),
             // §8's `$array (e, …)`: the items left to right, as values, in a new array of

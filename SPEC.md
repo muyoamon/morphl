@@ -58,6 +58,7 @@ Newlines are whitespace. The language does not dictate formatting.
 | `$case pat body` | 2 | type-only pattern, expression; only inside `$match` |
 | `$if c a b` | 3 | sugar for `$match c ($case true a, $case false b)` |
 | `$do e1 e2` | 2 | expression, expression (tail position) |
+| `$and a b` / `$or a b` | 2 | `Bool`, `Bool`; sugar the parser writes as `$if a ($if b true false) false` and `$if a true ($if b true false)`, so `b` runs only when `a` does not decide (§7.1 is otherwise strict) |
 | `$overload cands` | 1 | group |
 | `$union members` | 1 | group |
 | `$template T body` | 2 | name or group of names, expression |
@@ -1044,7 +1045,7 @@ Every program is wrapped in an implicit **root block**, assembled by the build p
 
 **Platform** — library code over `$extern`, present per target: `print`, `read`, files, sockets, `spawn`/`join`/`channel`/`mutex`/`atomic`, `malloc`-backed allocators. The root block defines `option` and `result` before any of these so failing operations return them — an operation with nothing to answer but success answers `ok | err` (§4.15), as writing a file does; `Int` arithmetic (overflow, `div` by zero) and `slice` out of range panic. `Float` arithmetic does not: its failures are values (§3.1), and the program meets them where a `Float` becomes an `Int`, since `to_int` answers `none` for NaN and out-of-range values.
 
-Everything else — `not`, `and`, `or`, `max`, lists, maps, formatting — is library code. That library is `std/`: ordinary modules imported by name like any other (`$decl L $import "std/list"`), found through the build's search roots (§4.14) — `std/core` (`not`/`and`/`or`, `max`/`min`, `equal`/`less` and the `option` helpers), `std/list`, `std/vec` (a growable vector that owns its buffer), `std/map`, `std/str` (text that owns its bytes: a constructed, append-only buffer, whose views are references to it — TEXT.md), `std/fmt`, `std/io`, `std/seq`, `std/mem`, `std/result`, `std/json` and `std/test`. None of it is in the root block, so a program pays only for what it imports. Sanity check that the core suffices:
+Everything else — `not`, `and`, `or`, `max`, lists, maps, formatting — is library code. (`std/core`'s `and` and `or` are functions, so both operands are evaluated and either can be passed as a value; §2.2's `$and` and `$or` are the forms that short-circuit.) That library is `std/`: ordinary modules imported by name like any other (`$decl L $import "std/list"`), found through the build's search roots (§4.14) — `std/core` (`not`/`and`/`or`, `max`/`min`, `equal`/`less` and the `option` helpers), `std/list`, `std/vec` (a growable vector that owns its buffer), `std/map`, `std/str` (text that owns its bytes: a constructed, append-only buffer, whose views are references to it — TEXT.md), `std/fmt`, `std/io`, `std/seq`, `std/mem`, `std/result`, `std/json` and `std/test`. None of it is in the root block, so a program pays only for what it imports. Sanity check that the core suffices:
 
 ```
 $decl not $func ($decl b $union (true, false)) $match b ($case true false, $case false true)

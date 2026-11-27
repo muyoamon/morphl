@@ -271,6 +271,12 @@ $decl t73 $call check_str ("...and only beside eq",
   $call first_err ("$decl w { $decl x 0  $derive hash }"),
   "$derive (hash) needs eq beside it: values it calls equal must hash alike")
 
+// §2.2: `$and` and `$or` are the `$if`s they mean, the second operand a condition of its own.
+$decl t74 $call check_str ("$and is $if a ($if b true false) false",
+  $call dump1 ("$and a b"), "($if a ($if b true false) false)")
+$decl t75 $call check_str ("$or is $if a true ($if b true false)",
+  $call dump1 ("$or a $and b c"), "($if a true ($if ($if b ($if c true false) false) true false))")
+
 $decl self_p $call Pa.parse ($call load ("stage1/parser.mpl"))
 $decl n_top  $call Pa.nodes.length (self_p.exprs, 0)
 $decl r1     $call nl ($call concat ("      top-level expressions in parser.mpl: ", $call int_to_str (n_top)))

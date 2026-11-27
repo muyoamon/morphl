@@ -260,7 +260,27 @@ const Parser = struct {
             operands[i] = op;
             span = span.to(op.span);
         }
+        if (keyword == .@"and" or keyword == .@"or") return self.shortCircuit(keyword, span, operands);
         return self.node(span, .{ .form = .{ .keyword = keyword, .operands = operands } });
+    }
+
+    /// `$and a b` and `$or a b` (§2.2) are written as the `$if`s they mean, so nothing after
+    /// the parser knows them: `$if a ($if b true false) false` and `$if a true ($if b true
+    /// false)`. `b` is a condition of its own, which is what makes both operands `Bool` and
+    /// the result `Bool`. `stage1/parser.mpl`'s `short_circuit` writes the same tree.
+    fn shortCircuit(self: *Parser, keyword: Keyword, span: Span, ops: []Node) Error!Node {
+        const b = ops[1];
+        const inner = try self.arena.alloc(Node, 3);
+        inner[0] = b;
+        inner[1] = try self.node(b.span, .{ .bool_lit = true });
+        inner[2] = try self.node(b.span, .{ .bool_lit = false });
+        const test_b = try self.node(b.span, .{ .form = .{ .keyword = .@"if", .operands = inner } });
+        const outer = try self.arena.alloc(Node, 3);
+        outer[0] = ops[0];
+        const short = try self.node(span, .{ .bool_lit = keyword == .@"or" });
+        outer[1] = if (keyword == .@"and") test_b else short;
+        outer[2] = if (keyword == .@"and") short else test_b;
+        return self.node(span, .{ .form = .{ .keyword = .@"if", .operands = outer } });
     }
 
     fn parseOperand(

@@ -185,6 +185,8 @@ $call add_kw ("override",   2, "expr",  "expr", "")
 $call add_kw ("primitives", 0, "",      "",     "")
 $call add_kw ("array",      1, "expr",  "",     "")
 $call add_kw ("derive",     1, "names", "",     "")
+$call add_kw ("and",        2, "expr",  "expr", "")
+$call add_kw ("or",         2, "expr",  "expr", "")
 
 $decl find_kw $func ($decl xs kws.node, $decl n "") $match xs (
   $case {$prop tag "cons"}
@@ -1069,6 +1071,23 @@ $decl derive_left $func ($decl ts L.toks.node) $match ts (
   $case ts false
 )
 
+// `$and a b` and `$or a b` (§2.2) are written as the `$if`s they mean, so nothing after the
+// parser knows them: `$if a ($if b true false) false` and `$if a true ($if b true false)`. `b`
+// is a condition of its own, which makes both operands `Bool` and the result `Bool`. Stage 0's
+// `shortCircuit` writes the same tree.
+$decl short_circuit $func ($decl kw "", $decl a proto_node, $decl b proto_node, $decl line 0,
+                           $decl col 0) {
+  $decl x    $call P.span_of (b)
+  $decl tb   $call n_form ("if", $call nodes.cons (b, $call nodes.cons ($call n_bool (true, x.line,
+                 x.col), $call nodes.cons ($call n_bool (false, x.line, x.col), nodes.nil))),
+                 x.line, x.col)
+  $decl orf  $call eq_str (kw, "or")
+  $decl sh   $call n_bool (orf, line, col)
+  $decl ret  $call n_form ("if", $call nodes.cons (a, $if orf
+                 ($call nodes.cons (sh, $call nodes.cons (tb, nodes.nil)))
+                 ($call nodes.cons (tb, $call nodes.cons (sh, nodes.nil)))), line, col)
+}.ret
+
 // A keyword form reads exactly its own operands — no precedence, no
 // associativity, no separators (§2.2).
 $decl parse_form $func ($decl ps proto_parser) {
@@ -1092,7 +1111,9 @@ $decl parse_form $func ($decl ps proto_parser) {
             ($if ($call eq_int (s.arity, 2))
                 ($call nodes.cons (o1, $call nodes.cons (o2, nodes.nil)))
                 ($call nodes.cons (o1, $call nodes.cons (o2, $call nodes.cons (o3, nodes.nil))))))
-        $decl ret2 $call n_form (t.text, ops, t.line, t.col)
+        $decl ret2 $if ($if ($call eq_str (t.text, "and")) true ($call eq_str (t.text, "or")))
+                       ($call short_circuit (t.text, o1, o2, t.line, t.col))
+                       ($call n_form (t.text, ops, t.line, t.col))
       }.ret2
 }.ret
 

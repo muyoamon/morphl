@@ -154,6 +154,7 @@ pub fn build(b: *std.Build) void {
         .{ .src = "stage1/fixtures/mu_group.mpl", .want = "2143\n" },
         .{ .src = "stage1/fixtures/ref_join.mpl", .want = "387101242\n" },
         .{ .src = "stage1/fixtures/match_scrut.mpl", .want = "6\n" },
+        .{ .src = "stage1/fixtures/short_circuit.mpl", .want = "123451\n" },
         // An intrinsic's option whose payload nothing reads: its members were never
         // interned, and the union came out as two `int64_t`s that `cc` refused.
         .{ .src = "stage1/fixtures/opt_unread.mpl", .want = "86322\n" },
@@ -888,6 +889,15 @@ pub fn build(b: *std.Build) void {
             },
             .count = "errors: 1\n",
             .stage0 = "$derive is outside the bootstrap subset",
+        },
+        // `$and`'s second operand is a condition of its own (§2.2), so it must be `Bool`.
+        .{
+            .src = "stage1/fixtures/short_circuit_int.mpl",
+            .stage1 = &.{
+                "short_circuit_int.mpl:3:19: $if condition must be Bool, found Int",
+            },
+            .count = "errors: 1\n",
+            .stage0 = "$if condition must be Bool, found Int",
         },
         // A field read from its own name is `μX.X`, which unrolls to itself: projecting
         // through it looped for ever (`T.unroll_struct`), where it must be reported.

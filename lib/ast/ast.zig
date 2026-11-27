@@ -4,6 +4,8 @@
 //! here. In particular `$if` is *not* rewritten into `$match` (§2.2 calls it
 //! sugar, but rewriting early would make diagnostics point at code the user
 //! never wrote — see BOOTSTRAP.md §6).
+//! `$and` and `$or` are the exception: §2.2 defines them as the `$if`s the parser writes
+//! (`Parser.shortCircuit`), so no form of either is ever in the tree.
 //!
 //! Two normalizations from §2.3 *are* applied, because they are identities in
 //! the language rather than choices a later stage could make differently:

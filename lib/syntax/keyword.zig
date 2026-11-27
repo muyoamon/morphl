@@ -42,6 +42,8 @@ pub const Keyword = enum {
     primitives,
     array,
     derive,
+    @"and",
+    @"or",
 
     /// The source spelling, including the `$`.
     pub fn text(self: Keyword) []const u8 {
@@ -108,6 +110,8 @@ const signatures = [_]Signature{
     &.{}, // $primitives        (§8: only the target of a projection, `$primitives.concat`)
     &.{.expr}, // $array items     (§8: an array written in place, typed at its first item)
     &.{.names}, // $derive (eq, …)  (DERIVE.md: members generated for the block it stands in)
+    &.{ .expr, .expr }, // $and a b   (§2.2: the parser writes `$if a ($if b true false) false`)
+    &.{ .expr, .expr }, // $or a b    (§2.2: the parser writes `$if a true ($if b true false)`)
 };
 
 /// Maps a keyword's name *without* the `$` to its tag.
@@ -141,6 +145,8 @@ const table = std.StaticStringMap(Keyword).initComptime(.{
     .{ "primitives", .primitives },
     .{ "array", .array },
     .{ "derive", .derive },
+    .{ "and", .@"and" },
+    .{ "or", .@"or" },
 });
 
 pub fn lookup(name_without_dollar: []const u8) ?Keyword {
@@ -167,6 +173,8 @@ test "arities match SPEC.md 2.2" {
     try std.testing.expectEqual(@as(usize, 0), Keyword.primitives.arity());
     try std.testing.expectEqual(@as(usize, 1), Keyword.array.arity());
     try std.testing.expectEqual(@as(usize, 1), Keyword.derive.arity());
+    try std.testing.expectEqual(@as(usize, 2), Keyword.@"and".arity());
+    try std.testing.expectEqual(@as(usize, 2), Keyword.@"or".arity());
 }
 
 test "true and false are not keywords" {
