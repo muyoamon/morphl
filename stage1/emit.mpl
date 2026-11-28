@@ -5699,16 +5699,16 @@ $decl kind_of $func ($decl k "")
 $decl id_before $func ($decl s "", $decl i 0)
   $if ($call lt (i, 0)) false ($call is_idc ($call byte (s, i)))
 // Whether `t` holds `nm` by value: the name, then a space and anything but `*`.
-$decl byval $func ($decl t "", $decl nm "", $decl i 0) {
-  $decl n   $call len (nm)
-  $decl ret $if ($call lt ($call len (t), $call add (i, $call add (n, 2)))) false
-      ($if ($and $call eq_str ($call slice (t, i, $call add (i, n)), nm)
+// No block: the recursive call must stay in tail position (§7.7), since `i` walks every byte
+// of a chunk's text and a frame per byte overflowed stage 0's call depth.
+$decl byval $func ($decl t "", $decl nm "", $decl i 0)
+  $if ($call lt ($call len (t), $call add (i, $call add ($call len (nm), 2)))) false
+      ($if ($and $call eq_str ($call slice (t, i, $call add (i, $call len (nm))), nm)
                  $if ($call id_before (t, $call sub (i, 1))) false
-                     ($if ($call eq_int ($call byte (t, $call add (i, n)), 32))
-                          ($call not ($call eq_int ($call byte (t, $call add (i, $call add (n, 1))),
-                              42))) false))
+                     ($if ($call eq_int ($call byte (t, $call add (i, $call len (nm))), 32))
+                          ($call not ($call eq_int ($call byte (t,
+                              $call add (i, $call add ($call len (nm), 1))), 42))) false))
            true ($call byval (t, nm, $call add (i, 1))))
-}.ret
 $decl needs $func ($decl x proto_dctx, $decl c proto_dent, $decl d 0) {
   $decl e   $call at (x.store, d)
   $decl kc  $call kind_of (c.name)
