@@ -11,12 +11,14 @@ The bootstrap subset is the intersection of two constraints, and every choice be
 
 Requirement 2 is the one that bites. It is why `$union` stays in (recursive AST types need it) even though a dynamic interpreter has no use for it, and why the style rules in §4 are not optional.
 
+**Requirement 1 now binds only the seed commit** (§0 below). Stage 3 is met, so the compiler is built from `bootstrap/mplc.c` and never from stage 0. The subset in §1–§4 describes `stage1/` as it stood at the tag `bootstrap-seed`. Later source may use the whole language, as long as the previous commit's `mplc` compiles it.
+
 ## Stages
 
 | Stage | What it is | Written in | Gate |
 |---|---|---|---|
 | 0 | Lexer, parser, dynamic evaluator, bootstrap root block | Zig 0.16 | Runs every example in `SPEC.md` §12 that fits the subset |
-| 1 | The real compiler: lexer, parser, inference, C backend | morphl (this subset) | Runs under stage 0 |
+| 1 | The real compiler: lexer, parser, inference, C backend | morphl (this subset up to `bootstrap-seed`, the full language after — §0) | Runs under stage 0 (at `bootstrap-seed`) |
 | 2 | Stage 1 compiled by stage 1 under stage 0, via C | morphl | **Met.** Typechecks its own source; binary reproduces stage 1's behavior |
 | 3 | Stage 2 compiling its own source again | morphl | **Met.** Stage 2 and stage 3 output identical byte-for-byte |
 
@@ -34,7 +36,60 @@ Two defects had to go first, both the same shape and neither visible to stage 0'
 
 ---
 
+## 0. After stage 3: the seed
+
+The subset used to be what made the compiler buildable. It isn't anymore: `bootstrap/mplc.c` is committed, `tools/regen.sh` rebuilds it from `stage1/` with the installed `mplc` alone, and nothing in the build runs stage 0 over the compiler. What the subset still decides is what the compiler may be *written in*, and that has real costs, each of which shows up elsewhere in this repository:
+
+- **Nothing is freed** (§1.2, "releasing an allocator"). A self-emit allocates about 1.5 GB, 92% of it garbage. That is also why the language server checks every document in a child process: checking in-process would grow it by every keystroke.
+- **No `$extern`.** Every platform need becomes a root-block builtin, written twice (`builtins.zig` and stage 1), and a name the compiler calls needs CLAUDE.md's two-step bootstrap.
+- **No `std/`.** It is compiled-only, so the compiler keeps hand-written lists and tries, and `drive.mpl` has a JSON reader of its own.
+- **§1.3's patterns, no template bounds, no implicit `$specialize`, no `$const`.**
+
+So the subset is retired for `stage1/`, in place. There is no second source tree. A stage-2 copy written in the full language would be two compilers to maintain, and it would not remove the chain, only move it: the frozen stage 1 would have to compile it, and the first feature it lacked would need an intermediate step anyway.
+
+### 0.1 The seed and the from-scratch path
+
+- **The seed is `bootstrap/mplc.c`.** Each commit's must be produced by the previous commit's `mplc` from the commit's own `stage1/`. That is the rule `tools/regen.sh` and `zig build test`'s byte-for-byte check already enforce, so nothing new is needed for ordinary work.
+- **`bootstrap-seed` tags the last commit whose `stage1/` keeps §1.** From nothing but Zig and a C compiler: stage 0 at that tag emits `stage1/mplc.mpl` with `morphlc --run stage1/emit_c.mpl` (3m19s and 1.4 GB under the 3 GB cap, ReleaseFast, 2026-11-27), `cc` gives `mplc`, and that `mplc` must reproduce the tag's `bootstrap/mplc.c` byte for byte. Checked at the tag: stage 0's C *is* the committed C, and its binary reproduces it. **The first attempt failed**: `emit.mpl`'s `byval` had recursed inside a block since `f9aac01`, a frame per byte of a chunk, past stage 0's 5,000-call limit, while the compiled `mplc`'s 8 MB stack never noticed. The path had been broken for a week, unseen. That is the argument for running it periodically.
+- **Later commits are reached by walking forward.** At each commit that changes `bootstrap/mplc.c`, the previous step's binary compiles that commit's `stage1/mplc.mpl` (two rounds, as in a regeneration), and the result must equal the committed C. A walk that matches at every step is the evidence a seed miscompile has not carried itself forward. Once the source uses features stage 0 lacks, that is the only check that catches one. `tools/reseed.sh` (to be written) does the walk. Run it before a release and after any change to how names or code are emitted, not on every commit. At ~65s a step it costs about an hour per 55 seed changes.
+- **A walk that fails is a finding, not an obstacle.** It means some commit's C was not what its predecessor produced from its source: a hand edit, a stale `mplc`, or a nondeterminism. Bisect along the walk.
+
+### 0.2 What stage 0 still is
+
+Frozen, as the Stages paragraph says ("the Zig code stops growing"): a new language feature lands in stage 1 only, and stage 0 refuses it, as it already refuses `$extern` and `Float`. It remains:
+
+- **the fixture oracle.** `test-run0`, `tools/sweep.sh` and `tools/fuzz.sh` run fixtures, which are independent programs and keep to whatever subset they choose. `test-reject`'s stage-0 refusals stay too.
+- **the first link of the from-scratch path**, at `bootstrap-seed` only.
+
+What it stops being:
+
+- **the authority on the compiler's own source.** CLAUDE.md's "stage 0 via `emit_c.mpl` always reads current source and is the authority" holds for fixture-sized inputs. For the compiler's source it lasts only until the first graduated feature: after that stage 0 cannot load `stage1/` at all.
+- **the runner of the stage-1 suites.** `test-stage1` is retired with the first graduated feature, and `test-compiled-suites` becomes the suite step. The two already agree on every check count.
+
+### 0.3 Graduating a feature
+
+One feature per commit, each through the ordinary regeneration:
+
+1. **The committed `mplc` must already compile it correctly.** A fixture exercising the feature goes in first, in `test-emit` and `test-split`. A miscompile in a feature the compiler then uses on itself may still reach a fixed point. The fixed-point check proves only that a compiler reproduces itself, not that the compiler is right.
+2. **Use it, regenerate (`tools/regen.sh`), check the second and third rounds agree.** This is the keyword rule from CLAUDE.md, generalised: support lands, a regeneration installs it, and only then is it used.
+3. **Delete the workaround it replaces in the same commit.** For example, a root-block builtin the compiler no longer calls, or a hand-written structure `std` now provides. Otherwise the subset survives as dead weight.
+
+Suggested order, by what each buys:
+
+| | Feature | Buys |
+|---|---|---|
+| 1 | `$free` and allocators (§7.6) | the compiler's memory: per-phase or per-function release of what PERF.md measured as 92% garbage; the language server could check in-process |
+| 2 | `$extern`, through `std/io` | platform access without root-block builtins, so no more two-step bootstraps for `run`, `exit`, `list_dir`-style names |
+| 3 | `std` containers (`std/vec`, `std/map`) | the hand-written lists and tries, and with them the cons-cell share of allocation |
+| 4 | template bounds, implicit `$specialize`, full patterns, `$const` | shorter source; mostly ergonomics |
+
+**Memory caps and the `ulimit` rules stay** for the compiled compiler (CLAUDE.md). Graduation changes what the compiler is written in, not how it fails.
+
+---
+
 ## 1. Forms
+
+*§1–§4 describe `stage1/` at `bootstrap-seed` (§0). They bind fixtures that must run under stage 0, and no longer the compiler's source.*
 
 ### 1.1 In the subset
 
