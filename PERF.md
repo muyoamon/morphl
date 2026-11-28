@@ -3659,3 +3659,41 @@ Peaks are a systemd scope's (`MemoryMax=7G`), as `journalctl` reports them on ex
 the gap to the unsafe 660 MB is probably `μ`s that are one type but differ in a placeholder's
 number, which `same_full` keeps apart. That is unmeasured: count `vntable`'s hits and misses
 before trying to close it.
+
+## The first `$free`s: a self-emit's peak 1,428 MB → 1,299 MB, −9% (2026-11-28)
+
+The first graduated feature (BOOTSTRAP §0.3). Prelude's `list` gained `rev_free (xs, acc)`
+and `free (xs)` (`4084458`): each cell is released as it is read, through `raw_free` of
+`box_ptr (xs.tail)`, as `std/list` does it, since `$free` takes only a name bound from its own
+`$alloc`. They are sound only where nothing else holds the list or any suffix of it, so each
+use below is a list its function built itself, from `nil`. `list_rev_free.mpl` is the fixture,
+under a 20 MB cap that `reverse` overflows.
+
+Peak RSS of `mplc stage1/mplc.mpl` (`getrusage`'s `ru_maxrss`), the committed binary and the
+changed one interleaved, both compiling the same source and emitting identical C. The
+before-figures drift by a megabyte or two between rows because each row's source moved:
+
+| commit | change | peak before | peak after |
+|---|---|---|---|
+| `22c4cfc` | `lexer.tokenize` orders its tokens with `rev_free` | 1,428 MB | 1,403 MB |
+| `4b91deb` | `verify`'s merge sort gives back each run it merges, and the sorted list | 1,404 MB | **1,313 MB** |
+| `d5b7466` | `lower_call` frees the argument types it never reads; `finish_raws` orders with `rev_free` | 1,315 MB | 1,299 MB |
+
+Time did not move (4.35–4.41s each side). Each was also checked under ASan and UBSan, with
+`ulimit -s 2000000` because ASan's frames overflow 8 MB, and the C those builds emitted was
+byte-identical. `verify` is the big one because its working set is all garbage once it
+answers: the node indices it sorts are the whole program's.
+
+**Tried and dropped: `append_exprs`.** Its backwards copy of `xs` is its own and could be
+released as it is read. Peak stayed at 1,299 MB in three runs each, since `ys` is nearly
+always empty (the 2026-11-08 change already skips that case) and otherwise a few cells. So
+the 2026-11-05 list of `reverse` callers is used up: `verify.merge`, `lexer.tokenize` and
+`lower_args` are done, and `append_exprs` is nothing now.
+
+What is left is not temporaries. A self-emit's peak is still about five times the live set
+measured earlier (~257 MB), because the garbage that remains belongs to structures that
+outlive the function that built them. Measure what is live at the peak (the Boehm method,
+"Where the compiled compiler's memory goes") before choosing between release by phase and
+release by owner. One constraint for the by-phase route: a list cell's `$alloc` draws on the
+`allocator` in prelude's lexical scope, which is the root. A phase cannot route its cells
+to an arena without passing an allocator through the templates.
