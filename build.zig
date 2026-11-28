@@ -454,6 +454,9 @@ pub fn build(b: *std.Build) void {
         // reach §8's raw memory, which stage 0 leaves out of the subset.
         .{ .src = "stage1/fixtures/arena.mpl", .want = "50511058200320\n", .stage0 = false },
         .{ .src = "stage1/fixtures/alloc_free.mpl", .want = "1\n", .stage0 = false },
+        // The prelude's `list.rev_free` and `free`, the compiler's first freeing (BOOTSTRAP
+        // §0.3): a million cells given back, under the cap below. Stage 0 has no raw memory.
+        .{ .src = "stage1/fixtures/list_rev_free.mpl", .want = "2000100\n", .stage0 = false },
         // An alias of a marker-typed intrinsic is the intrinsic, a module's included.
         .{ .src = "stage1/fixtures/ffi_alias.mpl", .want = "185\n", .stage0 = false },
         // §4.16 with a C prototype in the symbol: libc bound directly, an `int` result
@@ -531,10 +534,11 @@ pub fn build(b: *std.Build) void {
                 test_step.dependOn(&arun.step);
 
                 // §7.6's point, measured: `frame.mpl`'s 2,000,000 cells fit in one local and
-                // `alloc_free.mpl`'s million are each released, so both run in a cap that
-                // the cells they make, unreleased, could not meet.
+                // `alloc_free.mpl`'s and `list_rev_free.mpl`'s million are each released, so
+                // all three run in a cap that the cells they make, unreleased, could not meet.
                 if (std.mem.eql(u8, fixture.src, "stage1/fixtures/frame.mpl") or
-                    std.mem.eql(u8, fixture.src, "stage1/fixtures/alloc_free.mpl"))
+                    std.mem.eql(u8, fixture.src, "stage1/fixtures/alloc_free.mpl") or
+                    std.mem.eql(u8, fixture.src, "stage1/fixtures/list_rev_free.mpl"))
                 {
                     const capped = b.addSystemCommand(&.{ "sh", "-c", "ulimit -v 20000; exec \"$0\"" });
                     capped.addFileArg(bin);
@@ -1223,6 +1227,8 @@ pub fn build(b: *std.Build) void {
             // `mpl_req.c` is a program's code one module asked of another — a template
             // instance, a block member lowered on projection, a wrapper (INCREMENTAL.md).
             .{ .src = "stage1/fixtures/import.mpl", .want = "57\n", .mods = &.{ "import_util", "mpl_req" } },
+            // The prelude's `list.rev_free`, its instance at `Int` asked for by the entry (`mpl_req.c`).
+            .{ .src = "stage1/fixtures/list_rev_free.mpl", .want = "2000100\n", .mods = &.{ "prelude", "mpl_req" } },
             // §3.3's effects, which is what per-module initialisers are for: each
             // module runs its own, in §4.10's order, and the answer pins the order.
             // Three outputs, not two: `effect_util` imports the prelude, so that is a

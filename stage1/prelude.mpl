@@ -9,6 +9,11 @@
 // §8's operations that allocate a string, reached through `$primitives` (TEXT.md).
 $decl concat_all $primitives.concat_all
 $decl array      $primitives.array
+// §8's raw memory, for giving a list's cells back (`list.rev_free`). The first freeing in the
+// compiler's own source, so past BOOTSTRAP §1's subset (§0.3): stage 0 refuses to call
+// `raw_free`, which only the compiled compiler does.
+$decl box_ptr    $primitives.box_ptr
+$decl raw_free   $primitives.raw_free
 
 // An example of `Bool`, for parameters that accept either tag.
 //
@@ -86,6 +91,28 @@ $decl list $template T {
     $case {$prop tag "cons"} $call reverse (xs.tail, $call cons (xs.head, acc)),
     $case xs acc
   )
+
+  // `xs` reversed in front of `acc`, as `reverse`, its cells given back as they are read: how
+  // a list built newest first is put in order without keeping the backwards copy (PERF.md:
+  // `reverse` made 4.8M of a self-emit's 11.6M cells). Each tail is an `$alloc` written by
+  // `cons`, so the root's, and it is released through §8's raw memory since `$free` takes only
+  // a name bound from its own `$alloc` (§7.6) — `std/list`'s `rev_free`, which this is. The
+  // elements are not freed, and **nothing may hold `xs` or any suffix of it**: a list consed
+  // onto `xs` shares every cell. A list is a value, so its first cell is the caller's.
+  $prop rev_free $func ($decl xs node, $decl acc node) $match xs (
+    $case {$prop tag "cons"}
+      $call rev_free_at ($call val (xs.tail), $call box_ptr (xs.tail), $call cons (xs.head, acc)),
+    $case xs acc
+  )
+  // The next cell read out of the storage at `a` before it goes.
+  $prop rev_free_at $func ($decl xs node, $decl a 0, $decl acc node)
+    $do ($call raw_free (a)) ($call rev_free (xs, acc))
+  // Every cell of `xs` given back, on the same terms.
+  $prop free $func ($decl xs node) $match xs (
+    $case {$prop tag "cons"} $call free_at ($call val (xs.tail), $call box_ptr (xs.tail)),
+    $case xs ()
+  )
+  $prop free_at $func ($decl xs node, $decl a 0) $do ($call raw_free (a)) ($call free (xs))
 
   // Out of range is a bug, not an expected failure, so it panics (§4.15:
   // "Expected failures are values; bugs panic").
