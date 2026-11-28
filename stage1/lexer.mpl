@@ -399,10 +399,12 @@ $decl scan $func ($decl cu proto_cursor, $decl acc toks.node)
                 ($call toks.cons ($call token ("eof", "", 0, cu.line, cu.col), acc))
                 ($call scan (cu, $call toks.cons ($call next_token (cu), acc)))))
 
+// `rev` is `scan`'s own conses and nothing else holds it, so its cells are given back as the
+// ordered list is built (`rev_free`): every token in the program, twice over, otherwise.
 $decl tokenize $func ($decl s "") {
   $decl cu  $call cursor (s)
   $decl rev $call scan (cu, toks.nil)
-  $decl ret $call toks.reverse (rev, toks.nil)
+  $decl ret $call toks.rev_free (rev, toks.nil)
 }.ret
 
 // Lexing never stops at the first error: a bad token is reported as `invalid`
