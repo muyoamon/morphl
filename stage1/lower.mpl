@@ -2520,8 +2520,10 @@ $decl finish_raws $func ($decl st proto_lst, $decl rs lres_list.node, $decl xs P
     $decl ret $call finish_raws (st, $call lres_list.val (rs.tail), $call nodes_rest (xs),
                   $call ps_tail (ps), $call IR.exprs.cons (r.ir, acc), $call T.tys.cons (r.ty, tys))
   }.ret,
-  $case rs ($call args_res ($call IR.exprs.reverse (acc, IR.exprs.nil),
-                            $call T.tys.reverse (tys, T.tys.nil)))
+  // Both accumulators are this walk's own, from `nil` at each caller, so the backwards
+  // copies are given back as they are read (`rev_free`).
+  $case rs ($call args_res ($call IR.exprs.rev_free (acc, IR.exprs.nil),
+                            $call T.tys.rev_free (tys, T.tys.nil)))
 )
 
 $decl over_vals $func ($decl st proto_lst, $decl rs lres_list.node, $decl acc IR.exprs.node,
@@ -5758,6 +5760,9 @@ $decl lower_call $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
   $decl ty   $call result_of (f.ty)
   $decl fck  $call check_freed (st, e, f.ty, xs, 0)
   $decl na   $call IR.exprs.length (as.irs, 0)
+  // The arguments' types are read nowhere here, and both producers build them fresh
+  // (`lower_args`, `finish_raws`), so they are given back: a cell per argument per call.
+  $decl gat  $call T.tys.free (as.tys)
   // A short call to a local function lowers the omitted defaults here, in the callee's
   // scope as this frame sees it (`ldef_ent`, `src_env`), and passes every argument.
   $decl np   $call T.tys.length (ps, 0)
