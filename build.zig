@@ -62,32 +62,6 @@ pub fn build(b: *std.Build) void {
     style_step.dependOn(&style_run.step);
     test_step.dependOn(&style_run.step);
 
-    // Stage 1's own tests, written in morphl and run by stage 0 (`runner`, ReleaseSafe
-    // unless asked otherwise). They read their own source by path, so the run has to
-    // happen from the build root.
-    const stage1_step = b.step("test-stage1", "Run stage 1's morphl tests under stage 0");
-    for ([_][]const u8{
-        "stage1/lexer_test.mpl",
-        "stage1/parser_test.mpl",
-        "stage1/types_test.mpl",
-        "stage1/infer_test.mpl",
-        "stage1/ir_test.mpl",
-        "stage1/lower_test.mpl",
-        "stage1/emit_test.mpl",
-        "stage1/compiler_test.mpl",
-    }) |suite| {
-        const suite_run = b.addRunArtifact(runner);
-        suite_run.addArgs(&.{ "--run", suite });
-        suite_run.setCwd(b.path("."));
-        suite_run.expectExitCode(0);
-        // The suite reads its `.mpl` sources at *run* time, so the build graph
-        // does not know they are inputs and would serve a cached success after
-        // stage 1 changed. These are tests; running them every time is right.
-        suite_run.has_side_effects = true;
-        stage1_step.dependOn(&suite_run.step);
-        test_step.dependOn(&suite_run.step);
-    }
-
     // The round trip stage 2 will need: morphl → C → binary → the right answer.
     // Compiled at -O0 on purpose, so that a tail call surviving as a call would
     // overflow rather than be optimised into a loop behind our backs — the loop
@@ -111,7 +85,18 @@ pub fn build(b: *std.Build) void {
     mplc_cc.addFileArg(b.path("bootstrap/mplc.c"));
     stage2_step.dependOn(&b.addInstallBinFile(mplc_bin, "mplc").step);
 
-    const s2_step = b.step("test-stage2", "mplc against stage 0, and the committed C against itself");
+    // Stage 1's drivers, compiled (BOOTSTRAP §0.2). Stage 0 stopped being able to load the
+    // compiler's source at the first feature graduated past the bootstrap subset, so every
+    // step that ran a driver under it runs one of these: the *current* `stage1/` compiled by
+    // the committed `mplc`, which is what stage 0 interpreting it used to mean.
+    const drv_emit_c = compiledDriver(b, mplc_bin, "stage1/emit_c.mpl");
+    const drv_opt_c = compiledDriver(b, mplc_bin, "stage1/opt_c.mpl");
+    const drv_typecheck = compiledDriver(b, mplc_bin, "stage1/typecheck.mpl");
+    const drv_lower_dump = compiledDriver(b, mplc_bin, "stage1/lower_dump.mpl");
+    const drv_emit_one = compiledDriver(b, mplc_bin, "stage1/emit_one.mpl");
+    const drv_iface_dump = compiledDriver(b, mplc_bin, "stage1/iface_dump.mpl");
+
+    const s2_step = b.step("test-stage2", "mplc against the current stage1/, and the committed C against itself");
 
     const emit_step = b.step("test-emit", "Compile each fixture to C, build it, run it");
     const run0_step = b.step("test-run0", "Run each fixture under stage 0 and check it answers as compiled");
@@ -486,8 +471,9 @@ pub fn build(b: *std.Build) void {
         // `emit_c` must be right on unoptimised input; a pass may not change
         // what the program means, so `opt_c` must agree with it.
         for ([_][]const u8{ "stage1/emit_c.mpl", "stage1/opt_c.mpl" }) |driver| {
-            const emit_run = b.addRunArtifact(runner);
-            emit_run.addArgs(&.{ "--run", driver, fixture.src });
+            const emit_run = std.Build.Step.Run.create(b, b.fmt("{s} {s}", .{ driver, fixture.src }));
+            emit_run.addFileArg(if (std.mem.eql(u8, driver, "stage1/emit_c.mpl")) drv_emit_c else drv_opt_c);
+            emit_run.addArg(fixture.src);
             emit_run.setCwd(b.path("."));
             // Same reason as above: the compiler is stage-1 source read at run
             // time, so a cached run would compile the previous compiler.
@@ -509,11 +495,11 @@ pub fn build(b: *std.Build) void {
 
             if (std.mem.eql(u8, driver, "stage1/emit_c.mpl")) {
                 // The strongest check in the project, and cheap enough to make routine
-                // over every fixture: two executions of the same stage-1 source — this
-                // one interpreted by stage 0, and `mplc`, compiled from the committed C —
-                // must agree on every byte. A difference is the committed backend lagging
-                // `stage1/` (regenerate it) or an interpreter and its compiled form
-                // disagreeing on one program, which is a bug in one of them. A fixture
+                // over every fixture: two compilations of stage-1 source — this one the
+                // current `stage1/` (`emit_c.mpl`, compiled), and `mplc`, compiled from the
+                // committed C — must agree on every byte. A difference is the committed
+                // backend lagging `stage1/`: regenerate it. (Stage 0 interpreted this side
+                // until BOOTSTRAP §0.2 retired it from the compiler's source.) A fixture
                 // emits no diagnostics (`emit_c.mpl` would print them ahead of the C),
                 // which is also what lets `cc` compile `c_file` above. (`test-stage2`)
                 const by_mplc = std.Build.Step.Run.create(b, "mplc emits the fixture");
@@ -584,8 +570,9 @@ pub fn build(b: *std.Build) void {
     const panic_step = b.step("test-panic", "Check Int overflow and division by zero panic in both stages");
     {
         const src = "stage1/fixtures/overflow.mpl";
-        const emit_run = b.addRunArtifact(runner);
-        emit_run.addArgs(&.{ "--run", "stage1/emit_c.mpl", src });
+        const emit_run = std.Build.Step.Run.create(b, "emit_c");
+        emit_run.addFileArg(drv_emit_c);
+        emit_run.addArg(src);
         emit_run.setCwd(b.path("."));
         emit_run.has_side_effects = true;
         const c_file = emit_run.captureStdOut(.{ .basename = "out.c" });
@@ -627,8 +614,9 @@ pub fn build(b: *std.Build) void {
         // which C buffers and `abort` drops, so the runtime flushes first.
         {
             const psrc = "stage1/fixtures/panic_out.mpl";
-            const pemit = b.addRunArtifact(runner);
-            pemit.addArgs(&.{ "--run", "stage1/emit_c.mpl", psrc });
+            const pemit = std.Build.Step.Run.create(b, "emit_c");
+            pemit.addFileArg(drv_emit_c);
+            pemit.addArg(psrc);
             pemit.setCwd(b.path("."));
             pemit.has_side_effects = true;
             const pc = pemit.captureStdOut(.{ .basename = "out.c" });
@@ -657,8 +645,9 @@ pub fn build(b: *std.Build) void {
         // no deferral runs, compiled and under stage 0; a code outside 0..255 panics in both.
         {
             const xsrc = "stage1/fixtures/exit.mpl";
-            const xemit = b.addRunArtifact(runner);
-            xemit.addArgs(&.{ "--run", "stage1/emit_c.mpl", xsrc });
+            const xemit = std.Build.Step.Run.create(b, "emit_c");
+            xemit.addFileArg(drv_emit_c);
+            xemit.addArg(xsrc);
             xemit.setCwd(b.path("."));
             xemit.has_side_effects = true;
             const xc = xemit.captureStdOut(.{ .basename = "out.c" });
@@ -699,8 +688,9 @@ pub fn build(b: *std.Build) void {
         // §8's `$primitives.to_u8` outside 0..255, compiled only: stage 0 has no byte type.
         {
             const bsrc = "stage1/fixtures/byte_range.mpl";
-            const bemit = b.addRunArtifact(runner);
-            bemit.addArgs(&.{ "--run", "stage1/emit_c.mpl", bsrc });
+            const bemit = std.Build.Step.Run.create(b, "emit_c");
+            bemit.addFileArg(drv_emit_c);
+            bemit.addArg(bsrc);
             bemit.setCwd(b.path("."));
             bemit.has_side_effects = true;
             const bc = bemit.captureStdOut(.{ .basename = "out.c" });
@@ -1171,8 +1161,9 @@ pub fn build(b: *std.Build) void {
             .stage0 = null,
         },
     }) |bad| {
-        const s1 = b.addRunArtifact(runner);
-        s1.addArgs(&.{ "--run", bad.driver, bad.src });
+        const s1 = std.Build.Step.Run.create(b, b.fmt("{s} {s}", .{ bad.driver, bad.src }));
+        s1.addFileArg(if (std.mem.eql(u8, bad.driver, "stage1/lower_dump.mpl")) drv_lower_dump else drv_typecheck);
+        s1.addArg(bad.src);
         s1.addArgs(bad.args);
         s1.setCwd(b.path("."));
         s1.has_side_effects = true;
@@ -1367,15 +1358,16 @@ pub fn build(b: *std.Build) void {
     // `prelude.c` from outside prelude. `test-split` cannot see this (it only asks
     // whether the program links) and neither can `test-emit` (it concatenates).
     //
-    // Under stage 0, not `mplc`, because it is `stage1/` that is being checked and a
-    // committed binary predates the change by construction.
+    // Through `emit_one.mpl` compiled from the current `stage1/`, not through `mplc`,
+    // because it is `stage1/` that is being checked and a committed binary predates the
+    // change by construction.
     const stable_step = b.step("test-stable", "One module, three programs, identical output");
     {
         var outs: [3]std.Build.LazyPath = undefined;
         for ([_][]const u8{ "stable_a", "stable_b", "stable_c" }, 0..) |name, i| {
             const one = std.Build.Step.Run.create(b, b.fmt("emit prelude.c for {s}", .{name}));
-            one.addFileArg(runner.getEmittedBin());
-            one.addArgs(&.{ "--run", "stage1/emit_one.mpl", b.fmt("stage1/fixtures/{s}.mpl", .{name}), "prelude.c" });
+            one.addFileArg(drv_emit_one);
+            one.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "prelude.c" });
             one.setCwd(b.path("."));
             one.has_side_effects = true;
             outs[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.prelude.c", .{name}) });
@@ -1399,8 +1391,8 @@ pub fn build(b: *std.Build) void {
         var fouts: [2]std.Build.LazyPath = undefined;
         for ([_][]const u8{ "stable_fa", "stable_fb" }, 0..) |name, i| {
             const one = std.Build.Step.Run.create(b, b.fmt("emit stable_ffi.c for {s}", .{name}));
-            one.addFileArg(runner.getEmittedBin());
-            one.addArgs(&.{ "--run", "stage1/emit_one.mpl", b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_ffi.c" });
+            one.addFileArg(drv_emit_one);
+            one.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_ffi.c" });
             one.setCwd(b.path("."));
             one.has_side_effects = true;
             fouts[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.stable_ffi.c", .{name}) });
@@ -1416,8 +1408,8 @@ pub fn build(b: *std.Build) void {
         var touts: [2]std.Build.LazyPath = undefined;
         for ([_][]const u8{ "stable_ta", "stable_tb" }, 0..) |name, i| {
             const one = std.Build.Step.Run.create(b, b.fmt("emit stable_trait.c for {s}", .{name}));
-            one.addFileArg(runner.getEmittedBin());
-            one.addArgs(&.{ "--run", "stage1/emit_one.mpl", b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_trait.c" });
+            one.addFileArg(drv_emit_one);
+            one.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_trait.c" });
             one.setCwd(b.path("."));
             one.has_side_effects = true;
             touts[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.stable_trait.c", .{name}) });
@@ -1433,8 +1425,8 @@ pub fn build(b: *std.Build) void {
         var couts: [2]std.Build.LazyPath = undefined;
         for ([_][]const u8{ "stable_ca", "stable_cb" }, 0..) |name, i| {
             const one = std.Build.Step.Run.create(b, b.fmt("emit stable_ctor.c for {s}", .{name}));
-            one.addFileArg(runner.getEmittedBin());
-            one.addArgs(&.{ "--run", "stage1/emit_one.mpl", b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_ctor.c" });
+            one.addFileArg(drv_emit_one);
+            one.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_ctor.c" });
             one.setCwd(b.path("."));
             one.has_side_effects = true;
             couts[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.stable_ctor.c", .{name}) });
@@ -1472,8 +1464,9 @@ pub fn build(b: *std.Build) void {
     {
         var ids: [2]std.Build.LazyPath = undefined;
         for ([_][]const u8{ "iface_c", "iface_d" }, 0..) |name, i| {
-            const dump = b.addRunArtifact(runner);
-            dump.addArgs(&.{ "--run", "stage1/iface_dump.mpl", b.fmt("stage1/fixtures/{s}.mpl", .{name}), "M" });
+            const dump = std.Build.Step.Run.create(b, b.fmt("iface_dump {s}", .{name}));
+            dump.addFileArg(drv_iface_dump);
+            dump.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "M" });
             dump.setCwd(b.path("."));
             dump.has_side_effects = true;
             ids[i] = dump.captureStdOut(.{ .basename = b.fmt("{s}.id", .{name}) });
@@ -2129,6 +2122,9 @@ pub fn build(b: *std.Build) void {
     // else would say so. It is the suite's final section's line, so a new section at
     // the end of a suite means updating it here.
     const compiled_step = b.step("test-compiled-suites", "Compile each stage-1 suite with mplc and run it");
+    // They ran under stage 0 as `test-stage1` until the first feature past the bootstrap
+    // subset (BOOTSTRAP §0.2), which stage 0 cannot load; the name is kept for these.
+    b.step("test-stage1", "Run stage 1's morphl suites (compiled, as test-compiled-suites)").dependOn(compiled_step);
     for ([_]struct { src: []const u8, last: []const u8 }{
         .{ .src = "stage1/lexer_test.mpl", .last = "all lexer tests passed\n" },
         .{ .src = "stage1/parser_test.mpl", .last = "all parser tests passed\n" },
@@ -2142,6 +2138,7 @@ pub fn build(b: *std.Build) void {
         const emit = std.Build.Step.Run.create(b, "mplc emits the suite");
         emit.addFileArg(mplc_bin);
         emit.addArg(suite.src);
+        emit.addArgs(&.{ "-W", "no-main=off" });
         emit.setCwd(b.path("."));
         emit.has_side_effects = true;
         const c_file = emit.captureStdOut(.{ .basename = "suite.c" });
@@ -2199,6 +2196,7 @@ pub fn build(b: *std.Build) void {
         const emit = std.Build.Step.Run.create(b, "mplc emits tyio_test");
         emit.addFileArg(mplc_bin);
         emit.addArg("stage1/tyio_test.mpl");
+        emit.addArgs(&.{ "-W", "no-main=off" });
         emit.setCwd(b.path("."));
         emit.has_side_effects = true;
         const c_file = emit.captureStdOut(.{ .basename = "tyio_test.c" });
@@ -2247,6 +2245,49 @@ const Stage0 = struct { exe: *std.Build.Step.Compile, mods: [7]*std.Build.Module
 // Stage 0's module graph and executable at one optimisation level. Built twice when the
 // build is Debug: once as asked, for the installed binary and the Zig unit tests, and once
 // ReleaseSafe, for the steps that run morphl (`runner`).
+// A stage-1 driver compiled by `mplc` (BOOTSTRAP §0.2). A driver does its work at the top
+// level, which a compiled program runs from `mpl_init`, and has no `main` — so, as the
+// compiled suites do, a `main.c` includes the emitted C and runs `mpl_init`. At -O1: -O0
+// overflows the default stack, since only an optimising `cc` makes a C sibling call a jump.
+fn compiledDriver(b: *std.Build, mplc_bin: std.Build.LazyPath, src: []const u8) std.Build.LazyPath {
+    const emit = std.Build.Step.Run.create(b, b.fmt("mplc emits {s}", .{src}));
+    emit.addFileArg(mplc_bin);
+    emit.addArg(src);
+    // Having no `main` is the point, so mplc's warning about it is off.
+    emit.addArgs(&.{ "-W", "no-main=off" });
+    emit.setCwd(b.path("."));
+    // The driver is stage-1 source read at run time, so the graph cannot see it change.
+    emit.has_side_effects = true;
+    const c_file = emit.captureStdOut(.{ .basename = "driver.c" });
+    const wf = b.addWriteFiles();
+    _ = wf.addCopyFile(c_file, "driver.c");
+    const main_c = wf.add("main.c", "#include \"driver.c\"\n" ++ compiled_main);
+    const cc = b.addSystemCommand(&.{ "cc", "-O1", "-w", "-o" });
+    const bin = cc.addOutputFileArg(std.fs.path.stem(src));
+    cc.addFileArg(main_c);
+    return bin;
+}
+
+// The `main` and the runtime's shared state for a program `mplc` emitted without one: the
+// definitions the backend writes only beside a real `main` (`runtime_state`).
+const compiled_main =
+    \\int mpl_argc = 0;
+    \\char **mpl_argv = 0;
+    \\mpl_fin *mpl_fins = 0;
+    \\int64_t mpl_nfins = 0;
+    \\int64_t mpl_capfins = 0;
+    \\mpl_fun *mpl_exits = 0;
+    \\int64_t mpl_nexits = 0;
+    \\int64_t mpl_capexits = 0;
+    \\int main(int argc, char **argv) {
+    \\  mpl_argc = argc;
+    \\  mpl_argv = argv;
+    \\  mpl_init();
+    \\  return 0;
+    \\}
+    \\
+;
+
 fn stage0(b: *std.Build, target: std.Build.ResolvedTarget,
           optimize: std.builtin.OptimizeMode) Stage0 {
     // Stage 0 front end. Dependencies run one way:

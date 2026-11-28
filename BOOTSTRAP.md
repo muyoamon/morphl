@@ -64,7 +64,7 @@ Frozen, as the Stages paragraph says ("the Zig code stops growing"): a new langu
 What it stops being:
 
 - **the authority on the compiler's own source.** CLAUDE.md's "stage 0 via `emit_c.mpl` always reads current source and is the authority" holds for fixture-sized inputs. For the compiler's source it lasts only until the first graduated feature: after that stage 0 cannot load `stage1/` at all.
-- **the runner of the stage-1 suites.** `test-stage1` is retired with the first graduated feature, and `test-compiled-suites` becomes the suite step. The two already agree on every check count.
+- **the runner of the stage-1 suites and drivers.** Every `zig build` step that ran `stage1/` under stage 0 now runs it compiled: the suites as `test-compiled-suites` (`test-stage1` is kept as its alias; the two agreed on every check count), and `emit_c`, `opt_c`, `typecheck`, `lower_dump`, `emit_one` and `iface_dump` as binaries the committed `mplc` compiles from the current source (`compiledDriver` in `build.zig`). This landed before the first graduated feature, so nothing in `zig build test` loads the compiler's source into stage 0.
 
 ### 0.3 Graduating a feature
 
