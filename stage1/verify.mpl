@@ -43,6 +43,9 @@ $decl IR $import "ir"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
 $decl array      $primitives.array
+// §8's raw memory, for the sort's cells (`merge_at`, `mpass_at`).
+$decl box_ptr    $primitives.box_ptr
+$decl raw_free   $primitives.raw_free
 
 $decl not P.not
 
@@ -140,33 +143,49 @@ $decl ilists $specialize P.list IR.ints.node
 // other way round, which is what the next round merges — nothing is reversed. What is
 // left of whichever run survives is pushed onto it in order (that is what `reverse`
 // does).
+//
+// Every run is the sort's own — `runs` builds them from fresh cells and each round's are the
+// last round's merged — so a run's cells are given back as they are read: the cell holding the
+// rest, at `addr`, once the rest has been read out of it (`merge_at`, `rev_free`). A run's first
+// cell is a value, held by the cell of the list of runs it came from, which `mpass` gives back.
+$fwd merge_rev
+$decl merge_at $func ($decl a IR.ints.node, $decl b IR.ints.node, $decl addr 0,
+                      $decl acc IR.ints.node, $decl desc P.boolean)
+  $do ($call raw_free (addr)) ($call merge_rev (a, b, acc, desc))
 $decl merge_rev $func ($decl a IR.ints.node, $decl b IR.ints.node, $decl acc IR.ints.node,
                        $decl desc P.boolean)
   $match a (
     $case {$prop tag "cons"} $match b (
       $case {$prop tag "cons"}
         $if ($if desc ($call lt (a.head, b.head)) ($call lt (b.head, a.head)))
-            ($call merge_rev (a, $call IR.ints.val (b.tail), $call IR.ints.cons (b.head, acc),
-                 desc))
-            ($call merge_rev ($call IR.ints.val (a.tail), b, $call IR.ints.cons (a.head, acc),
-                 desc)),
-      $case b ($call IR.ints.reverse (a, acc))),
-    $case a ($call IR.ints.reverse (b, acc))
+            ($call merge_at (a, $call IR.ints.val (b.tail), $call box_ptr (b.tail),
+                 $call IR.ints.cons (b.head, acc), desc))
+            ($call merge_at ($call IR.ints.val (a.tail), b, $call box_ptr (a.tail),
+                 $call IR.ints.cons (a.head, acc), desc)),
+      $case b ($call IR.ints.rev_free (a, acc))),
+    $case a ($call IR.ints.rev_free (b, acc))
   )
 
 // One bottom-up round: merge the runs pairwise. `pend` holds a run waiting for
 // its partner, which is a pair of arguments rather than a look at `ls.tail` —
 // matching on a boxed tail needs a block, and a block here would cost a frame
 // per run (§7.7: a call inside a block is never in tail position). A run left
-// without one is reversed, so every run of the next round faces the same way.
+// without one is reversed, so every run of the next round faces the same way. The list of
+// runs is the sort's own too, so its cells go as `merge_rev`'s do (`mpass_at`).
+$fwd mpass
+$decl mpass_at $func ($decl ls ilists.node, $decl addr 0, $decl pend IR.ints.node,
+                      $decl has P.boolean, $decl desc P.boolean, $decl acc ilists.node)
+  $do ($call raw_free (addr)) ($call mpass (ls, pend, has, desc, acc))
 $decl mpass $func ($decl ls ilists.node, $decl pend IR.ints.node, $decl has P.boolean,
                    $decl desc P.boolean, $decl acc ilists.node)
   $match ls (
     $case {$prop tag "cons"}
-      $if has ($call mpass (ls.tail, IR.ints.nil, bfalse, desc,
+      $if has ($call mpass_at ($call ilists.val (ls.tail), $call box_ptr (ls.tail), IR.ints.nil,
+                   bfalse, desc,
                    $call ilists.cons ($call merge_rev (pend, ls.head, IR.ints.nil, desc), acc)))
-              ($call mpass (ls.tail, ls.head, true, desc, acc)),
-    $case ls ($if has ($call ilists.cons ($call IR.ints.reverse (pend, IR.ints.nil), acc)) acc)
+              ($call mpass_at ($call ilists.val (ls.tail), $call box_ptr (ls.tail), ls.head, true,
+                   desc, acc)),
+    $case ls ($if has ($call ilists.cons ($call IR.ints.rev_free (pend, IR.ints.nil), acc)) acc)
   )
 
 // The rounds themselves: `log n` of them, so the block a two-deep match needs
@@ -495,8 +514,14 @@ $decl vgroups $func ($decl st proto_vst, $decl cx proto_vcx, $decl xs IR.groups.
 // §9.3's rule, and the one a pass actually breaks: inlining a call copies the
 // callee's subtree, ids and all, and every side table keyed on them then
 // aliases two different nodes.
+// The sorted list is `msort`'s own and the visit-order one is read nowhere after, so both are
+// given back (`free`); `ids` is emptied, since its cell would otherwise name freed cells.
 $decl vids $func ($decl st proto_vst, $decl cx proto_vcx) {
-  $decl d $call first_dup ($call msort (st.ids), -1, bfalse)
+  $decl s   $call msort (st.ids)
+  $decl d   $call first_dup (s, -1, bfalse)
+  $decl gs  $call IR.ints.free (s)
+  $decl gi  $call IR.ints.free (st.ids)
+  $decl z   $set st.ids IR.ints.nil
   $decl ret $if ($call lt (d, 0)) 0
       ($call err (st, cx, d,
           "two nodes share this index; §9.3 makes a node's index distinct in a program"))
