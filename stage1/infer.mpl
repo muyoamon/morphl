@@ -6807,10 +6807,18 @@ $decl recheck_list $func ($decl cx proto_ctx, $decl ds def_list.node,
   $case ds ()
 )
 
-$decl recheck_defers $func ($decl cx proto_ctx, $decl rs res_list.node) {
+// A block's answers bind only placeholders it made, so it rechecks only the checks parked
+// while it was typed (`infer_block` starts `cx.defer` empty) and hands those still unresolved
+// to the enclosing block, in their order, ahead of the ones that were already pending
+// (`outer`). Rechecking those too re-parked each check once per block nested inside its
+// knot: 590 checks 428,344 times in a self-emit (PERF.md, 2026-11-28).
+$decl recheck_defers $func ($decl cx proto_ctx, $decl rs res_list.node,
+    $decl outer def_list.node) {
   $decl ds      $call eval_defer (cx.defer)
   $decl cleared $set cx.defer def_list.nil
-  $decl ret     $call recheck_list (cx, ds, $call compose_res (rs))
+  $decl chk     $call recheck_list (cx, ds, $call compose_res (rs))
+  // The re-parked checks are this recheck's own cells, newest first.
+  $decl ret     $set cx.defer ($call def_list.rev_free ($call eval_defer (cx.defer), outer))
 }.ret
 
 // §3.3: a block's type is the ordered list of its `$decl` slots plus its props.
@@ -6953,6 +6961,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl mf0    $call eval_memo (cx.memo)
   $decl lm0    $call eval_memo (cx.lmemo)
   $decl ds0    $call eval_defer (cx.defer)
+  $decl dsn    $set cx.defer def_list.nil
   $decl pc0    $call pesc_list.val (cx.pesc)
   $decl uniq   $call check_unique (cx, items, ix_nil, "bound in this block")
   $decl fwdr   $call check_fwd_reads (cx, items)
@@ -7019,7 +7028,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl vsol   $call compose_res (solved)
   $decl flds   $call apply_res_fields ($call T.fields.reverse (s.flds, T.fields.nil), vsol,
                                        $call T.rec_subs (vsol, T.vsubs.nil), T.fields.nil)
-  $decl late $call recheck_defers (cx, solved)
+  $decl late $call recheck_defers (cx, solved, ds0)
   $decl fwt  $set cx.ualloc ($if ($if ($call bval (cx.atfile)) false ($call has_fwd (items)))
                  ($call note_fwds (cx, items, flds, $call strs.val (cx.ualloc)))
                  ($call strs.val (cx.ualloc)))
