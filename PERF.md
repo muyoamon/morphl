@@ -3754,3 +3754,32 @@ What it means for releasing memory. Releasing a whole phase would need its survi
 out first, since they sit in the same allocator as its garbage, and a list cell can only
 come from the root (above). That leaves per-site work: algorithmic fixes such as `cx.defer`'s
 and `kids_of`'s, and `rev_free`/`free` where a function owns a temporary.
+
+## Two algorithmic wastes gone: a self-emit's peak 1,300 MB → 1,175 MB, −10% (2026-11-28)
+
+Both from the garbage table above, each measured as the maximum RSS of a self-emit, three
+runs of the old and new binaries interleaved, with the new one's output identical to the old
+one's from the same source.
+
+| change | peak | time |
+|---|---|---|
+| before | 1,300 MB | 4.34–4.56s |
+| `cx.defer`: a block rechecks only the checks parked inside it (`e13b40b`) | 1,196 MB | 4.21–4.43s |
+| `IR.trie_put`: emit's tries are written in place | **1,175 MB** | 4.12–4.16s |
+
+**`kids_of` had two kinds of caller, and only one could stop copying.** Counted by caller in
+an instrumented build: each `trie_add` copies `trie_depth` = 2 arrays of 32 children, 68,318
+copies in a self-emit. Emit's three tables made 28,446 of them: `ix_of` and `hx_of` (4,741
+adds each) build a table once from nothing, and `mark_emitted`'s `st.emitted` (4,741) is only
+ever replaced by its own update. None of them has an old version anyone reads, so
+`trie_put` writes a branch's children in place and builds new arrays only for a path through
+an empty subtree. That was the 21 MB.
+
+Lowering's `tytrie` and `tyix` made the other 39,872 (9,968 adds each), and their old versions
+*are* read: `take_snap` holds them and `put_snap` restores them. Stamping each branch with a
+generation that `take_snap` bumps, and writing a branch in place only within its own
+generation, was tried and measured: 7,516 snapshots against 9,975 adds, so nearly every add
+follows a fresh snapshot, and it removed 30% of lowering's copies for **4 MB** of peak. Not
+landed: 0.3% does not pay for an invariant ("only a snapshot holds an old trie") that a new
+reader of `st.tytrie` would break silently. Making lowering's tables cheap needs rollback that
+does not restore them, which is the index-reuse problem in CLAUDE.md's interning notes.

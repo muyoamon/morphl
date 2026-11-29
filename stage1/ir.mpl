@@ -637,6 +637,23 @@ $decl trie_add $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_t
         $decl ret $call trie_branch (ks)
       }.ret
 
+// `trie_add` for a trie nothing else holds: a branch's children are written in place, and
+// only a path through an empty subtree is built new (by `trie_add`). For a table built once
+// and then read (`ix_of`, `hx_of`) or only ever replaced by its own update (emit's `emitted`,
+// `em_ftags`, `em_dtags`), whose copies were 21 MB of a self-emit's peak. Lowering's tables
+// are restored by `put_snap` and keep copying (PERF.md, 2026-11-28).
+$decl trie_put $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_tyent)
+  $if ($call not ($call lt (d, trie_depth)))
+      ($call trie_leaf ($call tyents.cons (e, $call trie_items (tr)))) ($match tr (
+    $case {$prop tag "branch"} {
+      $decl i   $call mod (b, trie_fan)
+      $decl w   $set ($call at (tr.kids, i)) ($call trie_put ($call tval_trie ($call at (tr.kids,
+                    i)), $call div (b, trie_fan), $call add (d, 1), e))
+      $decl ret $call trie_branch (tr.kids)
+    }.ret,
+    $case tr ($call trie_add (tr, b, d, e))
+  ))
+
 // The same trie as an **index**: entry `i` of a table, filed under `i mod 1021`, the
 // bucket count the type index already uses. A table walked by position — `ty_at`,
 // emit's `type_at` — took `nth` from the head every time, ~8% of a self-emit with
@@ -644,6 +661,9 @@ $decl trie_add $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_t
 $decl ix_bucket $func ($decl i 0) $call mod (i, 1021)
 $decl ix_put $func ($decl tr proto_trie, $decl i 0, $decl t T.proto_ty)
   $call trie_add (tr, $call ix_bucket (i), 0, $call tyent (i, t))
+// `ix_put` in place, for a trie nothing else holds (`trie_put`).
+$decl ix_own $func ($decl tr proto_trie, $decl i 0, $decl t T.proto_ty)
+  $call trie_put (tr, $call ix_bucket (i), 0, $call tyent (i, t))
 $decl ix_scan $func ($decl xs tyents.node, $decl i 0) $match xs (
   $case {$prop tag "cons"} $if ($call eq_int (xs.head.idx, i)) ($call found (true,
       i)) ($call ix_scan ($call tyents.val (xs.tail), i)),
@@ -668,7 +688,7 @@ $decl ix_get $func ($decl tr proto_trie, $decl i 0) $call ix_ty ($call ix_leaf (
     $call ix_bucket (i)), i)
 
 $decl ix_fill $func ($decl tr proto_trie, $decl xs T.tys.node, $decl i 0) $match xs (
-  $case {$prop tag "cons"} $call ix_fill ($call ix_put (tr, i, $call T.tval (xs.head)),
+  $case {$prop tag "cons"} $call ix_fill ($call ix_own (tr, i, $call T.tval (xs.head)),
       $call T.tys.val (xs.tail), $call add (i, 1)),
   $case xs tr
 )
@@ -691,11 +711,11 @@ $decl find_ty $func ($decl ts T.tys.node, $decl t T.proto_ty) $call find_ty_at (
 // holding the type, which interning makes the only one — and a miss falls back to the scan,
 // whose `id` a caller may read.
 // A whole table's worth of entries, so the recursion stays a tail call (§7.7).
-$decl hx_put $func ($decl tr proto_trie, $decl i 0, $decl t T.proto_ty)
-  $call trie_add (tr, $call bucket_of ($call T.hash_of (t)), 0, $call tyent (i, t))
+$decl hx_own $func ($decl tr proto_trie, $decl i 0, $decl t T.proto_ty)
+  $call trie_put (tr, $call bucket_of ($call T.hash_of (t)), 0, $call tyent (i, t))
 $decl hx_fill $func ($decl tr proto_trie, $decl xs T.tys.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
-    $call hx_fill ($call hx_put (tr, i, $call T.tval (xs.head)), $call T.tys.val (xs.tail),
+    $call hx_fill ($call hx_own (tr, i, $call T.tval (xs.head)), $call T.tys.val (xs.tail),
         $call add (i, 1)),
   $case xs tr
 )

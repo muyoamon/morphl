@@ -854,7 +854,7 @@ $decl emit_fwd1 $func ($decl st proto_est, $decl all T.tys.node, $decl t0 T.prot
     $decl hu $call T.hash_of (u)
     $decl ret2 $if ($or $call eq_str (tg, "")
                     $or $call in_table (u) $call IR.ix_has ($call IR.tval_trie (em_ftags), hu)) () {
-      $decl w    $set em_ftags ($call IR.ix_put ($call IR.tval_trie (em_ftags), hu, u))
+      $decl w    $set em_ftags ($call IR.ix_own ($call IR.tval_trie (em_ftags), hu, u))
       $decl d1   $call say (st, $call concat ("typedef struct ", $call concat (tg,
                      $call concat (" ", $call concat (tg, ";\n")))))
       $decl ret3 $call mark (st, "f", tg)
@@ -872,7 +872,7 @@ $decl emit_fwds $func ($decl st proto_est, $decl all T.tys.node, $decl ts T.tys.
 )
 
 $decl mark_emitted $func ($decl st proto_est, $decl i 0) {
-  $decl m   $set st.emitted ($call IR.ix_put ($call IR.tval_trie (st.emitted), i, T.t_bot))
+  $decl m   $set st.emitted ($call IR.ix_own ($call IR.tval_trie (st.emitted), i, T.t_bot))
   $decl ret 0
 }.ret
 
@@ -991,7 +991,7 @@ $decl emit_struct_at $func ($decl st proto_est, $decl all T.tys.node, $decl i 0)
         $decl hu   $call T.hash_of (u)
         $decl ret2 $if f.hit ($call emit_struct_at (st, all, f.id))
             ($if ($call IR.ix_has ($call IR.tval_trie (em_dtags), hu)) ()
-                 ($do ($set em_dtags ($call IR.ix_put ($call IR.tval_trie (em_dtags), hu, u)))
+                 ($do ($set em_dtags ($call IR.ix_own ($call IR.tval_trie (em_dtags), hu, u)))
                       ($call emit_layout (st, all, u, tg))))
       }.ret2
       ($if ($call T.has_var (t, 0)) () ($match t (
