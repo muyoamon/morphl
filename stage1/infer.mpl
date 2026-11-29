@@ -2274,8 +2274,20 @@ $decl pesc_run $func ($decl cx proto_ctx, $decl xs pesc_list.node, $decl id 0,
   $case xs ($set cx.pesc keep)
 )
 
+// Whether any recorded call is due: `pesc_run` rebuilds the list it keeps, and most closing
+// functions have none of it, so the rebuild re-made every pending call at every close —
+// 28 MB of a self-emit, and 120 MB once its closure held `std/str` (PERF.md, 2026-11-29).
+$decl pesc_any $func ($decl xs pesc_list.node, $decl id 0, $decl mine T.cints.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($and $call eq_int (xs.head.id, id) $call T.ci_mem (mine, xs.head.i)) true
+        ($call pesc_any ($call pesc_list.val (xs.tail), id, mine)),
+  $case xs false
+)
+
 $decl pesc_fix $func ($decl cx proto_ctx, $decl id 0, $decl d 0, $decl mine T.cints.node) {
-  $decl run  $call pesc_run (cx, $call pesc_list.val (cx.pesc), id, mine, pesc_list.nil)
+  $decl run  $if ($call pesc_any ($call pesc_list.val (cx.pesc), id, mine))
+                 ($call pesc_run (cx, $call pesc_list.val (cx.pesc), id, mine, pesc_list.nil))
+                 ($call pesc_list.val (cx.pesc))
   $decl more $call esc_take (cx, d)
   $decl all  $call T.ci_sort ($call T.ci_union (more, mine), T.cints.nil)
   $decl ret  $if ($call T.cints.is_nil (more)) mine ($call pesc_fix (cx, id, d, all))

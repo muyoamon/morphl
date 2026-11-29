@@ -3818,3 +3818,43 @@ node. Against the pilot's source the time went 6.4s → 5.0s, so importing `std/
 `marks_of`, and is the next thing to find before the compiler moves to `std`. (The pilot also
 needs every build of the compiler to name a root: `std/str` imports `"std/core"`, which
 `mplc stage1/mplc.mpl` alone does not resolve.)
+
+## What `std/str` costs in the compiler's closure: one fix, and where to hold a text (2026-11-29)
+
+The `std/str` pilot above still cost ~410 MB of peak after `pm`. Counted per allocation site
+and per phase (each typed `mpl_alloc` site tagged with its function and type, one binary run
+over both sources), nearly all of it was inference: 496 MB allocated → 867 MB, against
++19 MB in lowering and +8 MB in emit.
+
+**The largest site was algorithmic and is fixed.** `pesc_run` (§5.3a's calls to a function
+still being typed, checked when it closes) rebuilt the whole pending list at *every* closing
+function, though most have no call in it: 262,864 cells of 480 bytes in the pilot, 120 MB,
+and 28.5 MB on today's source. `pesc_any` scans first, without allocating, and the list is
+rebuilt only when a call is due.
+
+| | today's source | the pilot's |
+|---|---|---|
+| before | 1,204 MB | 1,619 MB |
+| `pesc_any` | **1,175 MB** | 1,497 MB |
+
+Output identical; time unchanged.
+
+**Most of the rest was where the pilot put the text, not `std/str`.** It made the text a field
+of emit's `estate`, and `estate` is the first parameter of nearly every function in `emit.mpl`.
+A text holds its allocator as an `M.any` trait object, and a trait object makes a type
+`markable` (§5.3a: it may carry an escaping function), so every one of those parameters took a
+marked deep copy of a large type while its body was typed: 187K more type classes (`ckey`),
+67K more blocks, and `mark_tys`/`mark_fields`/`bind` among the growing sites. With the text a
+module-level global of `emit.mpl` instead, and `estate` unchanged:
+
+| self-emit | peak | time |
+|---|---|---|
+| today's source, today's binary | 1,175 MB | ~4.25s |
+| pilot (global text), today's binary | 1,291 MB | ~4.3s |
+| pilot (global text), its own binary | 1,271 MB | ~4.3s |
+
+So the pilot saves 20 MB against ~116 MB for `std/str`'s own closure, about what `std/str`
+costs compiled alone. **The rule this gives for moving the compiler to `std`:** keep a value
+holding a trait object (any `std` container with an `M.any` allocator) out of the state blocks
+that every function is handed; hold it where few signatures see it. And a container replacing
+garbage worth less than its module's closure is a net loss.
