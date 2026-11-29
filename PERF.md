@@ -3858,3 +3858,32 @@ costs compiled alone. **The rule this gives for moving the compiler to `std`:** 
 holding a trait object (any `std` container with an `M.any` allocator) out of the state blocks
 that every function is handed; hold it where few signatures see it. And a container replacing
 garbage worth less than its module's closure is a net loss.
+
+## A type's temporary lists given back: a self-emit's peak 1,175 MB → 1,098 MB, −6.5% (2026-11-29)
+
+The garbage table of 2026-11-28 counted explicitly freed cells as garbage, so it overstated
+the sites that already give theirs back. Measured again as **net** bytes per site (each
+`mpl_alloc` carrying a 16-byte header with its site, so `raw_free` credits it back): a
+self-emit allocates 1,036 MB through typed sites and the runtime, frees 110 MB, and keeps 926.
+The `Int` lists, 89 MB in the old table, are 33 MB net — `verify`'s sort and `rev_free` free
+nearly all of theirs. What is kept, largest first: the runtime's strings 185 MB, `T.tys` cells
+118 MB, field lists 71 MB, `Str` lists 69 MB, emit's chunk lists 40 MB.
+
+A `T.tys` cell holds a type node inline, ~120 bytes, and the lists of them came mostly from
+two shapes in `types.mpl`, both of a list the function itself builds and throws away:
+
+- **Map, then reverse.** `remap_tys` (and its `_fields`/`_props`), `mark_*`, `unmark_*`,
+  `make_frame_*`, `canon_*`, `sib_*`, `wrap_members` and `shty_tys` build their answer
+  backwards from nil and `reverse` it, keeping the backwards copy. Every caller passes nil, and
+  each step conses a fresh cell onto it, so `rev_free` gives each cell back as it is read.
+- **`t_union`'s three lists.** The members deduplicated (`m0`), the members keyed and sorted
+  (`shty_addall`, whose insertion rebuilt the prefix before each new member and left the old
+  one behind), and the sorted list itself. Only the last is kept by the union. `m0` and the
+  keyed list are freed once read, and `shty_ins` gives back each cell it rebuilds past.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 1,175 MB | 3.96–3.98s |
+| after | **1,098 MB** | 3.94–3.95s |
+
+Output byte-identical.

@@ -27,6 +27,9 @@ $decl P $import "prelude"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
 $decl array      $primitives.array
+// §8's raw memory, for giving a temporary list's cells back (`shty_ins_at`).
+$decl box_ptr    $primitives.box_ptr
+$decl raw_free   $primitives.raw_free
 
 $decl not P.not
 
@@ -1713,11 +1716,17 @@ $decl pz_tie_at $func ($decl p proto_shty, $decl q proto_shty)
             $call not ($call eq_int ($call cid_of ($call tval (p.ty)),
                $call cid_of ($call tval (q.ty)))))
       ($do ($call pz_bump (pz_tie)) ()) ()
+// `xs` is `shty_addall`'s own, so a cell passed on the way to `p`'s place is rebuilt and the
+// storage that held the rest is given back once the rest is read out of it (`shty_ins_at`).
+$fwd shty_ins
+$decl shty_ins_at $func ($decl p proto_shty, $decl h proto_shty, $decl rest shtys.node,
+                         $decl addr 0)
+  $do ($call raw_free (addr)) ($call shtys.cons (h, $call shty_ins (p, rest)))
 $decl shty_ins $func ($decl p proto_shty, $decl xs shtys.node) $match xs (
   $case {$prop tag "cons"}
     $if ($do ($call pz_tie_at (p, xs.head)) ($call str_lt (p.key, xs.head.key)))
         ($call shtys.cons (p, xs))
-        ($call shtys.cons (xs.head, $call shty_ins (p, $call shtys.val (xs.tail)))),
+        ($call shty_ins_at (p, xs.head, $call shtys.val (xs.tail), $call box_ptr (xs.tail))),
   $case xs ($call shtys.cons (p, shtys.nil))
 )
 
@@ -1784,11 +1793,15 @@ $decl shty_addall $func ($decl xs tys.node, $decl acc shtys.node) $match xs (
 $decl shty_tys $func ($decl xs shtys.node, $decl acc tys.node) $match xs (
   $case {$prop tag "cons"}
     $call shty_tys ($call shtys.val (xs.tail), $call tys.cons ($call tval (xs.head.ty), acc)),
-  $case xs ($call tys.reverse (acc, tys.nil))
+  $case xs ($call tys.rev_free (acc, tys.nil))
 )
 
-$decl sort_tys $func ($decl xs tys.node)
-  $call shty_tys ($call shty_addall (xs, shtys.nil), tys.nil)
+// The keyed list is this call's own, so it goes once read (`shty_tys` gives its own back too).
+$decl sort_tys $func ($decl xs tys.node) {
+  $decl ks  $call shty_addall (xs, shtys.nil)
+  $decl ret $call shty_tys (ks, tys.nil)
+  $decl fr  $call shtys.free (ks)
+}.ret
 
 $decl t_union $func ($decl xs tys.node) {
   $decl m0 $call union_addall (xs, tys.nil)
@@ -1796,6 +1809,9 @@ $decl t_union $func ($decl xs tys.node) {
   $decl ret $if ($call eq_int (n, 0)) t_bot
            ($if ($call eq_int (n, 1)) ($call tys.nth (m0, 0))
                 ($call raw_union ($call sort_tys (m0))))
+  // `m0` is this call's own (`union_addall` conses fresh cells from nil); the union keeps
+  // `sort_tys`'s list, not it.
+  $decl fr  $call tys.free (m0)
 }.ret
 
 $decl union2 $func ($decl a proto_ty, $decl b proto_ty)
@@ -2035,7 +2051,7 @@ $decl remap_tys $func ($decl xs tys.node, $decl o proto_rop, $decl d 0,
     $decl acc tys.node) $match xs (
   $case {$prop tag "cons"}
     $call remap_tys (xs.tail, o, d, $call tys.cons ($call remap (xs.head, o, d), acc)),
-  $case xs ($call tys.reverse (acc, tys.nil))
+  $case xs ($call tys.rev_free (acc, tys.nil))
 )
 
 $decl remap_fields $func ($decl xs fields.node, $decl o proto_rop, $decl d 0,
@@ -2043,7 +2059,7 @@ $decl remap_fields $func ($decl xs fields.node, $decl o proto_rop, $decl d 0,
   $case {$prop tag "cons"}
     $call remap_fields (xs.tail, o, d,
         $call fields.cons ($call field (xs.head.name, $call remap (xs.head.ty, o, d)), acc)),
-  $case xs ($call fields.reverse (acc, fields.nil))
+  $case xs ($call fields.rev_free (acc, fields.nil))
 )
 
 $decl remap_props $func ($decl xs props.node, $decl o proto_rop, $decl d 0,
@@ -2052,7 +2068,7 @@ $decl remap_props $func ($decl xs props.node, $decl o proto_rop, $decl d 0,
     $call remap_props (xs.tail, o, d,
         $call props.cons ($call prop_typed (xs.head.name, xs.head.value,
             $call remap (xs.head.ty, o, d)), acc)),
-  $case xs ($call props.reverse (acc, props.nil))
+  $case xs ($call props.rev_free (acc, props.nil))
 )
 
 $fwd remap_go
@@ -2172,14 +2188,14 @@ $fwd mark_deep
 $decl mark_tys $func ($decl xs tys.node, $decl m 0, $decl acc tys.node) $match xs (
   $case {$prop tag "cons"}
     $call mark_tys ($call tys.val (xs.tail), m, $call tys.cons ($call mark_deep (xs.head, m), acc)),
-  $case xs ($call tys.reverse (acc, tys.nil))
+  $case xs ($call tys.rev_free (acc, tys.nil))
 )
 
 $decl mark_fields $func ($decl xs fields.node, $decl m 0, $decl acc fields.node) $match xs (
   $case {$prop tag "cons"}
     $call mark_fields ($call fields.val (xs.tail), m,
         $call fields.cons ($call field (xs.head.name, $call mark_deep (xs.head.ty, m)), acc)),
-  $case xs ($call fields.reverse (acc, fields.nil))
+  $case xs ($call fields.rev_free (acc, fields.nil))
 )
 
 // A value of a function type can also *return* something frame-bound, so the result is
@@ -2212,14 +2228,14 @@ $decl make_frame_tys $func ($decl xs tys.node, $decl acc tys.node) $match xs (
   $case {$prop tag "cons"}
     $call make_frame_tys ($call tys.val (xs.tail),
         $call tys.cons ($call make_frame (xs.head), acc)),
-  $case xs ($call tys.reverse (acc, tys.nil))
+  $case xs ($call tys.rev_free (acc, tys.nil))
 )
 
 $decl make_frame_fields $func ($decl xs fields.node, $decl acc fields.node) $match xs (
   $case {$prop tag "cons"}
     $call make_frame_fields ($call fields.val (xs.tail),
         $call fields.cons ($call field (xs.head.name, $call make_frame (xs.head.ty)), acc)),
-  $case xs ($call fields.reverse (acc, fields.nil))
+  $case xs ($call fields.rev_free (acc, fields.nil))
 )
 
 $decl make_frame $func ($decl t proto_ty) $match t (
@@ -2337,14 +2353,14 @@ $decl unmark_tys $func ($decl xs tys.node, $decl lim 0, $decl acc tys.node) $mat
   $case {$prop tag "cons"}
     $call unmark_tys ($call tys.val (xs.tail), lim,
         $call tys.cons ($call unmark (xs.head, lim), acc)),
-  $case xs ($call tys.reverse (acc, tys.nil))
+  $case xs ($call tys.rev_free (acc, tys.nil))
 )
 
 $decl unmark_fields $func ($decl xs fields.node, $decl lim 0, $decl acc fields.node) $match xs (
   $case {$prop tag "cons"}
     $call unmark_fields ($call fields.val (xs.tail), lim,
         $call fields.cons ($call field (xs.head.name, $call unmark (xs.head.ty, lim)), acc)),
-  $case xs ($call fields.reverse (acc, fields.nil))
+  $case xs ($call fields.rev_free (acc, fields.nil))
 )
 
 $decl unmark $func ($decl t proto_ty, $decl lim 0) $match t (
@@ -2886,7 +2902,7 @@ $decl with_base $func ($decl t proto_ty) $match t (
 $decl wrap_members $func ($decl xs tys.node, $decl ps props.node, $decl acc tys.node) $match xs (
   $case {$prop tag "cons"}
     $call wrap_members (xs.tail, ps, $call tys.cons ($call t_with ($call tval (xs.head), ps), acc)),
-  $case xs ($call tys.reverse (acc, tys.nil))
+  $case xs ($call tys.rev_free (acc, tys.nil))
 )
 $decl match_members $func ($decl t proto_ty) {
   $decl u   $call tval ($call unroll (t))
@@ -3573,15 +3589,15 @@ $decl sib_fields $func ($decl xs fields.node, $decl ys fields.node, $decl acc fi
           $call sib_fields ($call fields.val (xs.tail), $call fields.val (ys.tail),
               $call fields.cons ($call field (xs.head.name,
                   $call join ($call tval (xs.head.ty), $call tval (ys.head.ty))), acc)),
-        $case ys ($call fields.reverse (acc, fields.nil))),
-    $case xs ($call fields.reverse (acc, fields.nil)))
+        $case ys ($call fields.rev_free (acc, fields.nil))),
+    $case xs ($call fields.rev_free (acc, fields.nil)))
 $decl sib_items $func ($decl xs tys.node, $decl ys tys.node, $decl acc tys.node) $match xs (
   $case {$prop tag "cons"} $match ys (
       $case {$prop tag "cons"}
         $call sib_items ($call tys.val (xs.tail), $call tys.val (ys.tail),
             $call tys.cons ($call join ($call tval (xs.head), $call tval (ys.head)), acc)),
-      $case ys ($call tys.reverse (acc, tys.nil))),
-  $case xs ($call tys.reverse (acc, tys.nil))
+      $case ys ($call tys.rev_free (acc, tys.nil))),
+  $case xs ($call tys.rev_free (acc, tys.nil))
 )
 $decl can_sib $func ($decl t proto_ty, $decl m proto_ty) $match t (
   $case {$prop tag "block"} $match m (
@@ -3746,14 +3762,14 @@ $decl canon_tys $func ($decl xs tys.node, $decl ctx vsubs.node, $decl g P.boolea
   $case {$prop tag "cons"}
     $call canon_tys ($call tys.val (xs.tail), ctx, g,
         $call tys.cons ($call canon_go ($call tval (xs.head), ctx, g), acc)),
-  $case xs ($call tys.reverse (acc, tys.nil))
+  $case xs ($call tys.rev_free (acc, tys.nil))
 )
 $decl canon_fields $func ($decl xs fields.node, $decl ctx vsubs.node, $decl acc fields.node)
     $match xs (
   $case {$prop tag "cons"}
     $call canon_fields ($call fields.val (xs.tail), ctx, $call fields.cons ($call field (
         xs.head.name, $call canon_go ($call tval (xs.head.ty), ctx, true)), acc)),
-  $case xs ($call fields.reverse (acc, fields.nil))
+  $case xs ($call fields.rev_free (acc, fields.nil))
 )
 // `g`: beneath a constructor, where a node may become a variable. A union's members are
 // where the union is, and a `μ`'s body is not beneath one.
