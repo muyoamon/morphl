@@ -3887,3 +3887,39 @@ two shapes in `types.mpl`, both of a list the function itself builds and throws 
 | after | **1,098 MB** | 3.94–3.95s |
 
 Output byte-identical.
+
+## The field lists' temporary copies given back: a self-emit's peak 1,097 MB → 1,078 MB, −1.7% (2026-11-29)
+
+Net bytes per site again, on `e18e883`: the `Str` lists 88 MB, `T.tys` 86 MB, `T.fields` 64 MB,
+emit's chunk lists 42 MB, `Int` lists 35 MB. A `T.fields` cell (a `{name, ty}` inline, also
+inference's environment entry, `binding`) is ~136 bytes. Its cons and `reverse` calls charged
+to their callers:
+
+| caller | cells | |
+|---|---|---|
+| `bind` | 176,436 | inference's environment, which templates and `cffns` hold: kept |
+| `rev_free` | 80,437 | the earlier fix, giving back as it goes |
+| `remap_fields` | 63,163 | the same, read by `rev_free` |
+| `ix_seg` | 49,351 | a file's entries copied oldest first for `ix_make`, then dropped |
+| `lower_item0` → `lower_block`'s `reverse` | 22,590 × 2 | the block's fields, newest first |
+| `env_take` + its `reverse` | 21,285 × 2 | |
+| `upd_field`, `put_field` | 28,551 | a `$fwd`'s completion rebuilding the prefix: kept |
+| `apply_res_fields` + `infer_block`'s `reverse` | 12,646 × 3 | |
+| `rec_step` → `mod_value`'s `reverse` | 3,773 × 2 | |
+
+Four changes, each to a list the function built itself from nil:
+
+- **`apply_res_fields` reads `s.flds` as it is**, newest first, so consing its answers puts
+  them in order: both `reverse`s (the input's and the answer's) are gone.
+- **`env_take`, `lower_block` and `mod_value` reverse with `rev_free`** — the fields, and the
+  block's slots and `fids` beside them, which are the same accumulator's.
+- **`ix_make` frees `ix_seg`'s copy** once the trie is filled: an `ixent` holds the name and
+  the type, never a cell.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 1,097 MB | 3.96–4.18s |
+| after | **1,078 MB** | 3.97–4.16s |
+
+Output byte-identical, and ASan/UBSan clean on the self-emit. What is left of the field lists
+is `bind`, whose cells the environment's sharing keeps out of reach of a local rule.

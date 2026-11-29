@@ -5145,11 +5145,11 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
               $decl reg   $call note_opaqs (st, mid, ps)
               $decl back  $call leave_mod (st, msave)
               // Fields in layout order; props as `lower_block` leaves them.
-              $decl t  $call T.t_block ($call T.fields.reverse ($call T.fields.val (a.flds),
+              $decl t  $call T.t_block ($call T.fields.rev_free ($call T.fields.val (a.flds),
                   T.fields.nil),
                                         $call T.props.val (a.prps))
               $decl id $call intern (st, t)
-              $decl fs $call IR.ints.reverse ($call IR.ints.val (a.fids), IR.ints.nil)
+              $decl fs $call IR.ints.rev_free ($call IR.ints.val (a.fids), IR.ints.nil)
               $decl kept $if a.settled
                   ($call save_mod (st, $call mod_ent_g (m.id, ps, ds, $call benv.val (m.env),
                        m.base, m.path, $call benv.val (m.penv), m.file,
@@ -5157,7 +5157,7 @@ $decl mod_value $func ($decl st proto_lst, $decl mid 0) {
                        $call pbinds.val (m.shadow), $call mp_val (m.mix))))
                   0
               $decl ret3  $call lres3 ($call IR.e_block (id,
-                           $call IR.bslots.reverse ($call IR.bslots.val (a.slots),
+                           $call IR.bslots.rev_free ($call IR.bslots.val (a.slots),
                                IR.bslots.nil)), t, mid)
             }.ret3
       }.ret2,
@@ -9718,11 +9718,11 @@ $decl lower_block $func ($decl st proto_lst, $decl e benv.node, $decl xs Pa.node
   $decl reg $if ($call lt (md, 0)) 0 ($call note_opaqs (st, md, ps))
   $decl a  $call lower_items (st, $call blk_acc (IR.bslots.nil, T.fields.nil, T.props.nil,
                  $if ($call lt (md, 0)) e ($call with_props (e, ps, md)), IR.exprs.nil), xs)
-  $decl ty $call T.t_block ($call T.fields.reverse ($call T.fields.val (a.flds), T.fields.nil),
+  $decl ty $call T.t_block ($call T.fields.rev_free ($call T.fields.val (a.flds), T.fields.nil),
                             $call T.props.val (a.prps))
   $decl id $call intern (st, ty)
   $decl ir0 $call with_trail (st, $call IR.exprs.val (a.pend),
-      $call IR.e_block (id, $call IR.bslots.reverse ($call IR.bslots.val (a.slots),
+      $call IR.e_block (id, $call IR.bslots.rev_free ($call IR.bslots.val (a.slots),
           IR.bslots.nil)), id, ty)
   // In an arm, the literal may not run: a flag set once it has is what its deferrals ask.
   $decl fl $if ($and kept $call lt (0, $call P.ival (st.armdepth)))

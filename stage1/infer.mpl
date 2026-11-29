@@ -209,6 +209,8 @@ $decl ix_make $func ($decl e env.node, $decl acc env.node, $decl r proto_ixrec) 
   $decl i   $call ival (ixnext)
   $decl tr  $call ix_fill ($call ix_val (r.tr), acc, $call add (r.pos, 1))
   $decl top $call add ($call add (r.pos, $call env.length (acc, 0)), 1)
+  // `ix_seg`'s copy, read now: the trie holds the names and types, never a cell.
+  $decl fr  $call env.free (acc)
   $decl put $set ixtab ($call xt_add ($call xt_val (ixtab), $call mod (i, 1021), 0,
                 $call ixrec (i, top, tr)))
   $decl nx  $set ixnext ($call add (i, 1))
@@ -6152,13 +6154,14 @@ $decl solved_ty $func ($decl t T.proto_ty, $decl rs T.vsubs.node, $decl rv T.vsu
            ($call subst_all (t, rs)))
       t
 
+// `fs` newest first, as a block's state holds its fields, so the answer comes out in order.
 $decl apply_res_fields $func ($decl fs T.fields.node, $decl rs T.vsubs.node,
     $decl rv T.vsubs.node, $decl acc T.fields.node) $match fs (
   $case {$prop tag "cons"}
     $call apply_res_fields (fs.tail, rs, rv,
         $call T.fields.cons ($call T.field (fs.head.name, $call solved_ty (fs.head.ty, rs, rv)),
             acc)),
-  $case fs ($call T.fields.reverse (acc, T.fields.nil))
+  $case fs acc
 )
 
 // §5.5's system, solved as soon as it can be: when no equation so far mentions a `$fwd`
@@ -6189,13 +6192,13 @@ $decl env_last $func ($decl e env.node, $decl vs T.vsubs.node, $decl i 0, $decl 
 )
 $decl env_take $func ($decl e env.node, $decl vs T.vsubs.node, $decl rv T.vsubs.node,
                       $decl n 0, $decl acc env.node)
-  $if ($call lt (n, 0)) ($call env.reverse (acc, e)) ($match e (
+  $if ($call lt (n, 0)) ($call env.rev_free (acc, e)) ($match e (
       $case {$prop tag "cons"}
         $call env_take (e.tail, vs, rv, $call sub (n, 1),
             $call env.cons ($call binding ($if ($call eq_str (e.head.name, ix_mark)) ix_dead
                                                e.head.name, $call solved_ty (e.head.ty, vs, rv)),
                 acc)),
-      $case e ($call env.reverse (acc, e))))
+      $case e ($call env.rev_free (acc, e))))
 $decl solve_early $func ($decl cx proto_ctx, $decl s proto_bst, $decl x P.proto_span) {
   $decl rs  $call eval_res (s.res)
   $decl ret $if ($call res_open ($call eval_fwds (s.fwds), rs)) () {
@@ -7038,7 +7041,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl eqns   $call eval_res (s.res)
   $decl solved $call solve (cx, eqns, $call res_list.length (eqns, 0), x)
   $decl vsol   $call compose_res (solved)
-  $decl flds   $call apply_res_fields ($call T.fields.reverse (s.flds, T.fields.nil), vsol,
+  $decl flds   $call apply_res_fields ($call T.fields.val (s.flds), vsol,
                                        $call T.rec_subs (vsol, T.vsubs.nil), T.fields.nil)
   $decl late $call recheck_defers (cx, solved, ds0)
   $decl fwt  $set cx.ualloc ($if ($if ($call bval (cx.atfile)) false ($call has_fwd (items)))
