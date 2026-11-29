@@ -3697,3 +3697,60 @@ outlive the function that built them. Measure what is live at the peak (the Boeh
 release by owner. One constraint for the by-phase route: a list cell's `$alloc` draws on the
 `allocator` in prelude's lexical scope, which is the root. A phase cannot route its cells
 to an arena without passing an allocator through the templates.
+
+## What is live at a self-emit's peak: ~130 MB of 1,300 (2026-11-28)
+
+Measured as CLAUDE.md describes, on a scratch copy of `bootstrap/mplc.c`. `malloc`, `free`
+and `realloc` go through Boehm's `GC_MALLOC`, `GC_FREE` and `GC_REALLOC`, and each object
+carries a 16-byte header tagged with its `mpl_alloc` call site (569 sites, each named by its
+enclosing function). After a `GC_gcollect`, `GC_enumerate_reachable_objects_inner` sums what
+is reachable per site. Snapshots are taken at `lower_ok`'s entry (inference done), at
+`verify`'s (lowering done), and at exit, which is the peak: allocated-minus-freed only grows,
+since emit frees nothing. The instrumented binary's output is byte-identical to the committed
+C. Megabytes here are MiB.
+
+| | inference done | lowering done | the peak, emit done |
+|---|---|---|---|
+| allocated so far | 651 MB | 992 MB | 1,386 MB |
+| live | 123 MB | 168 MB | 126 MB |
+
+Live is an upper bound: the scan is conservative, and the headers add 16 bytes per object.
+So **about 87% of the peak is garbage nothing releases.** Of what is live after inference,
+58 MB is prelude list cells and 33 MB the type tables (`raw_block`, `vntable`, `ix_branch`);
+lowering's own state is gone by the end.
+
+**A conservative collector needs `-ftrivial-auto-var-init=zero` on this C, or it reads
+garbage as live.** Without the flag the same run reported 434 MB live, 111 MB of it every
+cell inference's `cx.defer` ever allocated. Back-references (every reachable object scanned
+for pointers into those cells) showed the lists linked to each other: a `nil` node's union
+payload is never written, so it is copied around holding whatever stale stack bytes it had,
+and some of those are pointers to old cells. That costs the real binary nothing, because
+`malloc` does not trace, but it would defeat any conservative GC put under this output.
+
+Garbage by site (allocated minus the most ever live in a snapshot; explicitly freed cells
+count as garbage here too). The top 25 sites make 887 MB of it:
+
+| garbage | site |
+|---|---|
+| 138 MB | the runtime's strings: `concat`, `int_to_str`, `concat_all` |
+| 108 MB | `T.tys` cells, rebuilt by substitution and joining (`root_env0`, `lower_form`, …) |
+| 98 MB | inference's `cx.defer`, all of it (below) |
+| 89 MB | `Int` lists: lowering records' `lc_counts`/`lc_lens`, `verify`'s runs, `ci_insert` |
+| 81 MB | `Str` lists, chunks of renderings: `show_to`, `pretty_to`, `emit_tcsig` |
+| 52 MB | field lists: `insert_field`, lowering's `own_inits`, `step_wrap`, `rg_obj` |
+| 50 MB | `IR.kids_of`, all of it |
+| 46 MB | the lexer's token lists (the backwards one is freed since `22c4cfc`) |
+| 40 MB | emit's chunks (`ch_merge`, `ch_take`, `mark_k`) |
+
+**`cx.defer` is algorithmic waste, not a lifetime problem.** A self-emit defers 590 subtype
+checks (`defer_check`, for a placeholder still unsolved) and re-parks them **428,344 times**,
+across 6,716 calls to `recheck_defers` (at most 197 pending at once). The reason is that every
+`infer_block`, nested ones included, re-checks *every* pending check at its end, and those
+include the enclosing knots' checks, which the block's answers cannot touch. Each re-park
+rebuilds the check with both types substituted again, so the cost is 240-byte cells plus the
+substituted types.
+
+What it means for releasing memory. Releasing a whole phase would need its survivors copied
+out first, since they sit in the same allocator as its garbage, and a list cell can only
+come from the root (above). That leaves per-site work: algorithmic fixes such as `cx.defer`'s
+and `kids_of`'s, and `rev_free`/`free` where a function owns a temporary.
