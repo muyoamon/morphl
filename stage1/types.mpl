@@ -291,10 +291,11 @@ $decl proto_ty $union (
      $decl name ""  $decl value proto_cv  $decl ty proto_ty
    }).node
    $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
+   $decl pm P.boolean
  },
   {
     $prop tag "group" $decl items $alloc ($specialize P.list proto_ty).node  $decl h 0
-    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
+    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean  $decl pm P.boolean
   },
   {
     $prop tag "func"  $decl params $alloc ($specialize P.list proto_ty).node
@@ -307,40 +308,41 @@ $decl proto_ty $union (
     $decl frame  P.boolean  $decl rmut P.boolean
     $decl esc   $alloc ($specialize P.list 0).node  $decl marks $alloc ($specialize P.list 0).node
     $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
+    $decl pm P.boolean
   },
  {  // §3.5: storage has a **kind** as well as a qualifier, and the two are
    // orthogonal — `$mut`/`$const` produce views and preserve the kind. Frame is
    // `""` and allocated is `"alloc"`, so a reference built without saying is
    // frame, which is what `$new` makes.
    $prop tag "ref"   $decl qual ""  $decl inner $alloc proto_ty  $decl kind ""  $decl h 0
-   $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
+   $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean  $decl pm P.boolean
  },
   {
     $prop tag "array" $decl elem $alloc proto_ty  $decl h 0  $decl cid -1
     $decl pv P.boolean  $decl pa P.boolean
     // §8: `""` for an array whose elements `at` may write, `"const"` for one it may only
     // read — `args`'s, shared by every call. Last, so a reader of the rest is unchanged.
-    $decl qual ""  $decl fb P.boolean
+    $decl qual ""  $decl fb P.boolean  $decl pm P.boolean
   },
   {
     $prop tag "union" $decl members $alloc ($specialize P.list proto_ty).node  $decl h 0
-    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
+    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean  $decl pm P.boolean
   },
   {
     $prop tag "inter" $decl members $alloc ($specialize P.list proto_ty).node  $decl h 0
-    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
+    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean  $decl pm P.boolean
   },
   {
     $prop tag "rec"   $decl body $alloc proto_ty  $decl h 0  $decl cid -1
-    $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
+    $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean  $decl pm P.boolean
   },
   {
     $prop tag "over"  $decl cands $alloc ($specialize P.list proto_ty).node  $decl h 0
-    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
+    $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean  $decl pm P.boolean
   },
   {
     $prop tag "tmpl"  $decl id 0  $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean
-    $decl fb P.boolean
+    $decl fb P.boolean  $decl pm P.boolean
   },
   {
     // §6: a trait, the type of a trait object. It binds `Self` the way `rec` binds its
@@ -354,7 +356,7 @@ $decl proto_ty $union (
     $prop tag "trait"
     $decl members $alloc ($specialize P.list { $decl name ""  $decl ty proto_ty }).node
     $decl frame P.boolean  $decl qual ""  $decl h 0  $decl cid -1  $decl pv P.boolean
-    $decl pa P.boolean  $decl fb P.boolean
+    $decl pa P.boolean  $decl fb P.boolean  $decl pm P.boolean
   },
   {
     // §4.12: `$impl` over a base that is not a block — its type with props added. Props
@@ -365,6 +367,7 @@ $decl proto_ty $union (
       $decl name ""  $decl value proto_cv  $decl ty proto_ty
     }).node
     $decl h 0  $decl cid -1  $decl pv P.boolean  $decl pa P.boolean  $decl fb P.boolean
+    $decl pm P.boolean
   }
 )
 
@@ -585,6 +588,37 @@ $decl fb_tys $func ($decl xs tys.node, $decl i 0) $match xs (
 $decl fb_fields $func ($decl xs fields.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
     $if ($call fb_of ($call tval (xs.head.ty), 0)) true ($call fb_fields (xs.tail, 0)),
+  $case xs false
+)
+
+// `pm` is whether `marks_of` finds a mark below: a function's own `marks`, or one in what
+// `marks_of` walks, recorded the same way. It walked every type it was asked about to the
+// end, ~10% of a self-emit and a quarter once the closure held `std/str`'s types (PERF.md,
+// 2026-11-29). `marks` is not identity, so this cannot be kept by class as `markable` is.
+$decl pm_of $func ($decl t proto_ty) $match t (
+  $case {$prop tag "block"} t.pm,
+  $case {$prop tag "group"} t.pm,
+  $case {$prop tag "func"}  t.pm,
+  $case {$prop tag "ref"}   t.pm,
+  $case {$prop tag "array"} t.pm,
+  $case {$prop tag "union"} t.pm,
+  $case {$prop tag "inter"} t.pm,
+  $case {$prop tag "rec"}   t.pm,
+  $case {$prop tag "over"}  t.pm,
+  $case {$prop tag "trait"} t.pm,
+  $case {$prop tag "with"}  t.pm,
+  $case t false
+)
+
+$decl pm_tys $func ($decl xs tys.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call pm_of ($call tval (xs.head))) true ($call pm_tys (xs.tail)),
+  $case xs false
+)
+
+$decl pm_fields $func ($decl xs fields.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call pm_of ($call tval (xs.head.ty))) true ($call pm_fields (xs.tail)),
   $case xs false
 )
 
@@ -819,7 +853,7 @@ $decl raw_block $func ($decl fs fields.node, $decl ps props.node) {
   $decl fbv $if ($call fb_fields (fs, 0)) true false
   $decl n  {
     $prop tag "block" $decl fields $alloc fs  $decl props $alloc ps  $decl h hv  $decl cid c
-    $decl pv pvv  $decl pa pav  $decl fb fbv
+    $decl pv pvv  $decl pa pav  $decl fb fbv  $decl pm $if ($call pm_fields (fs)) true false
   }
   $decl ret  n
 }.ret
@@ -834,7 +868,7 @@ $decl raw_union $func ($decl ms tys.node) {
   $decl fbv $if ($call fb_tys (ms, 0)) true false
   $decl n   {
     $prop tag "union" $decl members $alloc ms  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
-    $decl fb fbv
+    $decl fb fbv  $decl pm $if ($call pm_tys (ms)) true false
   }
   $decl ret n
 }.ret
@@ -849,7 +883,7 @@ $decl raw_inter $func ($decl ms tys.node) {
   $decl fbv $if ($call fb_tys (ms, 0)) true false
   $decl n   {
     $prop tag "inter" $decl members $alloc ms  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
-    $decl fb fbv
+    $decl fb fbv  $decl pm $if ($call pm_tys (ms)) true false
   }
   $decl ret n
 }.ret
@@ -864,7 +898,7 @@ $decl t_group $func ($decl xs tys.node) {
   $decl fbv $if ($call fb_tys (xs, 0)) true false
   $decl n   {
     $prop tag "group" $decl items $alloc xs  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
-    $decl fb fbv
+    $decl fb fbv  $decl pm $if ($call pm_tys (xs)) true false
   }
   $decl ret n
 }.ret
@@ -918,6 +952,7 @@ $decl t_func_x $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
     $prop tag "func" $decl params $alloc ps  $decl result $alloc r  $decl frame fr  $decl rmut rm
     $decl esc $alloc es  $decl marks $alloc mk  $decl h hv  $decl cid c  $decl pv pvv
     $decl pa pav  $decl fb $if fr true false
+    $decl pm $if ($call cints.is_nil (mk)) ($call pm_of (r)) true
   }
   $decl ret n
 }.ret
@@ -962,7 +997,7 @@ $decl t_ref_k $func ($decl q "", $decl t proto_ty, $decl k "") {
   $decl fbv $if ($call is_alloc (k)) false true
   $decl n  {
     $prop tag "ref" $decl qual q  $decl inner $alloc t  $decl kind k  $decl h hv  $decl cid c
-    $decl pv pvv  $decl pa pav  $decl fb fbv
+    $decl pv pvv  $decl pa pav  $decl fb fbv  $decl pm $if ($call pm_of (t)) true false
   }
   $decl ret  n
 }.ret
@@ -981,6 +1016,7 @@ $decl t_array_q $func ($decl e proto_ty, $decl q "") {
   $decl n   {
     $prop tag "array" $decl elem $alloc e  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
     $decl qual q  $decl fb $if ($call fb_of (e, 0)) true false
+    $decl pm $if ($call pm_of (e)) true false
   }
   $decl ret n
 }.ret
@@ -994,7 +1030,7 @@ $decl t_rec   $func ($decl b proto_ty) {
   $decl pav $if ($call has_pa (b, 0)) true false
   $decl n   {
     $prop tag "rec" $decl body $alloc b  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
-    $decl fb $if ($call fb_of (b, 0)) true false
+    $decl fb $if ($call fb_of (b, 0)) true false  $decl pm $if ($call pm_of (b)) true false
   }
   $decl ret n
 }.ret
@@ -1033,6 +1069,7 @@ $decl t_trait_q $func ($decl ms fields.node, $decl fr P.boolean, $decl q "") {
   $decl n   {
     $prop tag "trait" $decl members $alloc sm  $decl frame fr  $decl qual q  $decl h hv
     $decl cid c  $decl pv pvv  $decl pa pav  $decl fb $if fr true false
+    $decl pm $if ($call pm_fields (sm)) true false
   }
   $decl ret n
 }.ret
@@ -1048,7 +1085,7 @@ $decl t_over  $func ($decl cs tys.node) {
   $decl pav $if ($call has_pa_tys (cs, 0)) true false
   $decl n   {
     $prop tag "over" $decl cands $alloc cs  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
-    $decl fb $if ($call fb_tys (cs, 0)) true false
+    $decl fb $if ($call fb_tys (cs, 0)) true false  $decl pm $if ($call pm_tys (cs)) true false
   }
   $decl ret n
 }.ret
@@ -1064,7 +1101,7 @@ $decl t_tmpl  $func ($decl i 0) {
   $decl pvv $if (false) true false
   $decl n   {
     $prop tag "tmpl" $decl id i  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pvv
-    $decl fb pvv
+    $decl fb pvv  $decl pm pvv
   }
   $decl ret n
 }.ret
@@ -1099,6 +1136,7 @@ $decl t_with $func ($decl b proto_ty, $decl ps props.node) {
   $decl n   {
     $prop tag "with" $decl base $alloc b  $decl props $alloc sp  $decl h hv  $decl cid c
     $decl pv pvv  $decl pa pav  $decl fb $if ($call fb_of (b, 0)) true false
+    $decl pm $if ($call pm_of (b)) true false
   }
   $decl ret n
 }.ret
@@ -2267,7 +2305,8 @@ $decl ci_union $func ($decl xs cints.node, $decl acc cints.node) $match xs (
 
 // Every mark a value of this type may carry. Walks what `frame_bound` walks, plus a
 // function's result, which `mark_deep` marked for the reason given there.
-$decl marks_of $func ($decl t proto_ty, $decl acc cints.node) $match t (
+$decl marks_of $func ($decl t proto_ty, $decl acc cints.node)
+  $if ($call pm_of (t)) ($match t (
   $case {$prop tag "func"}
     $call marks_of ($call tval (t.result), $call ci_union ($call cints.val (t.marks), acc)),
   $case {$prop tag "trait"} $call marks_fields ($call fields.val (t.members), acc),
@@ -2281,7 +2320,7 @@ $decl marks_of $func ($decl t proto_ty, $decl acc cints.node) $match t (
   $case {$prop tag "over"}  $call marks_tys ($call tys.val (t.cands), acc),
   $case {$prop tag "with"}  $call marks_of ($call tval (t.base), acc),
   $case t acc
-)
+)) acc
 
 // The marks below a depth, for a function's type once its body is done: its own
 // parameters' marks would otherwise outlive it and name whatever is at that depth next.

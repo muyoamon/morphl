@@ -3783,3 +3783,38 @@ follows a fresh snapshot, and it removed 30% of lowering's copies for **4 MB** o
 landed: 0.3% does not pay for an invariant ("only a snapshot holds an old trie") that a new
 reader of `st.tytrie` would break silently. Making lowering's tables cheap needs rollback that
 does not restore them, which is the index-reuse problem in CLAUDE.md's interning notes.
+
+## `marks_of` stops where no mark is: a self-emit 4.3s → 3.95s, −9% (2026-11-29)
+
+Found by a pilot of the compiler using `std` (BOOTSTRAP §0.3's row 3): emit's output buffer,
+`say`'s chunk list, as one `std/str` text cleared after each cut. The pilot itself worked — a
+fixed point, 19 MB off the peak at the same speed — but importing `std/str` into the compiler's
+closure cost far more than it saved, out of all proportion to the module (`std/str` alone
+compiles in 0.2s and 101 MB):
+
+| self-emit | peak | time |
+|---|---|---|
+| HEAD's source | 1,175 MB | 4.3s |
+| the pilot's source (emit imports `std/str`; `-L .`), HEAD's binary | 1,567 MB | 6.4s |
+| the pilot's source, the pilot's binary | 1,548 MB | 6.4s |
+
+`perf` put the added time in one place: `T.marks_of` with `marks_fields` and `marks_tys` went
+from 9.9% of a self-emit to 25.5%. §5.3a's escape marks are collected from every call's
+argument and result types while a body with a marked parameter is typed, and `marks_of` walked
+each type to the end every time, with no exit — `std/str`'s types (texts, views, the allocator
+trait objects) are big, so each walk grew. A mark is not identity (`same` ignores it), so the
+answer cannot be cached by class as `markable`'s is; it is recorded at construction instead, as
+`pv`, `pa` and `fb` are: `pm`, true when the node's own `marks` or anything `marks_of` walks has
+one. `marks_of` answers a node without one at once.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 1,189 MB | 4.25–4.38s |
+| `pm` | 1,205 MB | **3.91–3.98s** |
+
+The output is byte-identical. The peak is 16 MB (1.3%) higher, one word on every compound type
+node. Against the pilot's source the time went 6.4s → 5.0s, so importing `std/str` now costs
+~1.0s rather than 2.1s, and still ~410 MB of peak: the memory side of that closure cost is not
+`marks_of`, and is the next thing to find before the compiler moves to `std`. (The pilot also
+needs every build of the compiler to name a root: `std/str` imports `"std/core"`, which
+`mplc stage1/mplc.mpl` alone does not resolve.)
