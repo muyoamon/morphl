@@ -2639,6 +2639,14 @@ typedef struct mpl_t17550988798282612 mpl_t17550988798282612;
 #define MPLH_d_mpl_t17550988798282612
 struct mpl_t17550988798282612 { char unit; };
 #endif /* MPLH */
+#ifndef MPLH_f_mpl_t17567706188998966
+#define MPLH_f_mpl_t17567706188998966
+typedef struct mpl_t17567706188998966 mpl_t17567706188998966;
+#endif /* MPLH */
+#ifndef MPLH_d_mpl_t17567706188998966
+#define MPLH_d_mpl_t17567706188998966
+struct mpl_t17567706188998966 { mpl_t95829756657376351 f0; int64_t f1; int64_t f2; };
+#endif /* MPLH */
 #ifndef MPLH_f_mpl_t17644937871926556
 #define MPLH_f_mpl_t17644937871926556
 typedef struct mpl_t17644937871926556 mpl_t17644937871926556;
@@ -6403,37 +6411,33 @@ extern mpl_str mpl_gcompiler_m37;  /* guard_end */
 #define MPLH_g_mpl_gcompiler_m4
 extern mpl_t37837050524273995 mpl_gcompiler_m4;  /* IR */
 #endif /* MPLH */
-#ifndef MPLH_g_mpl_gcompiler_m48
-#define MPLH_g_mpl_gcompiler_m48
-extern mpl_t92223282770765074 mpl_gcompiler_m48;  /* empty_program */
-#endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m5
 #define MPLH_g_mpl_gcompiler_m5
 extern mpl_t92752756581438784 mpl_gcompiler_m5;  /* L */
+#endif /* MPLH */
+#ifndef MPLH_g_mpl_gcompiler_m50
+#define MPLH_g_mpl_gcompiler_m50
+extern mpl_t92223282770765074 mpl_gcompiler_m50;  /* empty_program */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m6
 #define MPLH_g_mpl_gcompiler_m6
 extern mpl_t27604139379248915 mpl_gcompiler_m6;  /* E */
 #endif /* MPLH */
-#ifndef MPLH_g_mpl_gcompiler_m60
-#define MPLH_g_mpl_gcompiler_m60
-extern mpl_fun mpl_gcompiler_m60;  /* lcrec */
-#endif /* MPLH */
-#ifndef MPLH_g_mpl_gcompiler_m61
-#define MPLH_g_mpl_gcompiler_m61
-extern mpl_t76383426241934395 mpl_gcompiler_m61;  /* lcrecs */
-#endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m62
 #define MPLH_g_mpl_gcompiler_m62
-extern mpl_t41884530477634074 mpl_gcompiler_m62;  /* proto_lcrec */
+extern mpl_fun mpl_gcompiler_m62;  /* lcrec */
+#endif /* MPLH */
+#ifndef MPLH_g_mpl_gcompiler_m63
+#define MPLH_g_mpl_gcompiler_m63
+extern mpl_t76383426241934395 mpl_gcompiler_m63;  /* lcrecs */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m64
 #define MPLH_g_mpl_gcompiler_m64
-extern mpl_t15502138665563719 mpl_gcompiler_m64;  /* proto_lowered */
+extern mpl_t41884530477634074 mpl_gcompiler_m64;  /* proto_lcrec */
 #endif /* MPLH */
-#ifndef MPLH_g_mpl_gcompiler_m69
-#define MPLH_g_mpl_gcompiler_m69
-extern mpl_fun mpl_gcompiler_m69;  /* verify */
+#ifndef MPLH_g_mpl_gcompiler_m66
+#define MPLH_g_mpl_gcompiler_m66
+extern mpl_t15502138665563719 mpl_gcompiler_m66;  /* proto_lowered */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m7
 #define MPLH_g_mpl_gcompiler_m7
@@ -6441,27 +6445,23 @@ extern mpl_t728248413132754 mpl_gcompiler_m7;  /* V */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m71
 #define MPLH_g_mpl_gcompiler_m71
-extern mpl_fun mpl_gcompiler_m71;  /* ehit */
+extern mpl_fun mpl_gcompiler_m71;  /* verify */
 #endif /* MPLH */
-#ifndef MPLH_g_mpl_gcompiler_m72
-#define MPLH_g_mpl_gcompiler_m72
-extern mpl_t14987846211178220 mpl_gcompiler_m72;  /* ehits */
+#ifndef MPLH_g_mpl_gcompiler_m73
+#define MPLH_g_mpl_gcompiler_m73
+extern mpl_fun mpl_gcompiler_m73;  /* ehit */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m74
 #define MPLH_g_mpl_gcompiler_m74
-extern mpl_t78771640457360923 mpl_gcompiler_m74;  /* proto_emitted_h */
+extern mpl_t14987846211178220 mpl_gcompiler_m74;  /* ehits */
+#endif /* MPLH */
+#ifndef MPLH_g_mpl_gcompiler_m76
+#define MPLH_g_mpl_gcompiler_m76
+extern mpl_t78771640457360923 mpl_gcompiler_m76;  /* proto_emitted_h */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m8
 #define MPLH_g_mpl_gcompiler_m8
 extern mpl_t88797374960546579 mpl_gcompiler_m8;  /* Y */
-#endif /* MPLH */
-#ifndef MPLH_g_mpl_gcompiler_m88
-#define MPLH_g_mpl_gcompiler_m88
-extern mpl_t29314305324383160 mpl_gcompiler_m88;  /* target_c */
-#endif /* MPLH */
-#ifndef MPLH_g_mpl_gcompiler_m89
-#define MPLH_g_mpl_gcompiler_m89
-extern mpl_t29314305324383160 mpl_gcompiler_m89;  /* host */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m9
 #define MPLH_g_mpl_gcompiler_m9
@@ -6469,27 +6469,35 @@ extern mpl_fun mpl_gcompiler_m9;  /* concat */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m90
 #define MPLH_g_mpl_gcompiler_m90
-extern mpl_t29314305324383160 mpl_gcompiler_m90;  /* targets */
+extern mpl_t29314305324383160 mpl_gcompiler_m90;  /* target_c */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m91
 #define MPLH_g_mpl_gcompiler_m91
-extern mpl_t92223282770765074 mpl_gcompiler_m91;  /* program */
+extern mpl_t29314305324383160 mpl_gcompiler_m91;  /* host */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m92
 #define MPLH_g_mpl_gcompiler_m92
-extern mpl_t95737097292909355 mpl_gcompiler_m92;  /* fn */
+extern mpl_t29314305324383160 mpl_gcompiler_m92;  /* targets */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m93
 #define MPLH_g_mpl_gcompiler_m93
-extern mpl_t38250750364074486 mpl_gcompiler_m93;  /* node */
+extern mpl_t92223282770765074 mpl_gcompiler_m93;  /* program */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m94
 #define MPLH_g_mpl_gcompiler_m94
-extern mpl_t37837050524273995 mpl_gcompiler_m94;  /* ir */
+extern mpl_t95737097292909355 mpl_gcompiler_m94;  /* fn */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gcompiler_m95
 #define MPLH_g_mpl_gcompiler_m95
-extern mpl_t39227261880653544 mpl_gcompiler_m95;  /* types */
+extern mpl_t38250750364074486 mpl_gcompiler_m95;  /* node */
+#endif /* MPLH */
+#ifndef MPLH_g_mpl_gcompiler_m96
+#define MPLH_g_mpl_gcompiler_m96
+extern mpl_t37837050524273995 mpl_gcompiler_m96;  /* ir */
+#endif /* MPLH */
+#ifndef MPLH_g_mpl_gcompiler_m97
+#define MPLH_g_mpl_gcompiler_m97
+extern mpl_t39227261880653544 mpl_gcompiler_m97;  /* types */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gemit_m0
 #define MPLH_g_mpl_gemit_m0
@@ -8793,15 +8801,15 @@ mpl_str mpl_fcompiler_m46(void *env, mpl_t33697085352903169 s0);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m47
 #define MPLH_p_mpl_fcompiler_m47
-mpl_t36273177157378915 mpl_fcompiler_m47(void *env, mpl_str s0, mpl_t2142555111686213 s1);
+int64_t mpl_fcompiler_m47(void *env, mpl_t95829756657376351 s0);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m48
 #define MPLH_p_mpl_fcompiler_m48
-mpl_t92223282770765074 mpl_fcompiler_m48(void *env);
+int64_t mpl_fcompiler_m48(void *env, mpl_t33697085352903169 s0);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m49
 #define MPLH_p_mpl_fcompiler_m49
-mpl_t25038480684948239 mpl_fcompiler_m49(void *env, mpl_str s0, mpl_str s1, mpl_t95829756657376351 s2);
+mpl_t36273177157378915 mpl_fcompiler_m49(void *env, mpl_str s0, mpl_t2142555111686213 s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m5
 #define MPLH_p_mpl_fcompiler_m5
@@ -8809,43 +8817,43 @@ mpl_t92752756581438784 mpl_fcompiler_m5(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m50
 #define MPLH_p_mpl_fcompiler_m50
-mpl_t19345292971900575 mpl_fcompiler_m50(void *env, mpl_t12095828255363118 s0, mpl_t2142555111686213 s1, mpl_t95829756657376351 s2, mpl_t40826747098648016 s3);
+mpl_t92223282770765074 mpl_fcompiler_m50(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m51
 #define MPLH_p_mpl_fcompiler_m51
-mpl_t19345292971900575 mpl_fcompiler_m51(void *env, mpl_t60794239567088020 s0, mpl_str s1, mpl_str s2, mpl_t95829756657376351 s3, mpl_str s4);
+mpl_t25038480684948239 mpl_fcompiler_m51(void *env, mpl_str s0, mpl_str s1, mpl_t95829756657376351 s2);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m52
 #define MPLH_p_mpl_fcompiler_m52
-mpl_t20804775400151529 mpl_fcompiler_m52(void *env, mpl_t2142555111686213 s0, mpl_t95829756657376351 s1);
+mpl_t19345292971900575 mpl_fcompiler_m52(void *env, mpl_t12095828255363118 s0, mpl_t2142555111686213 s1, mpl_t95829756657376351 s2, mpl_t40826747098648016 s3);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m53
 #define MPLH_p_mpl_fcompiler_m53
-mpl_t20804775400151529 mpl_fcompiler_m53(void *env, mpl_t25038480684948239 s0, int64_t s1);
+mpl_t19345292971900575 mpl_fcompiler_m53(void *env, mpl_t60794239567088020 s0, mpl_str s1, mpl_str s2, mpl_t95829756657376351 s3, mpl_str s4);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m54
 #define MPLH_p_mpl_fcompiler_m54
-mpl_t95829756657376351 mpl_fcompiler_m54(void *env, mpl_t25038480684948239 s0, mpl_str s1, mpl_str s2);
+mpl_t20804775400151529 mpl_fcompiler_m54(void *env, mpl_t2142555111686213 s0, mpl_t95829756657376351 s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m55
 #define MPLH_p_mpl_fcompiler_m55
-mpl_t20804775400151529 mpl_fcompiler_m55(void *env, mpl_t25038480684948239 s0);
+mpl_t20804775400151529 mpl_fcompiler_m55(void *env, mpl_t25038480684948239 s0, int64_t s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m56
 #define MPLH_p_mpl_fcompiler_m56
-mpl_t19345292971900575 mpl_fcompiler_m56(void *env, mpl_t25038480684948239 s0);
+mpl_t95829756657376351 mpl_fcompiler_m56(void *env, mpl_t25038480684948239 s0, mpl_str s1, mpl_str s2);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m57
 #define MPLH_p_mpl_fcompiler_m57
-mpl_t51557291925837989 mpl_fcompiler_m57(void *env, mpl_t60794239567088020 s0, mpl_t12095828255363118 s1, mpl_str s2, mpl_str s3, mpl_t95829756657376351 s4, mpl_t95829756657376351 s5, mpl_t40826747098648016 s6);
+mpl_t20804775400151529 mpl_fcompiler_m57(void *env, mpl_t25038480684948239 s0);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m58
 #define MPLH_p_mpl_fcompiler_m58
-mpl_t51557291925837989 mpl_fcompiler_m58(void *env, mpl_t60794239567088020 s0, mpl_str s1, mpl_str s2, mpl_t95829756657376351 s3, mpl_str s4);
+mpl_t19345292971900575 mpl_fcompiler_m58(void *env, mpl_t25038480684948239 s0);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m59
 #define MPLH_p_mpl_fcompiler_m59
-mpl_t51557291925837989 mpl_fcompiler_m59(void *env, mpl_t25038480684948239 s0);
+mpl_t51557291925837989 mpl_fcompiler_m59(void *env, mpl_t60794239567088020 s0, mpl_t12095828255363118 s1, mpl_str s2, mpl_str s3, mpl_t95829756657376351 s4, mpl_t95829756657376351 s5, mpl_t40826747098648016 s6);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m6
 #define MPLH_p_mpl_fcompiler_m6
@@ -8853,43 +8861,43 @@ mpl_t27604139379248915 mpl_fcompiler_m6(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m60
 #define MPLH_p_mpl_fcompiler_m60
-mpl_fun mpl_fcompiler_m60(void *env);
+mpl_t51557291925837989 mpl_fcompiler_m60(void *env, mpl_t60794239567088020 s0, mpl_str s1, mpl_str s2, mpl_t95829756657376351 s3, mpl_str s4);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m61
 #define MPLH_p_mpl_fcompiler_m61
-mpl_t76383426241934395 mpl_fcompiler_m61(void *env);
+mpl_t51557291925837989 mpl_fcompiler_m61(void *env, mpl_t25038480684948239 s0);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m62
 #define MPLH_p_mpl_fcompiler_m62
-mpl_t41884530477634074 mpl_fcompiler_m62(void *env);
+mpl_fun mpl_fcompiler_m62(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m63
 #define MPLH_p_mpl_fcompiler_m63
-mpl_t15502138665563719 mpl_fcompiler_m63(void *env, mpl_t51557291925837989 s0, mpl_t88473072732678510 s1);
+mpl_t76383426241934395 mpl_fcompiler_m63(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m64
 #define MPLH_p_mpl_fcompiler_m64
-mpl_t15502138665563719 mpl_fcompiler_m64(void *env);
+mpl_t41884530477634074 mpl_fcompiler_m64(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m65
 #define MPLH_p_mpl_fcompiler_m65
-mpl_t15502138665563719 mpl_fcompiler_m65(void *env, mpl_t60794239567088020 s0, mpl_t12095828255363118 s1, mpl_str s2, mpl_str s3, mpl_t95829756657376351 s4, mpl_t95829756657376351 s5, mpl_t40826747098648016 s6, mpl_t42443999072195121 s7);
+mpl_t15502138665563719 mpl_fcompiler_m65(void *env, mpl_t51557291925837989 s0, mpl_t88473072732678510 s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m66
 #define MPLH_p_mpl_fcompiler_m66
-mpl_t15502138665563719 mpl_fcompiler_m66(void *env, mpl_t25038480684948239 s0, mpl_t42443999072195121 s1);
+mpl_t15502138665563719 mpl_fcompiler_m66(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m67
 #define MPLH_p_mpl_fcompiler_m67
-int64_t mpl_fcompiler_m67(void *env, int64_t s0);
+mpl_t15502138665563719 mpl_fcompiler_m67(void *env, mpl_t60794239567088020 s0, mpl_t12095828255363118 s1, mpl_str s2, mpl_str s3, mpl_t95829756657376351 s4, mpl_t95829756657376351 s5, mpl_t40826747098648016 s6, mpl_t42443999072195121 s7);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m68
 #define MPLH_p_mpl_fcompiler_m68
-int64_t mpl_fcompiler_m68(void *env);
+mpl_t15502138665563719 mpl_fcompiler_m68(void *env, mpl_t25038480684948239 s0, mpl_t42443999072195121 s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m69
 #define MPLH_p_mpl_fcompiler_m69
-mpl_fun mpl_fcompiler_m69(void *env);
+int64_t mpl_fcompiler_m69(void *env, int64_t s0);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m7
 #define MPLH_p_mpl_fcompiler_m7
@@ -8897,7 +8905,7 @@ mpl_t728248413132754 mpl_fcompiler_m7(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m70
 #define MPLH_p_mpl_fcompiler_m70
-mpl_t33697085352903169 mpl_fcompiler_m70(void *env, mpl_t92223282770765074 s0);
+int64_t mpl_fcompiler_m70(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m71
 #define MPLH_p_mpl_fcompiler_m71
@@ -8905,35 +8913,35 @@ mpl_fun mpl_fcompiler_m71(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m72
 #define MPLH_p_mpl_fcompiler_m72
-mpl_t14987846211178220 mpl_fcompiler_m72(void *env);
+mpl_t33697085352903169 mpl_fcompiler_m72(void *env, mpl_t92223282770765074 s0);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m73
 #define MPLH_p_mpl_fcompiler_m73
-mpl_t78771640457360923 mpl_fcompiler_m73(void *env, mpl_t5646989275976145 s0, mpl_t2142555111686213 s1, mpl_t2142555111686213 s2, mpl_t95829756657376351 s3);
+mpl_fun mpl_fcompiler_m73(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m74
 #define MPLH_p_mpl_fcompiler_m74
-mpl_t78771640457360923 mpl_fcompiler_m74(void *env);
+mpl_t14987846211178220 mpl_fcompiler_m74(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m75
 #define MPLH_p_mpl_fcompiler_m75
-mpl_t78771640457360923 mpl_fcompiler_m75(void *env, mpl_t92223282770765074 s0, mpl_t36264660150066452 s1);
+mpl_t78771640457360923 mpl_fcompiler_m75(void *env, mpl_t5646989275976145 s0, mpl_t2142555111686213 s1, mpl_t2142555111686213 s2, mpl_t95829756657376351 s3);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m76
 #define MPLH_p_mpl_fcompiler_m76
-mpl_t27601321160657306 mpl_fcompiler_m76(void *env, mpl_t88473072732678510 s0, mpl_t27601321160657306 s1, mpl_t78704877848711953 s2);
+mpl_t78771640457360923 mpl_fcompiler_m76(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m77
 #define MPLH_p_mpl_fcompiler_m77
-mpl_t27601321160657306 mpl_fcompiler_m77(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_t92306741538008756 s3, int64_t s4, mpl_str s5, mpl_t27601321160657306 s6, mpl_t78704877848711953 s7);
+mpl_t78771640457360923 mpl_fcompiler_m77(void *env, mpl_t92223282770765074 s0, mpl_t36264660150066452 s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m78
 #define MPLH_p_mpl_fcompiler_m78
-mpl_str mpl_fcompiler_m78(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_str s3);
+mpl_t27601321160657306 mpl_fcompiler_m78(void *env, mpl_t88473072732678510 s0, mpl_t27601321160657306 s1, mpl_t78704877848711953 s2);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m79
 #define MPLH_p_mpl_fcompiler_m79
-mpl_t42443999072195121 mpl_fcompiler_m79(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_t42443999072195121 s3, mpl_t42443999072195121 s4);
+mpl_t27601321160657306 mpl_fcompiler_m79(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_t92306741538008756 s3, int64_t s4, mpl_str s5, mpl_t27601321160657306 s6, mpl_t78704877848711953 s7);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m8
 #define MPLH_p_mpl_fcompiler_m8
@@ -8941,43 +8949,43 @@ mpl_t88797374960546579 mpl_fcompiler_m8(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m80
 #define MPLH_p_mpl_fcompiler_m80
-mpl_t94335039826316388 mpl_fcompiler_m80(void *env, mpl_t78771640457360923 s0, mpl_t42443999072195121 s1);
+mpl_str mpl_fcompiler_m80(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_str s3);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m81
 #define MPLH_p_mpl_fcompiler_m81
-mpl_t94335039826316388 mpl_fcompiler_m81(void *env, mpl_t15502138665563719 s0, mpl_t36264660150066452 s1);
+mpl_t42443999072195121 mpl_fcompiler_m81(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_t42443999072195121 s3, mpl_t42443999072195121 s4);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m82
 #define MPLH_p_mpl_fcompiler_m82
-mpl_t36273177157378915 mpl_fcompiler_m82(void *env, mpl_str s0);
+mpl_t94335039826316388 mpl_fcompiler_m82(void *env, mpl_t78771640457360923 s0, mpl_t42443999072195121 s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m83
 #define MPLH_p_mpl_fcompiler_m83
-int64_t mpl_fcompiler_m83(void *env, mpl_t281430 s0, int64_t s1, mpl_str s2);
+mpl_t94335039826316388 mpl_fcompiler_m83(void *env, mpl_t15502138665563719 s0, mpl_t36264660150066452 s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m84
 #define MPLH_p_mpl_fcompiler_m84
-int64_t mpl_fcompiler_m84(void *env, mpl_t281430 s0, mpl_t281430 s1, int64_t s2, int64_t s3);
+mpl_t36273177157378915 mpl_fcompiler_m84(void *env, mpl_str s0);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m85
 #define MPLH_p_mpl_fcompiler_m85
-mpl_t281430 mpl_fcompiler_m85(void *env, mpl_str s0, mpl_str s1, mpl_t281430 s2);
+int64_t mpl_fcompiler_m85(void *env, mpl_t281430 s0, int64_t s1, mpl_str s2);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m86
 #define MPLH_p_mpl_fcompiler_m86
-mpl_t36273177157378915 mpl_fcompiler_m86(void *env, mpl_t33697085352903169 s0, mpl_str s1, mpl_t281430 s2);
+int64_t mpl_fcompiler_m86(void *env, mpl_t281430 s0, mpl_t281430 s1, int64_t s2, int64_t s3);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m87
 #define MPLH_p_mpl_fcompiler_m87
-mpl_t33697085352903169 mpl_fcompiler_m87(void *env, mpl_str s0, mpl_str s1);
+mpl_t281430 mpl_fcompiler_m87(void *env, mpl_str s0, mpl_str s1, mpl_t281430 s2);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m88
 #define MPLH_p_mpl_fcompiler_m88
-mpl_t29314305324383160 mpl_fcompiler_m88(void *env);
+mpl_t36273177157378915 mpl_fcompiler_m88(void *env, mpl_t33697085352903169 s0, mpl_str s1, mpl_t281430 s2);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m89
 #define MPLH_p_mpl_fcompiler_m89
-mpl_t29314305324383160 mpl_fcompiler_m89(void *env);
+mpl_t33697085352903169 mpl_fcompiler_m89(void *env, mpl_str s0, mpl_str s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m9
 #define MPLH_p_mpl_fcompiler_m9
@@ -8989,23 +8997,31 @@ mpl_t29314305324383160 mpl_fcompiler_m90(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m91
 #define MPLH_p_mpl_fcompiler_m91
-mpl_t92223282770765074 mpl_fcompiler_m91(void *env);
+mpl_t29314305324383160 mpl_fcompiler_m91(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m92
 #define MPLH_p_mpl_fcompiler_m92
-mpl_t95737097292909355 mpl_fcompiler_m92(void *env);
+mpl_t29314305324383160 mpl_fcompiler_m92(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m93
 #define MPLH_p_mpl_fcompiler_m93
-mpl_t38250750364074486 mpl_fcompiler_m93(void *env);
+mpl_t92223282770765074 mpl_fcompiler_m93(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m94
 #define MPLH_p_mpl_fcompiler_m94
-mpl_t37837050524273995 mpl_fcompiler_m94(void *env);
+mpl_t95737097292909355 mpl_fcompiler_m94(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_m95
 #define MPLH_p_mpl_fcompiler_m95
-mpl_t39227261880653544 mpl_fcompiler_m95(void *env);
+mpl_t38250750364074486 mpl_fcompiler_m95(void *env);
+#endif /* MPLH */
+#ifndef MPLH_p_mpl_fcompiler_m96
+#define MPLH_p_mpl_fcompiler_m96
+mpl_t37837050524273995 mpl_fcompiler_m96(void *env);
+#endif /* MPLH */
+#ifndef MPLH_p_mpl_fcompiler_m97
+#define MPLH_p_mpl_fcompiler_m97
+mpl_t39227261880653544 mpl_fcompiler_m97(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fcompiler_parse_dflt_m2
 #define MPLH_p_mpl_fcompiler_parse_dflt_m2
@@ -18606,6 +18622,10 @@ mpl_t95829756657376351 mpl_fprelude_list_43693624668536660_b58_14_m3(void *env, 
 #ifndef MPLH_p_mpl_fprelude_list_43693624668536660_b58_14_m6
 #define MPLH_p_mpl_fprelude_list_43693624668536660_b58_14_m6
 mpl_t95829756657376351 mpl_fprelude_list_43693624668536660_b58_14_m6(void *env, mpl_t95829756657376351 s0, mpl_t95829756657376351 s1);
+#endif /* MPLH */
+#ifndef MPLH_p_mpl_fprelude_list_43693624668536660_b58_14_m7
+#define MPLH_p_mpl_fprelude_list_43693624668536660_b58_14_m7
+mpl_t95829756657376351 mpl_fprelude_list_43693624668536660_b58_14_m7(void *env, mpl_t95829756657376351 s0, mpl_t95829756657376351 s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fprelude_list_43693624668536660_b58_14_m9
 #define MPLH_p_mpl_fprelude_list_43693624668536660_b58_14_m9
@@ -32251,7 +32271,88 @@ mpl_str mpl_fcompiler_m46(void *env, mpl_t33697085352903169 s0) {  /* sole_text 
   return ret;
 }
 
-mpl_t36273177157378915 mpl_fcompiler_m47(void *env, mpl_str s0, mpl_t2142555111686213 s1) {  /* artifact */
+int64_t mpl_fcompiler_m47(void *env, mpl_t95829756657376351 s0) {  /* print_pieces */
+  (void)env;
+  mpl_t45661481394944078 s1;
+  mpl_t84794657509552989 s2;
+  int64_t ret;
+  while (1) {
+  mpl_t95829756657376351 t0;
+  t0 = s0;
+  switch ((int)t0.tag) {
+  case 0: {
+  s1 = t0.u.m0;
+  (void)s1;
+  int64_t t1;
+  mpl_str t2;
+  mpl_t45661481394944078 t3;
+  t3 = s1;
+  t2 = t3.f0;
+  t1 = mpl_print(t2);
+  (void)t1;
+  mpl_t95829756657376351 t4;
+  mpl_t95829756657376351 * t5;
+  mpl_t45661481394944078 t6;
+  t6 = s1;
+  t5 = t6.f1;
+  t4 = *t5;
+  s0 = t4;
+  continue;
+  } break;
+  case 1: {
+  s2 = t0.u.m1;
+  (void)s2;
+  ret = 0;
+  } break;
+  default: mpl_panic("no $match arm applied");
+  }
+  return ret;
+  }
+}
+
+int64_t mpl_fcompiler_m48(void *env, mpl_t33697085352903169 s0) {  /* print_text */
+  (void)env;
+  mpl_t95829756657376351 s1;
+  int64_t s2;
+  int64_t s3;
+  int64_t ret;
+  mpl_t17567706188998966 t0;
+  mpl_t95829756657376351 t1;
+  mpl_t5646989275976145 t2;
+  mpl_t5646989275976145 t3;
+  mpl_t33697085352903169 t4;
+  t4 = s0;
+  t3 = t4.f0;
+  t2 = mpl_fprelude_list_24437438673699073_b58_14_m3(NULL, t3);
+  mpl_t75891552853101211 t5;
+  mpl_t7205433945818036 t6;
+  t6 = mpl_gemit_m508;
+  t5.tag = 0;
+  t5.u.m0 = t6;
+  mpl_t95829756657376351 t7;
+  mpl_t84794657509552989 t8;
+  t8 = (mpl_t84794657509552989){};
+  t7.tag = 1;
+  t7.u.m1 = t8;
+  t1 = mpl_fcompiler_m45(NULL, t2, t5, t7);
+  mpl_t95829756657376351 t9;
+  mpl_t84794657509552989 t10;
+  t10 = (mpl_t84794657509552989){};
+  t9.tag = 1;
+  t9.u.m1 = t10;
+  s1 = mpl_fprelude_list_43693624668536660_b58_14_m7(NULL, t1, t9);
+  mpl_t95829756657376351 t11;
+  t11 = s1;
+  s2 = mpl_fcompiler_m47(NULL, t11);
+  mpl_t95829756657376351 t12;
+  t12 = s1;
+  s3 = mpl_fprelude_list_43693624668536660_b58_14_m9(NULL, t12);
+  t0 = (mpl_t17567706188998966){ s1, s2, s3};
+  ret = t0.f2;
+  return ret;
+}
+
+mpl_t36273177157378915 mpl_fcompiler_m49(void *env, mpl_str s0, mpl_t2142555111686213 s1) {  /* artifact */
   (void)env;
   mpl_str s2;
   mpl_t2142555111686213 s3;
@@ -32262,7 +32363,7 @@ mpl_t36273177157378915 mpl_fcompiler_m47(void *env, mpl_str s0, mpl_t21425551116
   return ret;
 }
 
-mpl_t92223282770765074 mpl_fcompiler_m48(void *env) {  /* empty_program */
+mpl_t92223282770765074 mpl_fcompiler_m50(void *env) {  /* empty_program */
   (void)env;
   mpl_t92223282770765074 ret;
   mpl_t96918808078185617 t0;
@@ -32293,7 +32394,7 @@ mpl_t92223282770765074 mpl_fcompiler_m48(void *env) {  /* empty_program */
   return ret;
 }
 
-mpl_t25038480684948239 mpl_fcompiler_m49(void *env, mpl_str s0, mpl_str s1, mpl_t95829756657376351 s2) {  /* parse */
+mpl_t25038480684948239 mpl_fcompiler_m51(void *env, mpl_str s0, mpl_str s1, mpl_t95829756657376351 s2) {  /* parse */
   (void)env;
   mpl_t39438711022229068 s3;
   mpl_t25038480684948239 s4;
@@ -32335,7 +32436,7 @@ mpl_t25038480684948239 mpl_fcompiler_m49(void *env, mpl_str s0, mpl_str s1, mpl_
   return ret;
 }
 
-mpl_t19345292971900575 mpl_fcompiler_m50(void *env, mpl_t12095828255363118 s0, mpl_t2142555111686213 s1, mpl_t95829756657376351 s2, mpl_t40826747098648016 s3) {  /* typed */
+mpl_t19345292971900575 mpl_fcompiler_m52(void *env, mpl_t12095828255363118 s0, mpl_t2142555111686213 s1, mpl_t95829756657376351 s2, mpl_t40826747098648016 s3) {  /* typed */
   (void)env;
   mpl_t12095828255363118 s4;
   mpl_t2142555111686213 s5;
@@ -32353,7 +32454,7 @@ mpl_t19345292971900575 mpl_fcompiler_m50(void *env, mpl_t12095828255363118 s0, m
   return ret;
 }
 
-mpl_t19345292971900575 mpl_fcompiler_m51(void *env, mpl_t60794239567088020 s0, mpl_str s1, mpl_str s2, mpl_t95829756657376351 s3, mpl_str s4) {  /* infer_ok */
+mpl_t19345292971900575 mpl_fcompiler_m53(void *env, mpl_t60794239567088020 s0, mpl_str s1, mpl_str s2, mpl_t95829756657376351 s3, mpl_str s4) {  /* infer_ok */
   (void)env;
   mpl_t21084885829823793 s5;
   mpl_t19345292971900575 s6;
@@ -32396,13 +32497,13 @@ mpl_t19345292971900575 mpl_fcompiler_m51(void *env, mpl_t60794239567088020 s0, m
   t17 = t18.f3;
   t16 = *t17;
   t15 = mpl_fprelude_list_22861302169790812_b58_14_m3(NULL, t16);
-  s6 = mpl_fcompiler_m50(NULL, t7, t9, t12, t15);
+  s6 = mpl_fcompiler_m52(NULL, t7, t9, t12, t15);
   t0 = (mpl_t92766522833469840){ s5, s6};
   ret = t0.f1;
   return ret;
 }
 
-mpl_t20804775400151529 mpl_fcompiler_m52(void *env, mpl_t2142555111686213 s0, mpl_t95829756657376351 s1) {  /* indexed */
+mpl_t20804775400151529 mpl_fcompiler_m54(void *env, mpl_t2142555111686213 s0, mpl_t95829756657376351 s1) {  /* indexed */
   (void)env;
   mpl_t2142555111686213 s2;
   mpl_t95829756657376351 s3;
@@ -32413,7 +32514,7 @@ mpl_t20804775400151529 mpl_fcompiler_m52(void *env, mpl_t2142555111686213 s0, mp
   return ret;
 }
 
-mpl_t20804775400151529 mpl_fcompiler_m53(void *env, mpl_t25038480684948239 s0, int64_t s1) {  /* infer_index */
+mpl_t20804775400151529 mpl_fcompiler_m55(void *env, mpl_t25038480684948239 s0, int64_t s1) {  /* infer_index */
   (void)env;
   mpl_t43817767844168576 s2;
   mpl_t20804775400151529 s3;
@@ -32469,7 +32570,7 @@ mpl_t20804775400151529 mpl_fcompiler_m53(void *env, mpl_t25038480684948239 s0, i
   t24 = s2;
   t23 = t24.f2;
   t22 = mpl_fprelude_list_43693624668536660_b58_14_m3(NULL, t23);
-  s3 = mpl_fcompiler_m52(NULL, t19, t22);
+  s3 = mpl_fcompiler_m54(NULL, t19, t22);
   t4 = (mpl_t47315079813664501){ s2, s3};
   ret = t4.f1;
   } else {
@@ -32484,12 +32585,12 @@ mpl_t20804775400151529 mpl_fcompiler_m53(void *env, mpl_t25038480684948239 s0, i
   t29 = (mpl_t84794657509552989){};
   t28.tag = 1;
   t28.u.m1 = t29;
-  ret = mpl_fcompiler_m52(NULL, t25, t28);
+  ret = mpl_fcompiler_m54(NULL, t25, t28);
   }
   return ret;
 }
 
-mpl_t95829756657376351 mpl_fcompiler_m54(void *env, mpl_t25038480684948239 s0, mpl_str s1, mpl_str s2) {  /* infer_complete */
+mpl_t95829756657376351 mpl_fcompiler_m56(void *env, mpl_t25038480684948239 s0, mpl_str s1, mpl_str s2) {  /* infer_complete */
   (void)env;
   mpl_t95829756657376351 ret;
   int64_t t0;
@@ -32541,7 +32642,7 @@ mpl_t95829756657376351 mpl_fcompiler_m54(void *env, mpl_t25038480684948239 s0, m
   return ret;
 }
 
-mpl_t20804775400151529 mpl_fcompiler_m55(void *env, mpl_t25038480684948239 s0) {  /* infer_uses */
+mpl_t20804775400151529 mpl_fcompiler_m57(void *env, mpl_t25038480684948239 s0) {  /* infer_uses */
   (void)env;
   mpl_t43817767844168576 s1;
   mpl_t20804775400151529 s2;
@@ -32595,7 +32696,7 @@ mpl_t20804775400151529 mpl_fcompiler_m55(void *env, mpl_t25038480684948239 s0) {
   t23 = s1;
   t22 = t23.f2;
   t21 = mpl_fprelude_list_43693624668536660_b58_14_m3(NULL, t22);
-  s2 = mpl_fcompiler_m52(NULL, t18, t21);
+  s2 = mpl_fcompiler_m54(NULL, t18, t21);
   t4 = (mpl_t47315079813664501){ s1, s2};
   ret = t4.f1;
   } else {
@@ -32610,12 +32711,12 @@ mpl_t20804775400151529 mpl_fcompiler_m55(void *env, mpl_t25038480684948239 s0) {
   t28 = (mpl_t84794657509552989){};
   t27.tag = 1;
   t27.u.m1 = t28;
-  ret = mpl_fcompiler_m52(NULL, t24, t27);
+  ret = mpl_fcompiler_m54(NULL, t24, t27);
   }
   return ret;
 }
 
-mpl_t19345292971900575 mpl_fcompiler_m56(void *env, mpl_t25038480684948239 s0) {  /* infer */
+mpl_t19345292971900575 mpl_fcompiler_m58(void *env, mpl_t25038480684948239 s0) {  /* infer */
   (void)env;
   mpl_t19345292971900575 ret;
   int64_t t0;
@@ -32651,7 +32752,7 @@ mpl_t19345292971900575 mpl_fcompiler_m56(void *env, mpl_t25038480684948239 s0) {
   mpl_t25038480684948239 t15;
   t15 = s0;
   t14 = t15.f5;
-  ret = mpl_fcompiler_m51(NULL, t4, t7, t9, t11, t14);
+  ret = mpl_fcompiler_m53(NULL, t4, t7, t9, t11, t14);
   } else {
   mpl_t12095828255363118 t16;
   mpl_t54838870639877047 t17;
@@ -32686,11 +32787,11 @@ mpl_t19345292971900575 mpl_fcompiler_typed_dflt_m2(void *env, mpl_t1209582825536
   t5 = (mpl_t84794657509552989){};
   t4.tag = 1;
   t4.u.m1 = t5;
-  ret = mpl_fcompiler_m50(NULL, t0, t1, t2, t4);
+  ret = mpl_fcompiler_m52(NULL, t0, t1, t2, t4);
   return ret;
 }
 
-mpl_t51557291925837989 mpl_fcompiler_m57(void *env, mpl_t60794239567088020 s0, mpl_t12095828255363118 s1, mpl_str s2, mpl_str s3, mpl_t95829756657376351 s4, mpl_t95829756657376351 s5, mpl_t40826747098648016 s6) {  /* lower_ok */
+mpl_t51557291925837989 mpl_fcompiler_m59(void *env, mpl_t60794239567088020 s0, mpl_t12095828255363118 s1, mpl_str s2, mpl_str s3, mpl_t95829756657376351 s4, mpl_t95829756657376351 s5, mpl_t40826747098648016 s6) {  /* lower_ok */
   (void)env;
   mpl_t88473072732678510 s7;
   mpl_t95829756657376351 s8;
@@ -32793,7 +32894,7 @@ mpl_t51557291925837989 mpl_fcompiler_m57(void *env, mpl_t60794239567088020 s0, m
   return ret;
 }
 
-mpl_t51557291925837989 mpl_fcompiler_m58(void *env, mpl_t60794239567088020 s0, mpl_str s1, mpl_str s2, mpl_t95829756657376351 s3, mpl_str s4) {  /* check_ok */
+mpl_t51557291925837989 mpl_fcompiler_m60(void *env, mpl_t60794239567088020 s0, mpl_str s1, mpl_str s2, mpl_t95829756657376351 s3, mpl_str s4) {  /* check_ok */
   (void)env;
   mpl_t19345292971900575 s5;
   mpl_t51557291925837989 s6;
@@ -32809,7 +32910,7 @@ mpl_t51557291925837989 mpl_fcompiler_m58(void *env, mpl_t60794239567088020 s0, m
   t4 = s3;
   mpl_str t5;
   t5 = s4;
-  s5 = mpl_fcompiler_m51(NULL, t1, t2, t3, t4, t5);
+  s5 = mpl_fcompiler_m53(NULL, t1, t2, t3, t4, t5);
   int64_t t6;
   mpl_t2142555111686213 t7;
   mpl_t2142555111686213 t8;
@@ -32845,10 +32946,10 @@ mpl_t51557291925837989 mpl_fcompiler_m58(void *env, mpl_t60794239567088020 s0, m
   t21 = t22.f3;
   t20 = *t21;
   t19 = mpl_fprelude_list_22861302169790812_b58_14_m3(NULL, t20);
-  s6 = mpl_fcompiler_m57(NULL, t10, t11, t13, t14, t15, t18, t19);
+  s6 = mpl_fcompiler_m59(NULL, t10, t11, t13, t14, t15, t18, t19);
   } else {
   mpl_t92223282770765074 t23;
-  t23 = mpl_gcompiler_m48;
+  t23 = mpl_gcompiler_m50;
   mpl_t2142555111686213 t24;
   mpl_t2142555111686213 t25;
   mpl_t19345292971900575 t26;
@@ -32862,7 +32963,7 @@ mpl_t51557291925837989 mpl_fcompiler_m58(void *env, mpl_t60794239567088020 s0, m
   return ret;
 }
 
-mpl_t51557291925837989 mpl_fcompiler_m59(void *env, mpl_t25038480684948239 s0) {  /* check */
+mpl_t51557291925837989 mpl_fcompiler_m61(void *env, mpl_t25038480684948239 s0) {  /* check */
   (void)env;
   mpl_t51557291925837989 ret;
   int64_t t0;
@@ -32898,10 +32999,10 @@ mpl_t51557291925837989 mpl_fcompiler_m59(void *env, mpl_t25038480684948239 s0) {
   mpl_t25038480684948239 t15;
   t15 = s0;
   t14 = t15.f5;
-  ret = mpl_fcompiler_m58(NULL, t4, t7, t9, t11, t14);
+  ret = mpl_fcompiler_m60(NULL, t4, t7, t9, t11, t14);
   } else {
   mpl_t92223282770765074 t16;
-  t16 = mpl_gcompiler_m48;
+  t16 = mpl_gcompiler_m50;
   mpl_t2142555111686213 t17;
   mpl_t2142555111686213 t18;
   mpl_t25038480684948239 t19;
@@ -32913,7 +33014,7 @@ mpl_t51557291925837989 mpl_fcompiler_m59(void *env, mpl_t25038480684948239 s0) {
   return ret;
 }
 
-mpl_fun mpl_fcompiler_m60(void *env) {  /* lcrec */
+mpl_fun mpl_fcompiler_m62(void *env) {  /* lcrec */
   (void)env;
   mpl_fun ret;
   ret.code = (void *)mpl_flower_m178;
@@ -32921,21 +33022,21 @@ mpl_fun mpl_fcompiler_m60(void *env) {  /* lcrec */
   return ret;
 }
 
-mpl_t76383426241934395 mpl_fcompiler_m61(void *env) {  /* lcrecs */
+mpl_t76383426241934395 mpl_fcompiler_m63(void *env) {  /* lcrecs */
   (void)env;
   mpl_t76383426241934395 ret;
   ret = mpl_glower_m180;
   return ret;
 }
 
-mpl_t41884530477634074 mpl_fcompiler_m62(void *env) {  /* proto_lcrec */
+mpl_t41884530477634074 mpl_fcompiler_m64(void *env) {  /* proto_lcrec */
   (void)env;
   mpl_t41884530477634074 ret;
   ret = mpl_glower_m179;
   return ret;
 }
 
-mpl_t15502138665563719 mpl_fcompiler_m63(void *env, mpl_t51557291925837989 s0, mpl_t88473072732678510 s1) {  /* lowered_r */
+mpl_t15502138665563719 mpl_fcompiler_m65(void *env, mpl_t51557291925837989 s0, mpl_t88473072732678510 s1) {  /* lowered_r */
   (void)env;
   mpl_t51557291925837989 s2;
   mpl_t88473072732678510 s3;
@@ -32946,18 +33047,18 @@ mpl_t15502138665563719 mpl_fcompiler_m63(void *env, mpl_t51557291925837989 s0, m
   return ret;
 }
 
-mpl_t15502138665563719 mpl_fcompiler_m64(void *env) {  /* proto_lowered */
+mpl_t15502138665563719 mpl_fcompiler_m66(void *env) {  /* proto_lowered */
   (void)env;
   mpl_t15502138665563719 ret;
   mpl_t51557291925837989 t0;
   t0 = mpl_gcompiler_m23;
   mpl_t88473072732678510 t1;
   t1 = mpl_flower_m189(NULL);
-  ret = mpl_fcompiler_m63(NULL, t0, t1);
+  ret = mpl_fcompiler_m65(NULL, t0, t1);
   return ret;
 }
 
-mpl_t15502138665563719 mpl_fcompiler_m65(void *env, mpl_t60794239567088020 s0, mpl_t12095828255363118 s1, mpl_str s2, mpl_str s3, mpl_t95829756657376351 s4, mpl_t95829756657376351 s5, mpl_t40826747098648016 s6, mpl_t42443999072195121 s7) {  /* lower_rec */
+mpl_t15502138665563719 mpl_fcompiler_m67(void *env, mpl_t60794239567088020 s0, mpl_t12095828255363118 s1, mpl_str s2, mpl_str s3, mpl_t95829756657376351 s4, mpl_t95829756657376351 s5, mpl_t40826747098648016 s6, mpl_t42443999072195121 s7) {  /* lower_rec */
   (void)env;
   mpl_t88473072732678510 s8;
   mpl_t95829756657376351 s9;
@@ -33177,13 +33278,13 @@ mpl_t15502138665563719 mpl_fcompiler_m65(void *env, mpl_t60794239567088020 s0, m
   t76 = mpl_fcompiler_m22(NULL, t77, t78);
   mpl_t88473072732678510 t79;
   t79 = s8;
-  s23 = mpl_fcompiler_m63(NULL, t76, t79);
+  s23 = mpl_fcompiler_m65(NULL, t76, t79);
   t0 = (mpl_t12662441353372494){ s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s22, s23};
   ret = t0.f13;
   return ret;
 }
 
-mpl_t15502138665563719 mpl_fcompiler_m66(void *env, mpl_t25038480684948239 s0, mpl_t42443999072195121 s1) {  /* check_rec */
+mpl_t15502138665563719 mpl_fcompiler_m68(void *env, mpl_t25038480684948239 s0, mpl_t42443999072195121 s1) {  /* check_rec */
   (void)env;
   mpl_t60794239567088020 s2;
   mpl_t19345292971900575 s3;
@@ -33224,7 +33325,7 @@ mpl_t15502138665563719 mpl_fcompiler_m66(void *env, mpl_t25038480684948239 s0, m
   mpl_t25038480684948239 t16;
   t16 = s0;
   t15 = t16.f5;
-  s3 = mpl_fcompiler_m51(NULL, t7, t8, t10, t12, t15);
+  s3 = mpl_fcompiler_m53(NULL, t7, t8, t10, t12, t15);
   int64_t t17;
   mpl_t2142555111686213 t18;
   mpl_t2142555111686213 t19;
@@ -33270,11 +33371,11 @@ mpl_t15502138665563719 mpl_fcompiler_m66(void *env, mpl_t25038480684948239 s0, m
   t34 = mpl_fprelude_list_22861302169790812_b58_14_m3(NULL, t35);
   mpl_t42443999072195121 t38;
   t38 = s1;
-  s4 = mpl_fcompiler_m65(NULL, t21, t22, t24, t26, t28, t31, t34, t38);
+  s4 = mpl_fcompiler_m67(NULL, t21, t22, t24, t26, t28, t31, t34, t38);
   } else {
   mpl_t51557291925837989 t39;
   mpl_t92223282770765074 t40;
-  t40 = mpl_gcompiler_m48;
+  t40 = mpl_gcompiler_m50;
   mpl_t2142555111686213 t41;
   mpl_t2142555111686213 t42;
   mpl_t19345292971900575 t43;
@@ -33284,14 +33385,14 @@ mpl_t15502138665563719 mpl_fcompiler_m66(void *env, mpl_t25038480684948239 s0, m
   t39 = mpl_fcompiler_m22(NULL, t40, t41);
   mpl_t88473072732678510 t44;
   t44 = mpl_flower_m189(NULL);
-  s4 = mpl_fcompiler_m63(NULL, t39, t44);
+  s4 = mpl_fcompiler_m65(NULL, t39, t44);
   }
   t4 = (mpl_t942122479605346){ s2, s3, s4};
   ret = t4.f2;
   } else {
   mpl_t51557291925837989 t45;
   mpl_t92223282770765074 t46;
-  t46 = mpl_gcompiler_m48;
+  t46 = mpl_gcompiler_m50;
   mpl_t2142555111686213 t47;
   mpl_t2142555111686213 t48;
   mpl_t25038480684948239 t49;
@@ -33301,12 +33402,12 @@ mpl_t15502138665563719 mpl_fcompiler_m66(void *env, mpl_t25038480684948239 s0, m
   t45 = mpl_fcompiler_m22(NULL, t46, t47);
   mpl_t88473072732678510 t50;
   t50 = mpl_flower_m189(NULL);
-  ret = mpl_fcompiler_m63(NULL, t45, t50);
+  ret = mpl_fcompiler_m65(NULL, t45, t50);
   }
   return ret;
 }
 
-int64_t mpl_fcompiler_m67(void *env, int64_t s0) {  /* set_lines */
+int64_t mpl_fcompiler_m69(void *env, int64_t s0) {  /* set_lines */
   (void)env;
   int64_t ret;
   int64_t t0;
@@ -33323,7 +33424,7 @@ int64_t mpl_fcompiler_m67(void *env, int64_t s0) {  /* set_lines */
   return ret;
 }
 
-int64_t mpl_fcompiler_m68(void *env) {  /* lines_on */
+int64_t mpl_fcompiler_m70(void *env) {  /* lines_on */
   (void)env;
   int64_t ret;
   int64_t t0;
@@ -33334,7 +33435,7 @@ int64_t mpl_fcompiler_m68(void *env) {  /* lines_on */
   return ret;
 }
 
-mpl_fun mpl_fcompiler_m69(void *env) {  /* verify */
+mpl_fun mpl_fcompiler_m71(void *env) {  /* verify */
   (void)env;
   mpl_fun ret;
   ret.code = (void *)mpl_fverify_m81;
@@ -33342,7 +33443,7 @@ mpl_fun mpl_fcompiler_m69(void *env) {  /* verify */
   return ret;
 }
 
-mpl_t33697085352903169 mpl_fcompiler_m70(void *env, mpl_t92223282770765074 s0) {  /* emit */
+mpl_t33697085352903169 mpl_fcompiler_m72(void *env, mpl_t92223282770765074 s0) {  /* emit */
   (void)env;
   mpl_t64318583939885290 s1;
   mpl_t67826348693835349 s2;
@@ -33374,7 +33475,7 @@ mpl_t33697085352903169 mpl_fcompiler_m70(void *env, mpl_t92223282770765074 s0) {
   return ret;
 }
 
-mpl_fun mpl_fcompiler_m71(void *env) {  /* ehit */
+mpl_fun mpl_fcompiler_m73(void *env) {  /* ehit */
   (void)env;
   mpl_fun ret;
   ret.code = (void *)mpl_femit_m36;
@@ -33382,14 +33483,14 @@ mpl_fun mpl_fcompiler_m71(void *env) {  /* ehit */
   return ret;
 }
 
-mpl_t14987846211178220 mpl_fcompiler_m72(void *env) {  /* ehits */
+mpl_t14987846211178220 mpl_fcompiler_m74(void *env) {  /* ehits */
   (void)env;
   mpl_t14987846211178220 ret;
   ret = mpl_gemit_m38;
   return ret;
 }
 
-mpl_t78771640457360923 mpl_fcompiler_m73(void *env, mpl_t5646989275976145 s0, mpl_t2142555111686213 s1, mpl_t2142555111686213 s2, mpl_t95829756657376351 s3) {  /* emitted_h */
+mpl_t78771640457360923 mpl_fcompiler_m75(void *env, mpl_t5646989275976145 s0, mpl_t2142555111686213 s1, mpl_t2142555111686213 s2, mpl_t95829756657376351 s3) {  /* emitted_h */
   (void)env;
   mpl_t5646989275976145 s4;
   mpl_t2142555111686213 s5;
@@ -33404,7 +33505,7 @@ mpl_t78771640457360923 mpl_fcompiler_m73(void *env, mpl_t5646989275976145 s0, mp
   return ret;
 }
 
-mpl_t78771640457360923 mpl_fcompiler_m74(void *env) {  /* proto_emitted_h */
+mpl_t78771640457360923 mpl_fcompiler_m76(void *env) {  /* proto_emitted_h */
   (void)env;
   mpl_t78771640457360923 ret;
   mpl_t5646989275976145 t0;
@@ -33427,11 +33528,11 @@ mpl_t78771640457360923 mpl_fcompiler_m74(void *env) {  /* proto_emitted_h */
   t7 = (mpl_t84794657509552989){};
   t6.tag = 1;
   t6.u.m1 = t7;
-  ret = mpl_fcompiler_m73(NULL, t0, t2, t4, t6);
+  ret = mpl_fcompiler_m75(NULL, t0, t2, t4, t6);
   return ret;
 }
 
-mpl_t78771640457360923 mpl_fcompiler_m75(void *env, mpl_t92223282770765074 s0, mpl_t36264660150066452 s1) {  /* emit_with */
+mpl_t78771640457360923 mpl_fcompiler_m77(void *env, mpl_t92223282770765074 s0, mpl_t36264660150066452 s1) {  /* emit_with */
   (void)env;
   mpl_t64318583939885290 s2;
   mpl_t36264660150066452 s3;
@@ -33476,13 +33577,13 @@ mpl_t78771640457360923 mpl_fcompiler_m75(void *env, mpl_t92223282770765074 s0, m
   t15 = t16.f28;
   t14 = *t15;
   t13 = mpl_fprelude_list_43693624668536660_b58_14_m3(NULL, t14);
-  s5 = mpl_fcompiler_m73(NULL, t7, t9, t11, t13);
+  s5 = mpl_fcompiler_m75(NULL, t7, t9, t11, t13);
   t0 = (mpl_t8231124763585437){ s2, s3, s4, s5};
   ret = t0.f3;
   return ret;
 }
 
-mpl_t27601321160657306 mpl_fcompiler_m76(void *env, mpl_t88473072732678510 s0, mpl_t27601321160657306 s1, mpl_t78704877848711953 s2) {  /* fact_sigs */
+mpl_t27601321160657306 mpl_fcompiler_m78(void *env, mpl_t88473072732678510 s0, mpl_t27601321160657306 s1, mpl_t78704877848711953 s2) {  /* fact_sigs */
   (void)env;
   mpl_t36376711836541872 s3;
   mpl_t84794657509552989 s4;
@@ -33544,7 +33645,7 @@ mpl_t27601321160657306 mpl_fcompiler_m76(void *env, mpl_t88473072732678510 s0, m
   }
 }
 
-mpl_t27601321160657306 mpl_fcompiler_m77(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_t92306741538008756 s3, int64_t s4, mpl_str s5, mpl_t27601321160657306 s6, mpl_t78704877848711953 s7) {  /* fact_walk */
+mpl_t27601321160657306 mpl_fcompiler_m79(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_t92306741538008756 s3, int64_t s4, mpl_str s5, mpl_t27601321160657306 s6, mpl_t78704877848711953 s7) {  /* fact_walk */
   (void)env;
   mpl_t3242764910994293 s8;
   mpl_t95737097292909355 s9;
@@ -33691,7 +33792,7 @@ mpl_t27601321160657306 mpl_fcompiler_m77(void *env, mpl_t88473072732678510 s0, m
   t51 = s11;
   mpl_t78704877848711953 t52;
   t52 = s12;
-  s13 = mpl_fcompiler_m77(NULL, t40, t41, t42, t43, t47, t50, t51, t52);
+  s13 = mpl_fcompiler_m79(NULL, t40, t41, t42, t43, t47, t50, t51, t52);
   t1 = (mpl_t85410682410686366){ s9, s10, s11, s12, s13};
   ret = t1.f4;
   } break;
@@ -33704,14 +33805,14 @@ mpl_t27601321160657306 mpl_fcompiler_m77(void *env, mpl_t88473072732678510 s0, m
   t54 = s6;
   mpl_t78704877848711953 t55;
   t55 = s7;
-  ret = mpl_fcompiler_m76(NULL, t53, t54, t55);
+  ret = mpl_fcompiler_m78(NULL, t53, t54, t55);
   } break;
   default: mpl_panic("no $match arm applied");
   }
   return ret;
 }
 
-mpl_str mpl_fcompiler_m78(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_str s3) {  /* facts_of */
+mpl_str mpl_fcompiler_m80(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_str s3) {  /* facts_of */
   (void)env;
   mpl_t27601321160657306 s4;
   mpl_t26753120923250305 s5;
@@ -33738,7 +33839,7 @@ mpl_str mpl_fcompiler_m78(void *env, mpl_t88473072732678510 s0, mpl_t64318583939
   t9 = (mpl_t84794657509552989){};
   t8.tag = 1;
   t8.u.m1 = t9;
-  s4 = mpl_fcompiler_m77(NULL, t1, t2, t3, t4, t5, t6, t7, t8);
+  s4 = mpl_fcompiler_m79(NULL, t1, t2, t3, t4, t5, t6, t7, t8);
   s5 = mpl_ftyio_m20(NULL);
   mpl_t26753120923250305 t10;
   t10 = s5;
@@ -33807,7 +33908,7 @@ mpl_str mpl_fcompiler_m78(void *env, mpl_t88473072732678510 s0, mpl_t64318583939
   return ret;
 }
 
-mpl_t42443999072195121 mpl_fcompiler_m79(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_t42443999072195121 s3, mpl_t42443999072195121 s4) {  /* with_facts */
+mpl_t42443999072195121 mpl_fcompiler_m81(void *env, mpl_t88473072732678510 s0, mpl_t64318583939885290 s1, mpl_t92306741538008756 s2, mpl_t42443999072195121 s3, mpl_t42443999072195121 s4) {  /* with_facts */
   (void)env;
   mpl_t51391833145275625 s5;
   mpl_t41884530477634074 s6;
@@ -33913,7 +34014,7 @@ mpl_t42443999072195121 mpl_fcompiler_m79(void *env, mpl_t88473072732678510 s0, m
   t40 = t41.f6;
   t38 = mpl_flower_m971(NULL, t39, t40);
   t37 = t38.f6;
-  t33 = mpl_fcompiler_m78(NULL, t34, t35, t36, t37);
+  t33 = mpl_fcompiler_m80(NULL, t34, t35, t36, t37);
   s7 = mpl_flower_m178(NULL, t13, t15, t17, t19, t21, t24, t27, t29, t31, t33);
   }
   mpl_t88473072732678510 t42;
@@ -33939,7 +34040,7 @@ mpl_t42443999072195121 mpl_fcompiler_m79(void *env, mpl_t88473072732678510 s0, m
   t50 = mpl_fprelude_list_71481860348496484_b58_14_m2(NULL, t51, t52);
   t49.tag = 0;
   t49.u.m0 = t50;
-  s8 = mpl_fcompiler_m79(NULL, t42, t43, t44, t45, t49);
+  s8 = mpl_fcompiler_m81(NULL, t42, t43, t44, t45, t49);
   t1 = (mpl_t3557473198920517){ s6, s7, s8};
   ret = t1.f2;
   } break;
@@ -33960,7 +34061,7 @@ mpl_t42443999072195121 mpl_fcompiler_m79(void *env, mpl_t88473072732678510 s0, m
   return ret;
 }
 
-mpl_t94335039826316388 mpl_fcompiler_m80(void *env, mpl_t78771640457360923 s0, mpl_t42443999072195121 s1) {  /* emitted_rec */
+mpl_t94335039826316388 mpl_fcompiler_m82(void *env, mpl_t78771640457360923 s0, mpl_t42443999072195121 s1) {  /* emitted_rec */
   (void)env;
   mpl_t78771640457360923 s2;
   mpl_t42443999072195121 s3;
@@ -33971,7 +34072,7 @@ mpl_t94335039826316388 mpl_fcompiler_m80(void *env, mpl_t78771640457360923 s0, m
   return ret;
 }
 
-mpl_t94335039826316388 mpl_fcompiler_m81(void *env, mpl_t15502138665563719 s0, mpl_t36264660150066452 s1) {  /* emit_rec */
+mpl_t94335039826316388 mpl_fcompiler_m83(void *env, mpl_t15502138665563719 s0, mpl_t36264660150066452 s1) {  /* emit_rec */
   (void)env;
   mpl_t92223282770765074 s2;
   mpl_t64318583939885290 s3;
@@ -34024,7 +34125,7 @@ mpl_t94335039826316388 mpl_fcompiler_m81(void *env, mpl_t15502138665563719 s0, m
   t17 = t18.f28;
   t16 = *t17;
   t15 = mpl_fprelude_list_43693624668536660_b58_14_m3(NULL, t16);
-  s6 = mpl_fcompiler_m73(NULL, t9, t11, t13, t15);
+  s6 = mpl_fcompiler_m75(NULL, t9, t11, t13, t15);
   mpl_t88473072732678510 t19;
   mpl_t15502138665563719 t20;
   t20 = s0;
@@ -34059,18 +34160,18 @@ mpl_t94335039826316388 mpl_fcompiler_m81(void *env, mpl_t15502138665563719 s0, m
   t34 = (mpl_t84794657509552989){};
   t33.tag = 1;
   t33.u.m1 = t34;
-  s7 = mpl_fcompiler_m79(NULL, t19, t21, t22, t25, t33);
+  s7 = mpl_fcompiler_m81(NULL, t19, t21, t22, t25, t33);
   mpl_t78771640457360923 t35;
   t35 = s6;
   mpl_t42443999072195121 t36;
   t36 = s7;
-  s8 = mpl_fcompiler_m80(NULL, t35, t36);
+  s8 = mpl_fcompiler_m82(NULL, t35, t36);
   t0 = (mpl_t17644937871926556){ s2, s3, s4, s5, s6, s7, s8};
   ret = t0.f6;
   return ret;
 }
 
-mpl_t36273177157378915 mpl_fcompiler_m82(void *env, mpl_str s0) {  /* link_err */
+mpl_t36273177157378915 mpl_fcompiler_m84(void *env, mpl_str s0) {  /* link_err */
   (void)env;
   mpl_t36273177157378915 ret;
   mpl_str t0;
@@ -34099,11 +34200,11 @@ mpl_t36273177157378915 mpl_fcompiler_m82(void *env, mpl_str s0) {  /* link_err *
   t2 = mpl_fprelude_list_79341335398347913_b58_14_m2(NULL, t3, t10);
   t1.tag = 0;
   t1.u.m0 = t2;
-  ret = mpl_fcompiler_m47(NULL, t0, t1);
+  ret = mpl_fcompiler_m49(NULL, t0, t1);
   return ret;
 }
 
-int64_t mpl_fcompiler_m83(void *env, mpl_t281430 s0, int64_t s1, mpl_str s2) {  /* put_arg */
+int64_t mpl_fcompiler_m85(void *env, mpl_t281430 s0, int64_t s1, mpl_str s2) {  /* put_arg */
   (void)env;
   mpl_str * s3;
   mpl_str s4;
@@ -34130,7 +34231,7 @@ int64_t mpl_fcompiler_m83(void *env, mpl_t281430 s0, int64_t s1, mpl_str s2) {  
   return ret;
 }
 
-int64_t mpl_fcompiler_m84(void *env, mpl_t281430 s0, mpl_t281430 s1, int64_t s2, int64_t s3) {  /* copy_args */
+int64_t mpl_fcompiler_m86(void *env, mpl_t281430 s0, mpl_t281430 s1, int64_t s2, int64_t s3) {  /* copy_args */
   (void)env;
   int64_t ret;
   while (1) {
@@ -34163,7 +34264,7 @@ int64_t mpl_fcompiler_m84(void *env, mpl_t281430 s0, mpl_t281430 s1, int64_t s2,
   t11 = &t12.p[t13];
   t10 = *t11;
   t9 = mpl_fprelude_m10(NULL, t10);
-  t4 = mpl_fcompiler_m83(NULL, t5, t6, t9);
+  t4 = mpl_fcompiler_m85(NULL, t5, t6, t9);
   (void)t4;
   mpl_t281430 t14;
   t14 = s0;
@@ -34189,7 +34290,7 @@ int64_t mpl_fcompiler_m84(void *env, mpl_t281430 s0, mpl_t281430 s1, int64_t s2,
   }
 }
 
-mpl_t281430 mpl_fcompiler_m85(void *env, mpl_str s0, mpl_str s1, mpl_t281430 s2) {  /* cc_argv */
+mpl_t281430 mpl_fcompiler_m87(void *env, mpl_str s0, mpl_str s1, mpl_t281430 s2) {  /* cc_argv */
   (void)env;
   mpl_t281430 s3;
   mpl_str * s4;
@@ -34282,14 +34383,14 @@ mpl_t281430 mpl_fcompiler_m85(void *env, mpl_str s0, mpl_str s1, mpl_t281430 s2)
   t29 = 5;
   int64_t t30;
   t30 = 0;
-  s12 = mpl_fcompiler_m84(NULL, t27, t28, t29, t30);
+  s12 = mpl_fcompiler_m86(NULL, t27, t28, t29, t30);
   s13 = s3;
   t0 = (mpl_t28403080774737334){ s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13};
   ret = t0.f10;
   return ret;
 }
 
-mpl_t36273177157378915 mpl_fcompiler_m86(void *env, mpl_t33697085352903169 s0, mpl_str s1, mpl_t281430 s2) {  /* link */
+mpl_t36273177157378915 mpl_fcompiler_m88(void *env, mpl_t33697085352903169 s0, mpl_str s1, mpl_t281430 s2) {  /* link */
   (void)env;
   mpl_str s3;
   mpl_t15613487777674746 s4;
@@ -34330,7 +34431,7 @@ mpl_t36273177157378915 mpl_fcompiler_m86(void *env, mpl_t33697085352903169 s0, m
   mpl_str t9;
   t9 = s3;
   t7 = mpl_concat(t8, t9);
-  s11 = mpl_fcompiler_m82(NULL, t7);
+  s11 = mpl_fcompiler_m84(NULL, t7);
   } break;
   case 1: {
   s6 = t6.u.m1;
@@ -34344,7 +34445,7 @@ mpl_t36273177157378915 mpl_fcompiler_m86(void *env, mpl_t33697085352903169 s0, m
   t14 = s3;
   mpl_t281430 t15;
   t15 = s2;
-  t12 = mpl_fcompiler_m85(NULL, t13, t14, t15);
+  t12 = mpl_fcompiler_m87(NULL, t13, t14, t15);
   t11 = t12;
   int64_t t16;
   if (mpl_run(t11.p, t11.n, &t16)) {
@@ -34375,7 +34476,7 @@ mpl_t36273177157378915 mpl_fcompiler_m86(void *env, mpl_t33697085352903169 s0, m
   t24 = (mpl_t84794657509552989){};
   t23.tag = 1;
   t23.u.m1 = t24;
-  s10 = mpl_fcompiler_m47(NULL, t22, t23);
+  s10 = mpl_fcompiler_m49(NULL, t22, t23);
   } else {
   mpl_str t25;
   mpl_str t26;
@@ -34395,7 +34496,7 @@ mpl_t36273177157378915 mpl_fcompiler_m86(void *env, mpl_t33697085352903169 s0, m
   t31 = mpl_concat(t32, t33);
   t27 = mpl_concat(t28, t31);
   t25 = mpl_concat(t26, t27);
-  s10 = mpl_fcompiler_m82(NULL, t25);
+  s10 = mpl_fcompiler_m84(NULL, t25);
   }
   } break;
   case 0: {
@@ -34403,7 +34504,7 @@ mpl_t36273177157378915 mpl_fcompiler_m86(void *env, mpl_t33697085352903169 s0, m
   (void)s9;
   mpl_str t34;
   t34 = (mpl_str){"\143\141\156\156\157\164\040\162\165\156\040\143\143", 13};
-  s10 = mpl_fcompiler_m82(NULL, t34);
+  s10 = mpl_fcompiler_m84(NULL, t34);
   } break;
   default: mpl_panic("no $match arm applied");
   }
@@ -34417,7 +34518,7 @@ mpl_t36273177157378915 mpl_fcompiler_m86(void *env, mpl_t33697085352903169 s0, m
   return ret;
 }
 
-mpl_t33697085352903169 mpl_fcompiler_m87(void *env, mpl_str s0, mpl_str s1) {  /* compile */
+mpl_t33697085352903169 mpl_fcompiler_m89(void *env, mpl_str s0, mpl_str s1) {  /* compile */
   (void)env;
   mpl_t51557291925837989 s2;
   mpl_t33697085352903169 s3;
@@ -34429,7 +34530,7 @@ mpl_t33697085352903169 mpl_fcompiler_m87(void *env, mpl_str s0, mpl_str s1) {  /
   mpl_str t3;
   t3 = s1;
   t1 = mpl_fcompiler_parse_dflt_m2(NULL, t2, t3);
-  s2 = mpl_fcompiler_m59(NULL, t1);
+  s2 = mpl_fcompiler_m61(NULL, t1);
   int64_t t4;
   mpl_t2142555111686213 t5;
   mpl_t2142555111686213 t6;
@@ -34443,7 +34544,7 @@ mpl_t33697085352903169 mpl_fcompiler_m87(void *env, mpl_str s0, mpl_str s1) {  /
   mpl_t51557291925837989 t9;
   t9 = s2;
   t8 = t9.f0;
-  s3 = mpl_fcompiler_m70(NULL, t8);
+  s3 = mpl_fcompiler_m72(NULL, t8);
   } else {
   mpl_t5646989275976145 t10;
   mpl_t84794657509552989 t11;
@@ -34475,60 +34576,60 @@ mpl_t25038480684948239 mpl_fcompiler_parse_dflt_m2(void *env, mpl_str s0, mpl_st
   t3 = (mpl_t84794657509552989){};
   t2.tag = 1;
   t2.u.m1 = t3;
-  ret = mpl_fcompiler_m49(NULL, t0, t1, t2);
+  ret = mpl_fcompiler_m51(NULL, t0, t1, t2);
   return ret;
 }
 
-mpl_t29314305324383160 mpl_fcompiler_m88(void *env) {  /* target_c */
+mpl_t29314305324383160 mpl_fcompiler_m90(void *env) {  /* target_c */
   (void)env;
   mpl_t29314305324383160 ret;
   ret = (mpl_t29314305324383160){};
   return ret;
 }
 
-mpl_t29314305324383160 mpl_fcompiler_m89(void *env) {  /* host */
+mpl_t29314305324383160 mpl_fcompiler_m91(void *env) {  /* host */
   (void)env;
   mpl_t29314305324383160 ret;
-  ret = mpl_gcompiler_m88;
+  ret = mpl_gcompiler_m90;
   return ret;
 }
 
-mpl_t29314305324383160 mpl_fcompiler_m90(void *env) {  /* targets */
+mpl_t29314305324383160 mpl_fcompiler_m92(void *env) {  /* targets */
   (void)env;
   mpl_t29314305324383160 ret;
-  ret = mpl_gcompiler_m88;
+  ret = mpl_gcompiler_m90;
   return ret;
 }
 
-mpl_t92223282770765074 mpl_fcompiler_m91(void *env) {  /* program */
+mpl_t92223282770765074 mpl_fcompiler_m93(void *env) {  /* program */
   (void)env;
   mpl_t92223282770765074 ret;
   ret = mpl_gir_m69;
   return ret;
 }
 
-mpl_t95737097292909355 mpl_fcompiler_m92(void *env) {  /* fn */
+mpl_t95737097292909355 mpl_fcompiler_m94(void *env) {  /* fn */
   (void)env;
   mpl_t95737097292909355 ret;
   ret = mpl_gir_m52;
   return ret;
 }
 
-mpl_t38250750364074486 mpl_fcompiler_m93(void *env) {  /* node */
+mpl_t38250750364074486 mpl_fcompiler_m95(void *env) {  /* node */
   (void)env;
   mpl_t38250750364074486 ret;
   ret = mpl_gir_m13;
   return ret;
 }
 
-mpl_t37837050524273995 mpl_fcompiler_m94(void *env) {  /* ir */
+mpl_t37837050524273995 mpl_fcompiler_m96(void *env) {  /* ir */
   (void)env;
   mpl_t37837050524273995 ret;
   ret = mpl_gcompiler_m4;
   return ret;
 }
 
-mpl_t39227261880653544 mpl_fcompiler_m95(void *env) {  /* types */
+mpl_t39227261880653544 mpl_fcompiler_m97(void *env) {  /* types */
   (void)env;
   mpl_t39227261880653544 ret;
   ret = mpl_gcompiler_m2;
@@ -35011,23 +35112,23 @@ void mpl_init_compiler(void) {
   mpl_gcompiler_m26 = mpl_fcompiler_m26(NULL);
   mpl_gcompiler_m36 = mpl_fcompiler_m36(NULL);
   mpl_gcompiler_m37 = mpl_fcompiler_m37(NULL);
-  mpl_gcompiler_m48 = mpl_fcompiler_m48(NULL);
-  mpl_gcompiler_m60 = mpl_fcompiler_m60(NULL);
-  mpl_gcompiler_m61 = mpl_fcompiler_m61(NULL);
+  mpl_gcompiler_m50 = mpl_fcompiler_m50(NULL);
   mpl_gcompiler_m62 = mpl_fcompiler_m62(NULL);
+  mpl_gcompiler_m63 = mpl_fcompiler_m63(NULL);
   mpl_gcompiler_m64 = mpl_fcompiler_m64(NULL);
-  mpl_gcompiler_m69 = mpl_fcompiler_m69(NULL);
+  mpl_gcompiler_m66 = mpl_fcompiler_m66(NULL);
   mpl_gcompiler_m71 = mpl_fcompiler_m71(NULL);
-  mpl_gcompiler_m72 = mpl_fcompiler_m72(NULL);
+  mpl_gcompiler_m73 = mpl_fcompiler_m73(NULL);
   mpl_gcompiler_m74 = mpl_fcompiler_m74(NULL);
-  mpl_gcompiler_m88 = mpl_fcompiler_m88(NULL);
-  mpl_gcompiler_m89 = mpl_fcompiler_m89(NULL);
+  mpl_gcompiler_m76 = mpl_fcompiler_m76(NULL);
   mpl_gcompiler_m90 = mpl_fcompiler_m90(NULL);
   mpl_gcompiler_m91 = mpl_fcompiler_m91(NULL);
   mpl_gcompiler_m92 = mpl_fcompiler_m92(NULL);
   mpl_gcompiler_m93 = mpl_fcompiler_m93(NULL);
   mpl_gcompiler_m94 = mpl_fcompiler_m94(NULL);
   mpl_gcompiler_m95 = mpl_fcompiler_m95(NULL);
+  mpl_gcompiler_m96 = mpl_fcompiler_m96(NULL);
+  mpl_gcompiler_m97 = mpl_fcompiler_m97(NULL);
 }
 #ifndef MPLH_f_mpl_t228582350914960
 #define MPLH_f_mpl_t228582350914960
@@ -36777,10 +36878,6 @@ mpl_t42371693505207524 mpl_fprelude_list_18967651851010215_b58_14_m6(void *env, 
 #ifndef MPLH_p_mpl_fprelude_list_24529401107485872_b58_14_m2
 #define MPLH_p_mpl_fprelude_list_24529401107485872_b58_14_m2
 mpl_t42640417013045460 mpl_fprelude_list_24529401107485872_b58_14_m2(void *env, mpl_t40888521947434002 s0, mpl_t84210940201077515 s1);
-#endif /* MPLH */
-#ifndef MPLH_p_mpl_fprelude_list_43693624668536660_b58_14_m7
-#define MPLH_p_mpl_fprelude_list_43693624668536660_b58_14_m7
-mpl_t95829756657376351 mpl_fprelude_list_43693624668536660_b58_14_m7(void *env, mpl_t95829756657376351 s0, mpl_t95829756657376351 s1);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fprelude_list_5028255499849980_b58_14_m2
 #define MPLH_p_mpl_fprelude_list_5028255499849980_b58_14_m2
@@ -341458,6 +341555,14 @@ typedef struct mpl_t4718696886280340 mpl_t4718696886280340;
 #define MPLH_d_mpl_t4718696886280340
 struct mpl_t4718696886280340 { int64_t f0; mpl_t15613487777674746 f1; mpl_t55222696722572311 f2; mpl_t31607272768553179 f3; mpl_str f4; };
 #endif /* MPLH */
+#ifndef MPLH_f_mpl_t47923903929723132
+#define MPLH_f_mpl_t47923903929723132
+typedef struct mpl_t47923903929723132 mpl_t47923903929723132;
+#endif /* MPLH */
+#ifndef MPLH_d_mpl_t47923903929723132
+#define MPLH_d_mpl_t47923903929723132
+struct mpl_t47923903929723132 { mpl_t10984454823148528 f0; mpl_t40309504601645107 f1; mpl_t39227261880653544 f2; mpl_t6216829497963351 f3; mpl_t37837050524273995 f4; mpl_t92752756581438784 f5; mpl_t27604139379248915 f6; mpl_t728248413132754 f7; mpl_t88797374960546579 f8; mpl_fun f9; mpl_fun f10; mpl_t2191578756291004 f11; mpl_fun f12; mpl_fun f13; mpl_fun f14; mpl_fun f15; mpl_t25038480684948239 f16; mpl_fun f17; mpl_fun f18; mpl_fun f19; mpl_fun f20; mpl_fun f21; mpl_fun f22; mpl_t51557291925837989 f23; mpl_fun f24; mpl_t33697085352903169 f25; mpl_t45661481394944078 f26; mpl_fun f27; mpl_fun f28; mpl_fun f29; mpl_fun f30; mpl_fun f31; mpl_fun f32; mpl_fun f33; mpl_fun f34; mpl_fun f35; mpl_str f36; mpl_str f37; mpl_fun f38; mpl_fun f39; mpl_fun f40; mpl_fun f41; mpl_fun f42; mpl_fun f43; mpl_fun f44; mpl_fun f45; mpl_fun f46; mpl_fun f47; mpl_fun f48; mpl_fun f49; mpl_t92223282770765074 f50; mpl_fun f51; mpl_fun f52; mpl_fun f53; mpl_fun f54; mpl_fun f55; mpl_fun f56; mpl_fun f57; mpl_fun f58; mpl_fun f59; mpl_fun f60; mpl_fun f61; mpl_fun f62; mpl_t76383426241934395 f63; mpl_t41884530477634074 f64; mpl_fun f65; mpl_t15502138665563719 f66; mpl_fun f67; mpl_fun f68; mpl_fun f69; mpl_fun f70; mpl_fun f71; mpl_fun f72; mpl_fun f73; mpl_t14987846211178220 f74; mpl_fun f75; mpl_t78771640457360923 f76; mpl_fun f77; mpl_fun f78; mpl_fun f79; mpl_fun f80; mpl_fun f81; mpl_fun f82; mpl_fun f83; mpl_fun f84; mpl_fun f85; mpl_fun f86; mpl_fun f87; mpl_fun f88; mpl_fun f89; mpl_t29314305324383160 f90; mpl_t29314305324383160 f91; mpl_t29314305324383160 f92; mpl_t92223282770765074 f93; mpl_t95737097292909355 f94; mpl_t38250750364074486 f95; mpl_t37837050524273995 f96; mpl_t39227261880653544 f97; };
+#endif /* MPLH */
 #ifndef MPLH_f_mpl_t47942030567151344
 #define MPLH_f_mpl_t47942030567151344
 typedef struct mpl_t47942030567151344 mpl_t47942030567151344;
@@ -341521,14 +341626,6 @@ typedef struct mpl_t57110704830523767 mpl_t57110704830523767;
 #ifndef MPLH_d_mpl_t57110704830523767
 #define MPLH_d_mpl_t57110704830523767
 struct mpl_t57110704830523767 { mpl_t98891865225909334 f0; mpl_str f1; mpl_t77141775602422485 f2; mpl_t25995849199725716 f3; int64_t f4; mpl_t44116942134835233 f5; int64_t f6; mpl_str f7; };
-#endif /* MPLH */
-#ifndef MPLH_f_mpl_t57355002311203499
-#define MPLH_f_mpl_t57355002311203499
-typedef struct mpl_t57355002311203499 mpl_t57355002311203499;
-#endif /* MPLH */
-#ifndef MPLH_d_mpl_t57355002311203499
-#define MPLH_d_mpl_t57355002311203499
-struct mpl_t57355002311203499 { mpl_t10984454823148528 f0; mpl_t40309504601645107 f1; mpl_t39227261880653544 f2; mpl_t6216829497963351 f3; mpl_t37837050524273995 f4; mpl_t92752756581438784 f5; mpl_t27604139379248915 f6; mpl_t728248413132754 f7; mpl_t88797374960546579 f8; mpl_fun f9; mpl_fun f10; mpl_t2191578756291004 f11; mpl_fun f12; mpl_fun f13; mpl_fun f14; mpl_fun f15; mpl_t25038480684948239 f16; mpl_fun f17; mpl_fun f18; mpl_fun f19; mpl_fun f20; mpl_fun f21; mpl_fun f22; mpl_t51557291925837989 f23; mpl_fun f24; mpl_t33697085352903169 f25; mpl_t45661481394944078 f26; mpl_fun f27; mpl_fun f28; mpl_fun f29; mpl_fun f30; mpl_fun f31; mpl_fun f32; mpl_fun f33; mpl_fun f34; mpl_fun f35; mpl_str f36; mpl_str f37; mpl_fun f38; mpl_fun f39; mpl_fun f40; mpl_fun f41; mpl_fun f42; mpl_fun f43; mpl_fun f44; mpl_fun f45; mpl_fun f46; mpl_fun f47; mpl_t92223282770765074 f48; mpl_fun f49; mpl_fun f50; mpl_fun f51; mpl_fun f52; mpl_fun f53; mpl_fun f54; mpl_fun f55; mpl_fun f56; mpl_fun f57; mpl_fun f58; mpl_fun f59; mpl_fun f60; mpl_t76383426241934395 f61; mpl_t41884530477634074 f62; mpl_fun f63; mpl_t15502138665563719 f64; mpl_fun f65; mpl_fun f66; mpl_fun f67; mpl_fun f68; mpl_fun f69; mpl_fun f70; mpl_fun f71; mpl_t14987846211178220 f72; mpl_fun f73; mpl_t78771640457360923 f74; mpl_fun f75; mpl_fun f76; mpl_fun f77; mpl_fun f78; mpl_fun f79; mpl_fun f80; mpl_fun f81; mpl_fun f82; mpl_fun f83; mpl_fun f84; mpl_fun f85; mpl_fun f86; mpl_fun f87; mpl_t29314305324383160 f88; mpl_t29314305324383160 f89; mpl_t29314305324383160 f90; mpl_t92223282770765074 f91; mpl_t95737097292909355 f92; mpl_t38250750364074486 f93; mpl_t37837050524273995 f94; mpl_t39227261880653544 f95; };
 #endif /* MPLH */
 #ifndef MPLH_f_mpl_t57933290271640272
 #define MPLH_f_mpl_t57933290271640272
@@ -341808,7 +341905,7 @@ typedef struct { mpl_t281430 c0; } mpl_env_drive_225;
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gdrive_m0
 #define MPLH_g_mpl_gdrive_m0
-extern mpl_t57355002311203499 mpl_gdrive_m0;  /* C */
+extern mpl_t47923903929723132 mpl_gdrive_m0;  /* C */
 #endif /* MPLH */
 #ifndef MPLH_g_mpl_gdrive_m1
 #define MPLH_g_mpl_gdrive_m1
@@ -341960,7 +342057,7 @@ mpl_t55222696722572311 mpl_fdrive_emitted_r_dflt_m2(void *env, mpl_str s0, mpl_t
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fdrive_m0
 #define MPLH_p_mpl_fdrive_m0
-mpl_t57355002311203499 mpl_fdrive_m0(void *env);
+mpl_t47923903929723132 mpl_fdrive_m0(void *env);
 #endif /* MPLH */
 #ifndef MPLH_p_mpl_fdrive_m1
 #define MPLH_p_mpl_fdrive_m1
@@ -342830,7 +342927,7 @@ static mpl_t19064814478301144 mpl_ad_drive_43568847270968985(void *env, mpl_str 
 }
 static mpl_str mpl_fdrive_225(void *env, int64_t s0);
 
-mpl_t57355002311203499 mpl_fdrive_m0(void *env) {  /* C */
+mpl_t47923903929723132 mpl_fdrive_m0(void *env) {  /* C */
   (void)env;
   mpl_t10984454823148528 s0;
   mpl_t40309504601645107 s1;
@@ -342880,9 +342977,9 @@ mpl_t57355002311203499 mpl_fdrive_m0(void *env) {  /* C */
   mpl_fun s45;
   mpl_fun s46;
   mpl_fun s47;
-  mpl_t92223282770765074 s48;
+  mpl_fun s48;
   mpl_fun s49;
-  mpl_fun s50;
+  mpl_t92223282770765074 s50;
   mpl_fun s51;
   mpl_fun s52;
   mpl_fun s53;
@@ -342893,22 +342990,22 @@ mpl_t57355002311203499 mpl_fdrive_m0(void *env) {  /* C */
   mpl_fun s58;
   mpl_fun s59;
   mpl_fun s60;
-  mpl_t76383426241934395 s61;
-  mpl_t41884530477634074 s62;
-  mpl_fun s63;
-  mpl_t15502138665563719 s64;
+  mpl_fun s61;
+  mpl_fun s62;
+  mpl_t76383426241934395 s63;
+  mpl_t41884530477634074 s64;
   mpl_fun s65;
-  mpl_fun s66;
+  mpl_t15502138665563719 s66;
   mpl_fun s67;
   mpl_fun s68;
   mpl_fun s69;
   mpl_fun s70;
   mpl_fun s71;
-  mpl_t14987846211178220 s72;
+  mpl_fun s72;
   mpl_fun s73;
-  mpl_t78771640457360923 s74;
+  mpl_t14987846211178220 s74;
   mpl_fun s75;
-  mpl_fun s76;
+  mpl_t78771640457360923 s76;
   mpl_fun s77;
   mpl_fun s78;
   mpl_fun s79;
@@ -342920,15 +343017,17 @@ mpl_t57355002311203499 mpl_fdrive_m0(void *env) {  /* C */
   mpl_fun s85;
   mpl_fun s86;
   mpl_fun s87;
-  mpl_t29314305324383160 s88;
-  mpl_t29314305324383160 s89;
+  mpl_fun s88;
+  mpl_fun s89;
   mpl_t29314305324383160 s90;
-  mpl_t92223282770765074 s91;
-  mpl_t95737097292909355 s92;
-  mpl_t38250750364074486 s93;
-  mpl_t37837050524273995 s94;
-  mpl_t39227261880653544 s95;
-  mpl_t57355002311203499 ret;
+  mpl_t29314305324383160 s91;
+  mpl_t29314305324383160 s92;
+  mpl_t92223282770765074 s93;
+  mpl_t95737097292909355 s94;
+  mpl_t38250750364074486 s95;
+  mpl_t37837050524273995 s96;
+  mpl_t39227261880653544 s97;
+  mpl_t47923903929723132 ret;
   int64_t t0;
   mpl_init_compiler();
   t0 = 0;
@@ -343009,11 +343108,11 @@ mpl_t57355002311203499 mpl_fdrive_m0(void *env) {  /* C */
   s46.env = NULL;
   s47.code = (void *)mpl_fcompiler_m47;
   s47.env = NULL;
-  s48 = mpl_gcompiler_m48;
+  s48.code = (void *)mpl_fcompiler_m48;
+  s48.env = NULL;
   s49.code = (void *)mpl_fcompiler_m49;
   s49.env = NULL;
-  s50.code = (void *)mpl_fcompiler_m50;
-  s50.env = NULL;
+  s50 = mpl_gcompiler_m50;
   s51.code = (void *)mpl_fcompiler_m51;
   s51.env = NULL;
   s52.code = (void *)mpl_fcompiler_m52;
@@ -343032,32 +343131,32 @@ mpl_t57355002311203499 mpl_fdrive_m0(void *env) {  /* C */
   s58.env = NULL;
   s59.code = (void *)mpl_fcompiler_m59;
   s59.env = NULL;
-  s60 = mpl_gcompiler_m60;
-  s61 = mpl_gcompiler_m61;
+  s60.code = (void *)mpl_fcompiler_m60;
+  s60.env = NULL;
+  s61.code = (void *)mpl_fcompiler_m61;
+  s61.env = NULL;
   s62 = mpl_gcompiler_m62;
-  s63.code = (void *)mpl_fcompiler_m63;
-  s63.env = NULL;
+  s63 = mpl_gcompiler_m63;
   s64 = mpl_gcompiler_m64;
   s65.code = (void *)mpl_fcompiler_m65;
   s65.env = NULL;
-  s66.code = (void *)mpl_fcompiler_m66;
-  s66.env = NULL;
+  s66 = mpl_gcompiler_m66;
   s67.code = (void *)mpl_fcompiler_m67;
   s67.env = NULL;
   s68.code = (void *)mpl_fcompiler_m68;
   s68.env = NULL;
-  s69 = mpl_gcompiler_m69;
+  s69.code = (void *)mpl_fcompiler_m69;
+  s69.env = NULL;
   s70.code = (void *)mpl_fcompiler_m70;
   s70.env = NULL;
   s71 = mpl_gcompiler_m71;
-  s72 = mpl_gcompiler_m72;
-  s73.code = (void *)mpl_fcompiler_m73;
-  s73.env = NULL;
+  s72.code = (void *)mpl_fcompiler_m72;
+  s72.env = NULL;
+  s73 = mpl_gcompiler_m73;
   s74 = mpl_gcompiler_m74;
   s75.code = (void *)mpl_fcompiler_m75;
   s75.env = NULL;
-  s76.code = (void *)mpl_fcompiler_m76;
-  s76.env = NULL;
+  s76 = mpl_gcompiler_m76;
   s77.code = (void *)mpl_fcompiler_m77;
   s77.env = NULL;
   s78.code = (void *)mpl_fcompiler_m78;
@@ -343080,15 +343179,19 @@ mpl_t57355002311203499 mpl_fdrive_m0(void *env) {  /* C */
   s86.env = NULL;
   s87.code = (void *)mpl_fcompiler_m87;
   s87.env = NULL;
-  s88 = mpl_gcompiler_m88;
-  s89 = mpl_gcompiler_m89;
+  s88.code = (void *)mpl_fcompiler_m88;
+  s88.env = NULL;
+  s89.code = (void *)mpl_fcompiler_m89;
+  s89.env = NULL;
   s90 = mpl_gcompiler_m90;
   s91 = mpl_gcompiler_m91;
   s92 = mpl_gcompiler_m92;
   s93 = mpl_gcompiler_m93;
   s94 = mpl_gcompiler_m94;
   s95 = mpl_gcompiler_m95;
-  ret = (mpl_t57355002311203499){ s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23, s24, s25, s26, s27, s28, s29, s30, s31, s32, s33, s34, s35, s36, s37, s38, s39, s40, s41, s42, s43, s44, s45, s46, s47, s48, s49, s50, s51, s52, s53, s54, s55, s56, s57, s58, s59, s60, s61, s62, s63, s64, s65, s66, s67, s68, s69, s70, s71, s72, s73, s74, s75, s76, s77, s78, s79, s80, s81, s82, s83, s84, s85, s86, s87, s88, s89, s90, s91, s92, s93, s94, s95};
+  s96 = mpl_gcompiler_m96;
+  s97 = mpl_gcompiler_m97;
+  ret = (mpl_t47923903929723132){ s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23, s24, s25, s26, s27, s28, s29, s30, s31, s32, s33, s34, s35, s36, s37, s38, s39, s40, s41, s42, s43, s44, s45, s46, s47, s48, s49, s50, s51, s52, s53, s54, s55, s56, s57, s58, s59, s60, s61, s62, s63, s64, s65, s66, s67, s68, s69, s70, s71, s72, s73, s74, s75, s76, s77, s78, s79, s80, s81, s82, s83, s84, s85, s86, s87, s88, s89, s90, s91, s92, s93, s94, s95, s96, s97};
   return ret;
 }
 
@@ -348374,7 +348477,7 @@ mpl_str mpl_fdrive_m19(void *env) {  /* ec_kind */
   (void)env;
   mpl_str ret;
   int64_t t0;
-  t0 = mpl_fcompiler_m68(NULL);
+  t0 = mpl_fcompiler_m70(NULL);
   if (t0) {
   ret = (mpl_str){"\145\155\151\164\055\147", 6};
   } else {
@@ -348408,7 +348511,7 @@ mpl_str mpl_fdrive_m21(void *env, mpl_t33697085352903169 s0, mpl_str s1, mpl_t28
   t2 = s1;
   mpl_t281430 t3;
   t3 = s2;
-  s4 = mpl_fcompiler_m86(NULL, t1, t2, t3);
+  s4 = mpl_fcompiler_m88(NULL, t1, t2, t3);
   mpl_t2142555111686213 t4;
   mpl_t36273177157378915 t5;
   t5 = s4;
@@ -355472,7 +355575,7 @@ mpl_t40124426335546271 mpl_fdrive_m135(void *env, mpl_t27278977128811843 s0, mpl
   int64_t t32;
   t32 = s3;
   mpl_t41884530477634074 t33;
-  t33 = mpl_gcompiler_m62;
+  t33 = mpl_gcompiler_m64;
   mpl_t42443999072195121 t34;
   mpl_t84794657509552989 t35;
   t35 = (mpl_t84794657509552989){};
@@ -355813,7 +355916,7 @@ mpl_t97404291807007974 mpl_fdrive_m138(void *env) {  /* no_lr */
   mpl_t40124426335546271 t5;
   t5 = mpl_gdrive_m132;
   mpl_t15502138665563719 t6;
-  t6 = mpl_gcompiler_m64;
+  t6 = mpl_gcompiler_m66;
   ret = mpl_fdrive_m137(NULL, t0, t2, t4, t5, t6);
   return ret;
 }
@@ -355928,7 +356031,7 @@ mpl_t97404291807007974 mpl_fdrive_m139(void *env, mpl_t25038480684948239 s0, mpl
   t41.tag = 1;
   t41.u.m1 = t42;
   t37 = mpl_fprelude_list_71481860348496484_b58_14_m6(NULL, t38, t41);
-  s8 = mpl_fcompiler_m66(NULL, t36, t37);
+  s8 = mpl_fcompiler_m68(NULL, t36, t37);
   int64_t t43;
   int64_t t44;
   t44 = 1;
@@ -356057,20 +356160,20 @@ mpl_t49559982695967372 mpl_fdrive_m140(void *env, mpl_str s0, mpl_t9222328277076
   t34 = t35.f4;
   mpl_t36264660150066452 t36;
   t36 = s9;
-  s10 = mpl_fcompiler_m81(NULL, t34, t36);
+  s10 = mpl_fcompiler_m83(NULL, t34, t36);
   } else {
   mpl_t78771640457360923 t37;
   mpl_t92223282770765074 t38;
   t38 = s1;
   mpl_t36264660150066452 t39;
   t39 = s9;
-  t37 = mpl_fcompiler_m75(NULL, t38, t39);
+  t37 = mpl_fcompiler_m77(NULL, t38, t39);
   mpl_t42443999072195121 t40;
   mpl_t84794657509552989 t41;
   t41 = (mpl_t84794657509552989){};
   t40.tag = 1;
   t40.u.m1 = t41;
-  s10 = mpl_fcompiler_m80(NULL, t37, t40);
+  s10 = mpl_fcompiler_m82(NULL, t37, t40);
   }
   mpl_t94335039826316388 t42;
   t42 = s10;
@@ -356395,7 +356498,7 @@ mpl_t55222696722572311 mpl_fdrive_m147(void *env, mpl_str s0, mpl_t9222328277076
   mpl_t33697085352903169 t7;
   mpl_t92223282770765074 t8;
   t8 = s1;
-  t7 = mpl_fcompiler_m70(NULL, t8);
+  t7 = mpl_fcompiler_m72(NULL, t8);
   mpl_t95829756657376351 t9;
   mpl_t84794657509552989 t10;
   t10 = (mpl_t84794657509552989){};
@@ -356691,7 +356794,7 @@ mpl_t55222696722572311 mpl_fdrive_m150(void *env, mpl_str s0, mpl_str s1, mpl_t9
   t3 = s1;
   mpl_t95829756657376351 t4;
   t4 = s2;
-  t1 = mpl_fcompiler_m49(NULL, t2, t3, t4);
+  t1 = mpl_fcompiler_m51(NULL, t2, t3, t4);
   mpl_str t5;
   t5 = s4;
   s8 = mpl_fcompiler_m17(NULL, t1, t5);
@@ -356721,7 +356824,7 @@ mpl_t55222696722572311 mpl_fdrive_m150(void *env, mpl_str s0, mpl_str s1, mpl_t9
   } else {
   mpl_t25038480684948239 t14;
   t14 = s8;
-  s10 = mpl_fcompiler_m59(NULL, t14);
+  s10 = mpl_fcompiler_m61(NULL, t14);
   }
   mpl_t2142555111686213 t15;
   mpl_t51557291925837989 t16;
@@ -359384,7 +359487,7 @@ mpl_t31607272768553179 mpl_fdrive_m181(void *env, mpl_str s0, mpl_t9582975665737
   mpl_str t3;
   t3 = (mpl_str){"\055\147", 2};
   t1 = mpl_fdrive_m75(NULL, t2, t3);
-  s12 = mpl_fcompiler_m67(NULL, t1);
+  s12 = mpl_fcompiler_m69(NULL, t1);
   mpl_str t4;
   t4 = s0;
   mpl_t95829756657376351 t5;
@@ -362087,29 +362190,29 @@ mpl_t6216829497963351 mpl_gcompiler_m3;  /* I */
 mpl_str mpl_gcompiler_m36;  /* guard_open */
 mpl_str mpl_gcompiler_m37;  /* guard_end */
 mpl_t37837050524273995 mpl_gcompiler_m4;  /* IR */
-mpl_t92223282770765074 mpl_gcompiler_m48;  /* empty_program */
 mpl_t92752756581438784 mpl_gcompiler_m5;  /* L */
+mpl_t92223282770765074 mpl_gcompiler_m50;  /* empty_program */
 mpl_t27604139379248915 mpl_gcompiler_m6;  /* E */
-mpl_fun mpl_gcompiler_m60;  /* lcrec */
-mpl_t76383426241934395 mpl_gcompiler_m61;  /* lcrecs */
-mpl_t41884530477634074 mpl_gcompiler_m62;  /* proto_lcrec */
-mpl_t15502138665563719 mpl_gcompiler_m64;  /* proto_lowered */
-mpl_fun mpl_gcompiler_m69;  /* verify */
+mpl_fun mpl_gcompiler_m62;  /* lcrec */
+mpl_t76383426241934395 mpl_gcompiler_m63;  /* lcrecs */
+mpl_t41884530477634074 mpl_gcompiler_m64;  /* proto_lcrec */
+mpl_t15502138665563719 mpl_gcompiler_m66;  /* proto_lowered */
 mpl_t728248413132754 mpl_gcompiler_m7;  /* V */
-mpl_fun mpl_gcompiler_m71;  /* ehit */
-mpl_t14987846211178220 mpl_gcompiler_m72;  /* ehits */
-mpl_t78771640457360923 mpl_gcompiler_m74;  /* proto_emitted_h */
+mpl_fun mpl_gcompiler_m71;  /* verify */
+mpl_fun mpl_gcompiler_m73;  /* ehit */
+mpl_t14987846211178220 mpl_gcompiler_m74;  /* ehits */
+mpl_t78771640457360923 mpl_gcompiler_m76;  /* proto_emitted_h */
 mpl_t88797374960546579 mpl_gcompiler_m8;  /* Y */
-mpl_t29314305324383160 mpl_gcompiler_m88;  /* target_c */
-mpl_t29314305324383160 mpl_gcompiler_m89;  /* host */
 mpl_fun mpl_gcompiler_m9;  /* concat */
-mpl_t29314305324383160 mpl_gcompiler_m90;  /* targets */
-mpl_t92223282770765074 mpl_gcompiler_m91;  /* program */
-mpl_t95737097292909355 mpl_gcompiler_m92;  /* fn */
-mpl_t38250750364074486 mpl_gcompiler_m93;  /* node */
-mpl_t37837050524273995 mpl_gcompiler_m94;  /* ir */
-mpl_t39227261880653544 mpl_gcompiler_m95;  /* types */
-mpl_t57355002311203499 mpl_gdrive_m0;  /* C */
+mpl_t29314305324383160 mpl_gcompiler_m90;  /* target_c */
+mpl_t29314305324383160 mpl_gcompiler_m91;  /* host */
+mpl_t29314305324383160 mpl_gcompiler_m92;  /* targets */
+mpl_t92223282770765074 mpl_gcompiler_m93;  /* program */
+mpl_t95737097292909355 mpl_gcompiler_m94;  /* fn */
+mpl_t38250750364074486 mpl_gcompiler_m95;  /* node */
+mpl_t37837050524273995 mpl_gcompiler_m96;  /* ir */
+mpl_t39227261880653544 mpl_gcompiler_m97;  /* types */
+mpl_t47923903929723132 mpl_gdrive_m0;  /* C */
 mpl_t6216829497963351 mpl_gdrive_m1;  /* I */
 mpl_fun mpl_gdrive_m10;  /* read_file */
 mpl_t95790245784858413 mpl_gdrive_m107;  /* proto_mk */
@@ -363745,7 +363848,7 @@ static mpl_str mpl_fe_36(void *env) {  /* compile_main */
   }
   int64_t t9;
   t9 = mpl_ge_30;
-  s2 = mpl_fcompiler_m67(NULL, t9);
+  s2 = mpl_fcompiler_m69(NULL, t9);
   mpl_t25038480684948239 t10;
   mpl_str t11;
   t11 = mpl_ge_26;
@@ -363753,8 +363856,8 @@ static mpl_str mpl_fe_36(void *env) {  /* compile_main */
   t12 = mpl_ge_12;
   mpl_t95829756657376351 t13;
   t13 = mpl_ge_21;
-  t10 = mpl_fcompiler_m49(NULL, t11, t12, t13);
-  s3 = mpl_fcompiler_m59(NULL, t10);
+  t10 = mpl_fcompiler_m51(NULL, t11, t12, t13);
+  s3 = mpl_fcompiler_m61(NULL, t10);
   mpl_t2142555111686213 t14;
   mpl_t51557291925837989 t15;
   t15 = s3;
@@ -363823,7 +363926,7 @@ static mpl_str mpl_fe_36(void *env) {  /* compile_main */
   mpl_t51557291925837989 t41;
   t41 = s3;
   t40 = t41.f0;
-  s10 = mpl_fcompiler_m70(NULL, t40);
+  s10 = mpl_fcompiler_m72(NULL, t40);
   mpl_t2142555111686213 t42;
   mpl_t2142555111686213 t43;
   mpl_t33697085352903169 t44;
@@ -363885,53 +363988,56 @@ static mpl_str mpl_fe_36(void *env) {  /* compile_main */
   t67 = (mpl_str){"", 0};
   t65 = mpl_str_eq(t66, t67);
   if (t65) {
-  mpl_t33697085352903169 t68;
-  t68 = s10;
-  s21 = mpl_fcompiler_m46(NULL, t68);
+  int64_t t68;
+  mpl_t33697085352903169 t69;
+  t69 = s10;
+  t68 = mpl_fcompiler_m48(NULL, t69);
+  (void)t68;
+  s21 = (mpl_str){"", 0};
   } else {
-  mpl_t14178593883071378 t69;
-  mpl_t33697085352903169 t70;
-  t70 = s10;
-  mpl_str t71;
-  t71 = mpl_ge_24;
-  mpl_t281430 t72;
-  t72 = mpl_ge_31;
-  s16 = mpl_fcompiler_m86(NULL, t70, t71, t72);
-  mpl_t2142555111686213 t73;
-  mpl_t36273177157378915 t74;
-  t74 = s16;
-  t73 = t74.f1;
-  s17 = mpl_fprelude_list_79341335398347913_b58_14_m3(NULL, t73);
-  mpl_t2142555111686213 t75;
-  t75 = s17;
-  int64_t t76;
-  t76 = 0;
-  s18 = mpl_fprelude_list_79341335398347913_b58_14_m5(NULL, t75, t76);
+  mpl_t14178593883071378 t70;
+  mpl_t33697085352903169 t71;
+  t71 = s10;
+  mpl_str t72;
+  t72 = mpl_ge_24;
+  mpl_t281430 t73;
+  t73 = mpl_ge_31;
+  s16 = mpl_fcompiler_m88(NULL, t71, t72, t73);
+  mpl_t2142555111686213 t74;
+  mpl_t36273177157378915 t75;
+  t75 = s16;
+  t74 = t75.f1;
+  s17 = mpl_fprelude_list_79341335398347913_b58_14_m3(NULL, t74);
+  mpl_t2142555111686213 t76;
+  t76 = s17;
   int64_t t77;
+  t77 = 0;
+  s18 = mpl_fprelude_list_79341335398347913_b58_14_m5(NULL, t76, t77);
   int64_t t78;
-  t78 = 0;
   int64_t t79;
-  t79 = s18;
-  t77 = (t78 < t79);
-  if (t77) {
+  t79 = 0;
   int64_t t80;
-  mpl_str t81;
-  mpl_t2142555111686213 t82;
-  t82 = s17;
-  mpl_str t83;
-  t83 = (mpl_str){"\154\151\156\153", 4};
-  int64_t t84;
-  t84 = s18;
-  mpl_str t85;
-  t85 = mpl_ge_12;
-  t81 = mpl_fdrive_m15(NULL, t82, t83, t84, t85);
-  t80 = mpl_fdrive_m14(NULL, t81);
+  t80 = s18;
+  t78 = (t79 < t80);
+  if (t78) {
+  int64_t t81;
+  mpl_str t82;
+  mpl_t2142555111686213 t83;
+  t83 = s17;
+  mpl_str t84;
+  t84 = (mpl_str){"\154\151\156\153", 4};
+  int64_t t85;
+  t85 = s18;
+  mpl_str t86;
+  t86 = mpl_ge_12;
+  t82 = mpl_fdrive_m15(NULL, t83, t84, t85, t86);
+  t81 = mpl_fdrive_m14(NULL, t82);
   } else {
   s19 = (mpl_str){"", 0};
   }
   s20 = (mpl_str){"", 0};
-  t69 = (mpl_t14178593883071378){ s16, s17, s18, s19, s20};
-  s21 = t69.f4;
+  t70 = (mpl_t14178593883071378){ s16, s17, s18, s19, s20};
+  s21 = t70.f4;
   }
   t0 = (mpl_t27867422713302395){ s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s21};
   ret = t0.f16;

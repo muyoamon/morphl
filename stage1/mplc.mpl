@@ -158,7 +158,8 @@ $decl compile_main $func () {
   $decl ed  $call Pa.diags.reverse ($call Pa.diags.val (out.diagnostics), lv.errors)
   $decl ne  $call Pa.diags.length (ed, 0)
   $decl g4  $if ($call lt (0, ne)) ($call D.fail ($call D.first_msg (ed, "emit", ne, path))) ""
-  $decl ret $if ($call eq_str (out_path, "")) ($call C.sole_text (out)) {
+  // Printed here, not answered: `main`'s answer would be the whole C joined into one copy.
+  $decl ret $if ($call eq_str (out_path, "")) ($do ($call C.print_text (out)) "") {
     // A link failure is fatal, like a check failure: there is no executable.
     $decl lk   $call C.link (out, out_path, extra)
     $decl ld   $call Pa.diags.val (lk.diagnostics)

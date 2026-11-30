@@ -297,6 +297,18 @@ $decl sole_text $func ($decl e proto_emitted) {
   $decl ret $call P.join_chunks (ps)
   $decl fr  $call E.strs.free (ps)
 }.ret
+// `sole_text` printed as it is read, piece by piece: joining it first made one more copy of
+// the program's C at the moment the compiler holds the most (a self-emit's peak is its end).
+$decl print_pieces $func ($decl xs E.strs.node) $match xs (
+  $case {$prop tag "cons"} $do ($call print (xs.head)) ($call print_pieces (xs.tail)),
+  $case xs ()
+)
+$decl print_text $func ($decl e proto_emitted) {
+  $decl ps  $call E.strs.rev_free ($call dedup_next ($call IR.ofiles.val (e.files), E.dt_nil,
+                E.strs.nil), E.strs.nil)
+  $decl p   $call print_pieces (ps)
+  $decl ret $call E.strs.free (ps)
+}.ret
 
 $decl artifact $func ($decl p "", $decl d Pa.diags.node)
   { $decl path p  $decl diagnostics d }

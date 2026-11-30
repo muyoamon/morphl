@@ -4195,3 +4195,31 @@ server; ASan/UBSan clean on the self-emit both ways. Left, largest first: loweri
 `kids_of` (29 MB; its old versions are restored by `put_snap`), `join_back`'s strings (24),
 `infer.bind`'s environment cells (23), lowering's `mx_branch` (14), and the AST (`parse_form`,
 `group_items`, `parse_group`, `n_form`, ~22 MB), dead once lowering is done.
+
+## `join_back`'s strings, by caller — `mplc` prints its pieces, peak 677 MB → 668 MB (2026-11-30)
+
+The leak profile above, with `join_back`, `join_fwd`, `join_chunks` and `join_strs` wrapped
+like `reverse` so their strings are charged to whoever asked for the join. Of the 24.5 MB:
+
+| caller | leaked | what it is |
+|---|---|---|
+| `with_decls` | 12.9 MB | each output's text, declarations in front: the program's C itself |
+| `cut_ownd` | 5.9 MB | chunk texts, the declaration store `with_decls` copies from |
+| `norm_path` | 4.3 MB | resolved module paths |
+| `fn_key_of`, `name_under`, `kshow_fields`, `own_fwd`, … | under 4 MB each | keys and names |
+
+The first two are not waste: they are the output and what it is built from, needed until the
+outputs exist. Freeing them earlier would not lower the peak either, which is the self-emit's
+**end** (`rsscurve.py`: 668 MB at 3.65s of 3.71s, the first byte of output at 3.65s), so
+anything made at the end counts in full. What was made there is `sole_text`'s join of every
+output into one string, a copy of the whole 9 MB of C, for `main` to answer. `mplc` now
+prints the deduplicated pieces as they are (`C.print_text`; `print` writes a `Str`'s bytes
+and nothing else) and answers `""`. Other drivers and `link` still join.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 677–678 MB | 3.93–4.30s |
+| after | **668 MB** | 4.25–4.30s |
+
+Output byte-identical on the self-emit with and without `-g`, every fixture and the language
+server; ASan/UBSan clean on the self-emit both ways.
