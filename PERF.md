@@ -3923,3 +3923,36 @@ Four changes, each to a list the function built itself from nil:
 
 Output byte-identical, and ASan/UBSan clean on the self-emit. What is left of the field lists
 is `bind`, whose cells the environment's sharing keeps out of reach of a local rule.
+
+## `join` builds no list to ask a question: a self-emit's peak 1,082 MB → 1,036 MB, −4.3% (2026-11-29)
+
+Each `T.tys` cell tagged with the caller of `cons` (a header on its allocation, credited back
+when it is freed): a self-emit makes 1,149,700 and frees 445,761. Of the 703,939 kept — live
+ones included — the most came from `join`:
+
+| caller | cells kept |
+|---|---|
+| `rev_free`, the answers of `remap_tys` and its kin | 192,055 |
+| `join_atoms` | 133,122 |
+| `sib_add` (both conses) | 113,016 |
+| `reverse`: lowering's `join_tys` 53k, `param_tys` 15k, `infer_params_go` 13k, `arg_types` 4k | 86,601 |
+| `keep_unless` (`drop_absorbed`) | 70,328 |
+| `canon_keep`, `canon_set` | 43,586 |
+
+`within` asks whether a join adds anything, and it is asked of nearly every join. It put each
+side's atoms in a list, a union's members or a new one-cell list of the type itself, so most
+joins cost two cells and kept them. `atom_into` asks the same of a type in place now, and
+`join_in` adds a non-union to the members with no list either. The rest of `join` works on a
+list made entirely of cells the one call conses, since the members are copied in by value, so
+the call can give them back. `drop_absorbed` frees the list it filters as it reads it,
+`sib_add` frees its `rest` copy (and `rev_free`s it onto the tail), and `join_union` frees the
+members once `t_union` has copied them. The four `reverse`s of an accumulator built from nil
+are `rev_free`s, and so is `join_tys`'s inner copy of the settled table.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 1,082 MB | 3.84–4.03s |
+| after | **1,036 MB** | 3.82–4.11s |
+
+Output byte-identical, and ASan/UBSan clean on the self-emit. Left: `rev_free`'s answers,
+which are each a type's own list and go with the type, and `canon`'s, which are the same.

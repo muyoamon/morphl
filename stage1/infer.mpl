@@ -3639,7 +3639,7 @@ $decl infer_params_go $func ($decl cx proto_ctx, $decl e env.node, $decl ps Pa.n
                       $call bind (inner, nm, ty), nm, nn), nm, pv,
                       $call add ($call ival (cx.fdepth), 1)))
   }.ret,
-  $case ps ($call pres ($call T.tys.reverse (acc, T.tys.nil), inner))
+  $case ps ($call pres ($call T.tys.rev_free (acc, T.tys.nil), inner))
 )
 
 // §3.4 makes the parameter list a group of `$decl`s, so §4.1's one binding per
@@ -3804,7 +3804,7 @@ $decl arg_types $func ($decl cx proto_ctx, $decl e env.node, $decl as Pa.nodes.n
   $case {$prop tag "cons"}
     $call arg_types (cx, e, $call Pa.nodes.val (as.tail),
         $call T.tys.cons ($call infer (cx, e, as.head), acc)),
-  $case as ($call T.tys.reverse (acc, T.tys.nil))
+  $case as ($call T.tys.rev_free (acc, T.tys.nil))
 )
 
 // §4.8's lint: a candidate whose parameters are a subtype of an earlier one's is never

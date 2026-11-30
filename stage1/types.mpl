@@ -3552,9 +3552,14 @@ $decl keep_unless $func ($decl h proto_ty, $decl t proto_ty, $decl acc tys.node)
   $case {$prop tag "rec"} ($call tys.cons (h, acc)),
   $case h ($if ($call absorbed (h, t)) acc ($call tys.cons (h, acc)))
 )
+// `xs` is the join's own list (`join_union`), and its cells are given back as they are read.
+$fwd drop_absorbed
+$decl drop_at $func ($decl xs tys.node, $decl a 0, $decl t proto_ty, $decl acc tys.node)
+  $do ($call raw_free (a)) ($call drop_absorbed (xs, t, acc))
 $decl drop_absorbed $func ($decl xs tys.node, $decl t proto_ty, $decl acc tys.node) $match xs (
   $case {$prop tag "cons"}
-    $call drop_absorbed ($call tys.val (xs.tail), t, $call keep_unless (xs.head, t, acc)),
+    $call drop_at ($call tys.val (xs.tail), $call box_ptr (xs.tail), t,
+        $call keep_unless (xs.head, t, acc)),
   $case xs acc
 )
 // §3.6's siblings: two members of one layout, neither a subtype of the other — `{v: false}`
@@ -3631,9 +3636,10 @@ $decl sib_add $func ($decl t proto_ty, $decl xs tys.node, $decl rest tys.node,
                      $decl acc tys.node) $match xs (
   $case {$prop tag "cons"}
     $if ($call can_sib (t, xs.head))
-        ($call join_add ($call sib (t, xs.head), $call tys.reverse (rest, $call tys.val (xs.tail))))
+        ($call join_add ($call sib (t, xs.head),
+             $call tys.rev_free (rest, $call tys.val (xs.tail))))
         ($call sib_add (t, $call tys.val (xs.tail), $call tys.cons (xs.head, rest), acc)),
-  $case xs ($call tys.cons (t, $call drop_absorbed (acc, t, tys.nil)))
+  $case xs ($do ($call tys.free (rest)) ($call tys.cons (t, $call drop_absorbed (acc, t, tys.nil))))
 )
 $decl join_add $func ($decl t proto_ty, $decl acc tys.node)
   $match t (
@@ -3643,23 +3649,35 @@ $decl join_all $func ($decl xs tys.node, $decl acc tys.node) $match xs (
   $case {$prop tag "cons"} $call join_all ($call tys.val (xs.tail), $call join_add (xs.head, acc)),
   $case xs acc
 )
-// A `μ` stays whole as a member — its own members are only read, for what it takes in.
-$decl join_atoms $func ($decl t proto_ty) $match t (
-  $case {$prop tag "union"} ($call tys.val (t.members)),
-  $case t ($call tys.cons (t, tys.nil))
+// A join's atoms are a union's members, or the type itself; a `μ` stays whole as a member —
+// its own members are only read, for what it takes in. Asked of a type in place, since a
+// list of one cell per join was the commonest `tys` cell in a self-emit (PERF.md).
+$decl atom_into $func ($decl x proto_ty, $decl b proto_ty) $match b (
+  $case {$prop tag "union"} ($call absorbed_any (x, $call tys.val (b.members))),
+  $case b ($call absorbed (x, b))
 )
-$decl all_into $func ($decl xs tys.node, $decl ms tys.node) $match xs (
+$decl all_into $func ($decl xs tys.node, $decl b proto_ty) $match xs (
   $case {$prop tag "cons"}
-    $if ($call absorbed_any (xs.head, ms)) ($call all_into ($call tys.val (xs.tail), ms)) false,
+    $if ($call atom_into (xs.head, b)) ($call all_into ($call tys.val (xs.tail), b)) false,
   $case xs true
 )
 // Whether `a` adds nothing to `b` — most joins — answered without building one.
 $decl within $func ($decl a proto_ty, $decl b proto_ty)
-  $if ($call same (a, b)) true ($call all_into ($call join_atoms (a), $call join_atoms (b)))
+  $if ($call same (a, b)) true ($match a (
+      $case {$prop tag "union"} ($call all_into ($call tys.val (a.members), b)),
+      $case a ($call atom_into (a, b))))
+$decl join_in $func ($decl t proto_ty, $decl acc tys.node) $match t (
+  $case {$prop tag "union"} ($call join_all ($call tys.val (t.members), acc)),
+  $case t ($call join_add (t, acc))
+)
+// The members, every cell this call's own; `t_union` copies them (`union_addall`).
+$decl join_union $func ($decl a proto_ty, $decl b proto_ty) {
+  $decl ms  $call join_in (b, $call join_in (a, tys.nil))
+  $decl ret $call t_union (ms)
+  $decl fr  $call tys.free (ms)
+}.ret
 $decl join $func ($decl a proto_ty, $decl b proto_ty) {
-  $decl r   $if ($call within (a, b)) b ($if ($call within (b, a)) a
-                ($call t_union ($call join_all ($call join_atoms (b),
-                     $call join_all ($call join_atoms (a), tys.nil)))))
+  $decl r   $if ($call within (a, b)) b ($if ($call within (b, a)) a ($call join_union (a, b)))
   $decl ret $if ($call frame_bound (r, 0)) r
                 ($if ($or $call frame_bound (a, 0) $call frame_bound (b, 0))
                      ($call make_frame (r)) r)

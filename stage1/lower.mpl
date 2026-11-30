@@ -1372,7 +1372,7 @@ $decl err $func ($decl st proto_lst, $decl m "", $decl x P.proto_span) {
 // run rather than O(T²). `find_ty` scans settled first, so the hot types are
 // back at the head where they were.
 $decl join_tys $func ($decl settled T.tys.node, $decl pend T.tys.node)
-  $call T.tys.reverse ($call T.tys.reverse (settled, T.tys.nil),
+  $call T.tys.rev_free ($call T.tys.reverse (settled, T.tys.nil),
       $call T.tys.reverse (pend, T.tys.nil))
 
 $decl npend $func ($decl st proto_lst)
@@ -6732,7 +6732,7 @@ $decl param_tys $func ($decl st proto_lst, $decl ts T.tys.node, $decl xs IR.ints
                        $decl acc T.tys.node) $match xs (
   $case {$prop tag "cons"}
     $call param_tys (st, ts, xs.tail, $call T.tys.cons ($call ty_at (st, xs.head), acc)),
-  $case xs ($call T.tys.reverse (acc, T.tys.nil))
+  $case xs ($call T.tys.rev_free (acc, T.tys.nil))
 )
 
 $decl fn_ty $func ($decl st proto_lst, $decl f IR.proto_fn) {
