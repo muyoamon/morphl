@@ -4286,3 +4286,21 @@ functions replaces with its own caller's; `gl_phase` is set at each phase's entr
 `(site + phase, caller)` keys a table of allocated, freed and finally-reachable bytes, and
 `addr2line` names the callers. The instrumented binary's output is byte-identical to the
 committed C.
+
+## The collected build: a self-emit 668 MB → 304 MB, −55%, ~25% slower (2026-11-30)
+
+RECLAIM.md's step 1. `zig build stage2 -Dgc=true` compiles the committed C with
+`bootstrap/gc_shim.h` `-include`d — `malloc`, `calloc`, `realloc` and `free` become Boehm's
+`GC_MALLOC`, `GC_REALLOC` and `GC_FREE`, `GC_INIT` runs from a constructor — plus
+`-ftrivial-auto-var-init=zero`, and links `-lgc`. The emitted C is unchanged and the default
+build does not mention the collector.
+
+| self-emit, 3 runs each | peak | time |
+|---|---|---|
+| `mplc` | 668 MB | 4.28–4.45s |
+| `mplc`, `-Dgc=true` | **303–304 MB** | 5.26–5.32s |
+
+Its output is the seed byte for byte, with and without `-g`, and its C for every fixture and
+the language server is the default build's. Without the zeroing flag the same build peaks at
+373 MB, since stale stack bytes copied into `nil` nodes keep old lists reachable; collecting at
+the three phase boundaries alone, instead of throughout, peaks at 456 MB (RECLAIM.md).

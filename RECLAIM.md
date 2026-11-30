@@ -135,6 +135,12 @@ collector cannot see (an `mmap`'d table, say) would break it silently. So:
 
 Steps, each its own commit:
 1. `gc_shim.h` and `-Dgc` in `build.zig`; `test-stage2` run with it. Default off.
+   **Done** (2026-11-30): `zig build stage2 -Dgc=true` builds it, and every step then uses it,
+   so `zig build test -Dgc=true` is the whole suite over the collected compiler. It
+   reproduces the seed byte for byte, with and without `-g`, and every fixture's and the
+   language server's C; a self-emit peaks at 304 MB against 668 MB, in 5.3s against 4.3s.
+   With the flag, gcc reports one `-Wmaybe-uninitialized` about a local it has zeroed, so
+   that warning is off in this build alone.
 2. Explicit frees for what is held but dead: the AST once `check` has answered, `ixtab`'s
    tries once inference ends. These help the default build too.
 3. An atomic allocation for text in the runtime (`mpl_alloc_text`, under the shim
