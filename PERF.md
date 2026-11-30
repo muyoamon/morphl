@@ -4148,3 +4148,50 @@ cells are freed.
 About 2% slower: five chunk cells per statement where there was one, each `malloc`ed and freed.
 Output byte-identical, on the self-emit with and without `-g`, every fixture and the language
 server, and ASan/UBSan clean on the self-emit both ways.
+
+## What a self-emit leaks, and three sites of it gone — peak 737 MB → 678 MB, −8% (2026-11-30)
+
+Measured as "What is live at a self-emit's peak" above (Boehm, `-ftrivial-auto-var-init=zero`,
+each object tagged with its `mpl_alloc` site), with two additions: each object also carries
+the `cons` or runtime string maker's **caller** (`__builtin_return_address` at the maker's
+entry; a `reverse`/`rev_free` wrapper passes its own caller down, so the cells it copies are
+charged to whoever asked), and frees are counted per site. A site's **leak** is what it
+allocated less what was freed less what is reachable at the end, which is the peak. The
+instrumented binary's output is byte-identical to the real one. Requested bytes, MiB:
+
+| | before | after |
+|---|---|---|
+| allocated | 1,141 | 1,132 |
+| freed | 702 | 753 |
+| reachable at the end | 117 | 120 |
+| **leaked** | **322** | **259** |
+
+Before, by kind: persistent tries' path copies 126 MB (inference's `ix_branch`/`ix_leaf` 44,
+lowering's `kids_of` 29 and `mx`/`dx`/`pt`/`mp` tries 30, emit's `dt_branch` 8), list cells
+96 MB, runtime strings 50 MB (`join_back` 24), other records 50 MB (`mod_ent_g` 18). The three
+taken:
+
+- **The token list, 23 MB.** `tokenize`'s ordered list was read by the parser and never given
+  back. `parse` frees it once `parse_tokens` answers, and `parse_tokens` builds its items with
+  `rev_free`; a node copies what it keeps of a token.
+- **`solve`'s rounds, 21 MB.** Each round's answers are only the next round's input, so a
+  round after the first frees the list it read (`solve_go`/`solve_next`), and `solve_once`
+  orders its answers with `rev_free`.
+- **Inference's index fills, 44 → 29 MB.** `ix_make` adds a segment's 32+ names to the trie
+  of the index entry below it, which that entry still answers from, so each add copied its
+  path, including the nodes the previous add of the same fill had just made. A node now
+  carries the generation that made it (`g`, the entry's id) and `ix_add` writes one of its
+  own generation's nodes in place (`ix_in`); anything older is copied (`ix_copy`). What is
+  left is the copied old paths, which the older entries need. `ix_put`'s other users
+  (`cx.ctset`, `seen_add`, `ix_set`) pass no generation and copy as before.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 737 MB | 3.69–4.17s |
+| after | **678 MB** | 3.78–4.12s |
+
+Output byte-identical on the self-emit with and without `-g`, every fixture and the language
+server; ASan/UBSan clean on the self-emit both ways. Left, largest first: lowering's
+`kids_of` (29 MB; its old versions are restored by `put_snap`), `join_back`'s strings (24),
+`infer.bind`'s environment cells (23), lowering's `mx_branch` (14), and the AST (`parse_form`,
+`group_items`, `parse_group`, `n_form`, ~22 MB), dead once lowering is done.

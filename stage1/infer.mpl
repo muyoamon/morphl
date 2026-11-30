@@ -76,32 +76,59 @@ $decl ixent $func ($decl n "", $decl p 0, $decl t T.proto_ty) {
 }
 $decl proto_ixent $call ixent ("", -1, T.t_bot)
 $decl ixents $specialize P.list proto_ixent
+// A node carries the generation that made it (`g`): `ix_make`'s fill writes the nodes its own
+// generation made in place, and copies the path to anything older, which an earlier index
+// entry still reads. A generation below 0 is no one's, so `ix_put`'s trie always copies.
 $decl ixtrie $union (
-  { $prop tag "leaf"   $decl items $alloc ixents.node },
-  { $prop tag "branch" $decl lo $alloc ixtrie  $decl hi $alloc ixtrie }
+  { $prop tag "leaf"   $decl g 0  $decl items $mut $alloc ixents.node },
+  { $prop tag "branch" $decl g 0  $decl lo $mut $alloc ixtrie  $decl hi $mut $alloc ixtrie }
 )
-$decl ix_leaf   $func ($decl xs ixents.node) { $prop tag "leaf" $decl items $alloc xs }
-$decl ix_branch $func ($decl l ixtrie, $decl h ixtrie) {
-  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+$decl ix_leaf   $func ($decl xs ixents.node, $decl gn -1) {
+  $prop tag "leaf" $decl g gn  $decl items $mut $alloc xs
+}
+$decl ix_branch $func ($decl l ixtrie, $decl h ixtrie, $decl gn -1) {
+  $prop tag "branch" $decl g gn  $decl lo $mut $alloc l  $decl hi $mut $alloc h
 }
 $decl ix_val   $func ($decl x ixtrie) x
 $decl ix_items $func ($decl tr ixtrie)
     $match tr ($case {$prop tag "leaf"} ($call ixents.val (tr.items)), $case tr ixents.nil)
-$decl ix_nil $call ix_leaf (ixents.nil)
+$decl ix_nil $call ix_leaf (ixents.nil, -1)
 $decl ix_kid $func ($decl tr ixtrie, $decl hi P.boolean) $match tr (
   $case {$prop tag "branch"} ($call ix_val ($if hi tr.hi tr.lo)),
   $case tr ix_nil
 )
 $decl ix_key $func ($decl n "") $call mod ($call T.key_hash (n), 1021)
-// Newest first in a leaf, so an entry added later answers for its name.
-$decl ix_add $func ($decl tr ixtrie, $decl k 0, $decl d 0, $decl e proto_ixent)
-  $if ($call not ($call lt (d, 10))) ($call ix_leaf ($call ixents.cons (e, $call ix_items (tr)))) {
+// Newest first in a leaf, so an entry added later answers for its name. `gn` is the
+// generation adding: a node it made is written in place (`ix_own`).
+$decl ix_own $func ($decl tr ixtrie, $decl gn 0) $and $call lt (-1, gn) $call eq_int (tr.g, gn)
+$fwd ix_in
+$fwd ix_copy
+$decl ix_add $func ($decl tr ixtrie, $decl k 0, $decl d 0, $decl e proto_ixent, $decl gn -1)
+  $if ($call ix_own (tr, gn)) ($call ix_in (tr, k, d, e, gn)) ($call ix_copy (tr, k, d, e, gn))
+$decl ix_copy $func ($decl tr ixtrie, $decl k 0, $decl d 0, $decl e proto_ixent, $decl gn -1)
+  $if ($call not ($call lt (d, 10)))
+      ($call ix_leaf ($call ixents.cons (e, $call ix_items (tr)), gn)) {
     $decl lo  $call ix_kid (tr, false)
     $decl hi  $call ix_kid (tr, true)
     $decl ret $if ($call eq_int ($call mod (k, 2), 0))
-        ($call ix_branch ($call ix_add (lo, $call div (k, 2), $call add (d, 1), e), hi))
-        ($call ix_branch (lo, $call ix_add (hi, $call div (k, 2), $call add (d, 1), e)))
+        ($call ix_branch ($call ix_add (lo, $call div (k, 2), $call add (d, 1), e, gn), hi, gn))
+        ($call ix_branch (lo, $call ix_add (hi, $call div (k, 2), $call add (d, 1), e, gn), gn))
   }.ret
+$decl ix_in $func ($decl tr ixtrie, $decl k 0, $decl d 0, $decl e proto_ixent, $decl gn -1)
+    $match tr (
+  $case {$prop tag "leaf"} {
+    $decl w   $set tr.items ($call ixents.cons (e, $call ixents.val (tr.items)))
+    $decl ret $call ix_val (tr)
+  }.ret,
+  $case {$prop tag "branch"} {
+    $decl nk  $call div (k, 2)
+    $decl nd  $call add (d, 1)
+    $decl w   $if ($call eq_int ($call mod (k, 2), 0))
+                  ($set tr.lo ($call ix_add ($call ix_val (tr.lo), nk, nd, e, gn)))
+                  ($set tr.hi ($call ix_add ($call ix_val (tr.hi), nk, nd, e, gn)))
+    $decl ret $call ix_val (tr)
+  }.ret
+)
 $decl ix_scan $func ($decl xs ixents.node, $decl n "") $match xs (
   $case {$prop tag "cons"}
     $if ($call eq_str (xs.head.name, n)) xs.head ($call ix_scan ($call ixents.val (xs.tail), n)),
@@ -115,8 +142,8 @@ $decl ix_go $func ($decl tr ixtrie, $decl k 0, $decl n "") $match tr (
   $case tr ($call ix_scan ($call ix_items (tr), n))
 )
 $decl ix_find $func ($decl tr ixtrie, $decl n "") $call ix_go (tr, $call ix_key (n), n)
-$decl ix_put  $func ($decl tr ixtrie, $decl n "", $decl p 0, $decl t T.proto_ty)
-  $call ix_add (tr, $call ix_key (n), 0, $call ixent (n, p, t))
+$decl ix_put  $func ($decl tr ixtrie, $decl n "", $decl p 0, $decl t T.proto_ty, $decl gn -1)
+  $call ix_add (tr, $call ix_key (n), 0, $call ixent (n, p, t), gn)
 // A set of names is the same trie (`prop_cap_name`'s skipped names).
 $decl ix_set $func ($decl xs Pa.pstrs.node, $decl tr ixtrie) $match xs (
   $case {$prop tag "cons"}
@@ -200,14 +227,15 @@ $decl bind $func ($decl e env.node, $decl n "", $decl t T.proto_ty)
 // An index entry over `e`: the entries from its head down to the first index entry, oldest
 // first (`acc`), added to that entry's trie at the positions above its own. Made only when
 // there are more than 32 of them (`ix_due`), so a short environment is never indexed.
-$decl ix_fill $func ($decl tr ixtrie, $decl xs env.node, $decl p 0) $match xs (
+$decl ix_fill $func ($decl tr ixtrie, $decl xs env.node, $decl p 0, $decl gn 0) $match xs (
   $case {$prop tag "cons"}
-    $call ix_fill ($call ix_put (tr, xs.head.name, p, xs.head.ty), xs.tail, $call add (p, 1)),
+    $call ix_fill ($call ix_put (tr, xs.head.name, p, xs.head.ty, gn), xs.tail, $call add (p, 1),
+                   gn),
   $case xs tr
 )
 $decl ix_make $func ($decl e env.node, $decl acc env.node, $decl r proto_ixrec) {
   $decl i   $call ival (ixnext)
-  $decl tr  $call ix_fill ($call ix_val (r.tr), acc, $call add (r.pos, 1))
+  $decl tr  $call ix_fill ($call ix_val (r.tr), acc, $call add (r.pos, 1), i)
   $decl top $call add ($call add (r.pos, $call env.length (acc, 0)), 1)
   // `ix_seg`'s copy, read now: the trie holds the names and types, never a cell.
   $decl fr  $call env.free (acc)
@@ -6138,12 +6166,21 @@ $decl solve_once $func ($decl cx proto_ctx, $decl rs res_list.node, $decl all re
     $decl ret $call solve_once (cx, rs.tail, all, $call res_list.cons ($call res_ent (rs.head.id,
         t2), acc), x)
   }.ret,
-  $case rs ($call res_list.reverse (acc, res_list.nil))
+  $case rs ($call res_list.rev_free (acc, res_list.nil))
 )
 
-$decl solve $func ($decl cx proto_ctx, $decl rs res_list.node, $decl n 0, $decl x P.proto_span)
+// Each round's answers are the next round's input and nothing else's, so a round after the
+// first gives the list it read back (`mine`); the caller's own list is left alone.
+$fwd solve_next
+$decl solve_go $func ($decl cx proto_ctx, $decl rs res_list.node, $decl n 0,
+                      $decl x P.proto_span, $decl mine P.boolean)
   $if ($call eq_int (n, 0)) rs
-      ($call solve (cx, $call solve_once (cx, rs, rs, res_list.nil, x), $call sub (n, 1), x))
+      ($call solve_next (cx, $call solve_once (cx, rs, rs, res_list.nil, x), rs, n, x, mine))
+$decl solve_next $func ($decl cx proto_ctx, $decl nx res_list.node, $decl old res_list.node,
+                        $decl n 0, $decl x P.proto_span, $decl mine P.boolean)
+  $do ($if mine ($call res_list.free (old)) ()) ($call solve_go (cx, nx, $call sub (n, 1), x, true))
+$decl solve $func ($decl cx proto_ctx, $decl rs res_list.node, $decl n 0, $decl x P.proto_span)
+  $call solve_go (cx, rs, n, x, false)
 
 // A sibling typed against the group's placeholders, with the answers in — which writes a
 // `μ` beside its own unrolling, so it is written once again (`T.canon`).

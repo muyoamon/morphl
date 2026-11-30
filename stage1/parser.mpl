@@ -1271,7 +1271,7 @@ $decl parse_tokens $func ($decl ts L.toks.node) {
   // Not `$decl exprs`: the field below would then read the slot it is
   // itself initializing, which §4.1 forbids — a name is readable from
   // inside its own initializer only from within a `$func` body.
-  $decl es0     $call nodes.reverse (rev, nodes.nil)
+  $decl es0     $call nodes.rev_free (rev, nodes.nil)
   // DERIVE.md's unions: a pass over the finished tree, only when a `$derive` is left.
   $decl es      $if ($call derive_left (ts)) ($call ud_items (ps, nodes.nil, es0, nodes.nil)) es0
   $decl checked $call validate_list (es, ps)
@@ -1281,7 +1281,13 @@ $decl parse_tokens $func ($decl ts L.toks.node) {
   }
 }.ret
 
-$decl parse $func ($decl src "") $call parse_tokens ($call L.tokenize (src))
+// The tokens are read by nothing the parse answers (a node copies what it keeps), so their
+// cells are given back once it is done: every token of every module, otherwise.
+$decl parse $func ($decl src "") {
+  $decl ts  $call L.tokenize (src)
+  $decl ret $call parse_tokens (ts)
+  $decl fr  $call L.toks.free (ts)
+}.ret
 
 // A module's items as `parse` gave them, by its resolved path: inference parses every module
 // it loads, and hands them on so lowering does not read and parse each file again (`parsed_at`).
