@@ -14,6 +14,7 @@ $decl array      $primitives.array
 // `raw_free`, which only the compiled compiler does.
 $decl box_ptr    $primitives.box_ptr
 $decl raw_free   $primitives.raw_free
+$decl array_ptr  $primitives.array_ptr
 
 // An example of `Bool`, for parameters that accept either tag.
 //
@@ -141,11 +142,15 @@ $decl fill_fwd $func ($decl a $call array (0, ""), $decl xs strs.node, $decl i 0
 )
 $decl join_back $func ($decl cs strs.node) {
   $decl n   $call strs.length (cs, 0)
-  $decl ret $call concat_all ($call fill_back ($call array (n, ""), cs, $call sub (n, 1)))
+  $decl a   $call fill_back ($call array (n, ""), cs, $call sub (n, 1))
+  $decl ret $call concat_all (a)
+  $decl fr  $call raw_free ($call array_ptr (a))
 }.ret
 $decl join_fwd $func ($decl xs strs.node) {
   $decl n   $call strs.length (xs, 0)
-  $decl ret $call concat_all ($call fill_fwd ($call array (n, ""), xs, 0))
+  $decl a   $call fill_fwd ($call array (n, ""), xs, 0)
+  $decl ret $call concat_all (a)
+  $decl fr  $call raw_free ($call array_ptr (a))
 }.ret
 // One piece is itself, uncopied — a slice of source text stays one.
 $decl join_chunks $func ($decl cs strs.node) $match cs (

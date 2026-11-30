@@ -252,8 +252,11 @@ $decl out_of $func ($decl st proto_est) $call P.join_chunks ($call strs.val (st.
 // Take what has been said so far and start a fresh output. §9.1 makes `emit` answer a
 // *list* of files, and this is how one accumulator serves all of them: the chunks are
 // joined once per file.
+// The chunks' cells are given back once joined: `say` conses them and nothing else holds
+// the list (the pieces themselves are kept, since a piece may be shared).
 $decl cut_out $func ($decl st proto_est) {
   $decl t   $call out_of (st)
+  $decl fr  $call strs.free ($call strs.val (st.out))
   $decl c   $set st.out strs.nil
   $decl ret t
 }.ret

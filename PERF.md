@@ -3956,3 +3956,21 @@ are `rev_free`s, and so is `join_tys`'s inner copy of the settled table.
 
 Output byte-identical, and ASan/UBSan clean on the self-emit. Left: `rev_free`'s answers,
 which are each a type's own list and go with the type, and `canon`'s, which are the same.
+
+## Emit's output chunks are given back once joined: a self-emit's peak 1,036 MB → 1,007 MB, −2.8% (2026-11-29)
+
+`say` conses every piece of C onto `st.out`, newest first, and `cut_out` joins them with
+`P.join_chunks` once per declaration or output. The list was then dropped, and so was the
+`[Str]` array `join_back` fills for `concat_all`: two words a piece in the array and a cell a
+piece in the list, over every piece of a 9 MB output. Nothing else holds either. `say` alone
+writes `st.out` and `cut_out` alone reads it, and `concat_all` copies the pieces' bytes. So
+`cut_out` frees the cells (`strs.free`), and `join_back`/`join_fwd` free the array (`raw_free`
+of `array_ptr`, since `array` is `mpl_alloc`). The pieces themselves are kept, because a piece
+may be a literal, a slice or a string something else holds.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 1,036 MB | 3.81–3.91s |
+| after | **1,007 MB** | 3.83–3.89s |
+
+Output byte-identical, and ASan/UBSan clean on the self-emit.
