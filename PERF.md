@@ -4032,3 +4032,34 @@ made 166,552 of each box.
 Output byte-identical, also through absolute, `./` and `..` paths, and ASan/UBSan clean on the
 self-emit. The parser's `free_names` (138k cells) is left: each of its callers in `infer.mpl`
 and `lower.mpl` keeps its answer differently.
+
+## The int lists: a self-emit's peak 855 MB → 839 MB, −1.9% (2026-11-30)
+
+`IR.ints`, `T.cints` and the rest are one specialisation, `P.list 0`, so one tagged `cons`
+covers them all. A self-emit makes 4,191,929 cells and already frees 3,310,843. Of the 881,086
+kept:
+
+| caller | cells kept |
+|---|---|
+| `ints_onto`, `with_decls`'s `close` | 357,872 |
+| `reverse`: `take_slots` 123k, `restore_slots` 64k, `disc_of` 30k, `bind_params` 20k, `fn_ty_c` 15k | 265,701 |
+| `fresh_slot` | 64,728 |
+
+- **`close` gives its work list back as it takes from it.** The list started as the output's
+  references consed onto `always`, which every output shares, so `always` is copied in front
+  now and the list is the output's own. Its `sel` array is freed after the join.
+- **`restore_slots` `rev_free`s its argument**, which is always what `take_slots` answered.
+  `disc_of` and `bind_params` do the same with their accumulators, and `fn_ty_c` frees its two
+  copies.
+
+`take_slots`'s own `reverse`, of the newest-first `st.sltys` (123k), is left. `spec_inst` and
+the template-value case save that list (`sy`) and put it back after the body is lowered, and a
+nested function's take and restore in between would free the cells `sy` holds. Freeing it
+would mean saving the slot count instead and dropping back to it.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 855 MB | 3.77–4.14s |
+| after | **839 MB** | 3.84–4.14s |
+
+Output byte-identical, and ASan/UBSan clean on the self-emit.

@@ -1592,7 +1592,8 @@ $decl fresh_slot $func ($decl st proto_lst, $decl ty 0) {
 // Put a saved slot space back, for lowering a nested `$func` literal.
 $decl restore_slots $func ($decl st proto_lst, $decl xs IR.ints.node) {
   $decl c0  $set st.nslots ($call IR.ints.length (xs, 0))
-  $decl c1  $set st.sltys ($call IR.ints.reverse (xs, IR.ints.nil))
+  // `xs` is always what `take_slots` answered, held by nothing else.
+  $decl c1  $set st.sltys ($call IR.ints.rev_free (xs, IR.ints.nil))
   $decl ret ()
 }.ret
 
@@ -3797,7 +3798,7 @@ $decl disc_of $func ($decl ms T.tys.node, $decl pat T.proto_ty, $decl i 0,
     $call disc_of (ms.tail, pat, $call add (i, 1), taken,
         $if ($call mem_int (taken, i)) acc
             ($if ($call T.sub (ms.head, pat)) ($call IR.ints.cons (i, acc)) acc)),
-  $case ms ($call IR.ints.reverse (acc, IR.ints.nil))
+  $case ms ($call IR.ints.rev_free (acc, IR.ints.nil))
 )
 
 // §5.5 makes a recursive type a `μ`, and every structural question about one
@@ -6607,7 +6608,7 @@ $decl bind_params $func ($decl st proto_lst, $decl e benv.node, $decl ps Pa.node
     $decl ret  $call bind_params (st, e2, ps.tail, rt,
                  $call IR.ints.cons (tid, acc), de)
   }.ret,
-  $case ps ($call binding_done (e, $call IR.ints.reverse (acc, IR.ints.nil)))
+  $case ps ($call binding_done (e, $call IR.ints.rev_free (acc, IR.ints.nil)))
 )
 
 $decl join_exits $func ($decl t T.proto_ty, $decl xs T.tys.node) $match xs (
@@ -6746,11 +6747,15 @@ $decl fn_ty_c $func ($decl st proto_lst, $decl f IR.proto_fn) {
   $decl c   $call ctor_val (st.ctorlast)
   $decl ps0 $call IR.ints.val (f.params)
   $decl rv  $call IR.ints.reverse (ps0, IR.ints.nil)
-  $decl ps  $if ($call has_rg (c)) ($match rv (
+  $decl hr  $call has_rg (c)
+  $decl ps  $if hr ($match rv (
                 $case {$prop tag "cons"} ($call IR.ints.reverse (rv.tail, IR.ints.nil)),
                 $case rv ps0)) ps0
   $decl ts  T.tys.nil
   $decl ret $call T.t_func ($call param_tys (st, ts, ps, T.tys.nil), $call ty_at (st, f.result))
+  // Both copies are this call's own, and `param_tys` keeps neither.
+  $decl f1  $call IR.ints.free (rv)
+  $decl f2  $if ($and hr $call P.not ($call IR.ints.is_nil (rv))) ($call IR.ints.free (ps)) ()
 }.ret
 
 

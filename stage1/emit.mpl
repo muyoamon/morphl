@@ -5737,16 +5737,23 @@ $decl dctx $func ($decl s st_empty, $decl m fl_empty, $decl a IR.ints.node, $dec
     $decl byname br }
 $decl proto_dctx $call dctx (st_empty, fl_empty, IR.ints.nil, 0, fl_empty, false, IR.ints.nil)
 
-// The chunks `work` names, and theirs, marked 1 in `sel` (one entry per chunk).
+// The chunks `work` names, and theirs, marked 1 in `sel` (one entry per chunk). The work
+// list is the caller's to give up: each cell is given back as it is taken, the chunks it
+// names copied on in front (`ints_onto`).
+$fwd close
+$decl close_at $func ($decl store st_empty, $decl work IR.ints.node, $decl a 0,
+                      $decl sel $call array (0, 0))
+  $do ($call raw_free (a)) ($call close (store, work, sel))
 $decl close $func ($decl store st_empty, $decl work IR.ints.node, $decl sel $call array (0, 0))
   $match work (
     $case {$prop tag "cons"}
       $if ($call eq_int ($call at (sel, work.head), 1))
-          ($call close (store, $call IR.ints.val (work.tail), sel))
+          ($call close_at (store, $call IR.ints.val (work.tail), $call box_ptr (work.tail), sel))
           ($do ($set ($call at (sel, work.head)) 1)
-               ($call close (store,
+               ($call close_at (store,
                    $call ints_onto ($call IR.ints.val (($call at (store, work.head)).ints),
-                                    $call IR.ints.val (work.tail)), sel))),
+                                    $call IR.ints.val (work.tail)),
+                   $call box_ptr (work.tail), sel))),
     $case work sel
   )
 // A chunk guarded by its key, onto the output's pieces (newest first), which `with_decls`
@@ -5869,11 +5876,15 @@ $decl by_tyname $func ($decl ts T.tys.node, $decl xs IR.ints.node)
       $call IR.ints.length (xs, 0)), IR.ints.nil)
 // Output text `t` with the declarations it names in front.
 $decl with_decls $func ($decl x proto_dctx, $decl t "") {
-  $decl sel $call close (x.store, $call refs_in (x.map, t, x.xsyms, x.anyx, x.always),
-                         $call array (x.count, 0))
+  // `always` copied in front, since every output starts from it and `close` gives the work
+  // list back as it goes.
+  $decl sel $call close (x.store,
+                $call ints_onto (x.always, $call refs_in (x.map, t, x.xsyms, x.anyx, IR.ints.nil)),
+                $call array (x.count, 0))
   $decl ps  $call strs.cons (t, $call taken (x, sel, x.byname, strs.nil))
   $decl ret $call P.join_chunks (ps)
   $decl fr  $call strs.free (ps)
+  $decl fs  $call raw_free ($call array_ptr (sel))
 }.ret
 // An output in `hit` came from a cache with its declarations already in front.
 $decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl hit strs.node,
