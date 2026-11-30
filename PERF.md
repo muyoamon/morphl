@@ -3974,3 +3974,33 @@ may be a literal, a slice or a string something else holds.
 | after | **1,007 MB** | 3.83–3.89s |
 
 Output byte-identical, and ASan/UBSan clean on the self-emit.
+
+## Emit's declaration lists are given back: a self-emit's peak 1,008 MB → 937 MB, −7.0% (2026-11-29)
+
+Each cell of the chunk list and of emit's `Str` lists was tagged with the caller of its `cons`,
+as for `T.tys` above. A self-emit makes 478,126 chunk cells, frees none, and has 8,915 chunks:
+`sort_new` and `ch_sort` sorted them with a merge sort over lists, which copied each half at
+every level (`reverse` 237k, `ch_merge` 130k, `ch_take` 93k) and kept every copy. Of the `Str`
+cells the top three were `with_decls`'s. `guarded` joined each chunk's seven pieces into a fresh
+string, copying its text once more for every output that takes it (277k cells and that copy).
+`took` listed the identifiers of every text that `refs` reads (186k). `take_one`'s list of
+the pieces an output takes was never given back either.
+
+- **The sort is in arrays.** It is a bottom-up merge sort over two arrays of the chunks, then
+  one cell per chunk for the answer, and both arrays are given back. A tie takes the left run,
+  as the list sort did, and a stable sort's order is unique, so the output is the same.
+  `sort_new` frees the old cells of the chunks it moved (`ch_drop`), since nothing but
+  `st.chs` held them.
+- **`guarded` conses the pieces onto the output's list** rather than joining them. Its list is
+  joined once by `with_decls`, which then frees it.
+- **`refs_in` frees the identifier list** once `refs` has read it.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 1,008 MB | 3.73–3.99s |
+| after | **937 MB** | 3.74–4.02s |
+
+Chunk cells made went 478,126 → 41,866, and `Str` cells kept went 1.86M → 1.36M. Output
+byte-identical, and ASan/UBSan clean on the self-emit. The largest `Str` callers left are
+outside emit: `reverse` (267k), the parser's `seg_push` (182k) and `free_names` (138k), and
+`types.mpl`'s `fnames_of` (132k) and `strs_insert` (111k).

@@ -39,6 +39,10 @@ $decl IR $import "ir"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
 $decl array      $primitives.array
+// §8's raw memory, for giving back the lists and arrays emit makes for one join or one sort.
+$decl raw_free   $primitives.raw_free
+$decl array_ptr  $primitives.array_ptr
+$decl box_ptr    $primitives.box_ptr
 
 $decl not P.not
 
@@ -337,37 +341,88 @@ $decl key_lt $func ($decl a "", $decl b "", $decl i 0)
            ($if ($call eq_int ($call byte (a, i), $call byte (b, i)))
                 ($call key_lt (a, b, $call add (i, 1)))
                 ($call lt ($call byte (a, i), $call byte (b, i)))))
-$decl ch_merge $func ($decl xs chunks.node, $decl ys chunks.node, $decl acc chunks.node)
-    $match xs (
-  $case {$prop tag "cons"} $match ys (
-    $case {$prop tag "cons"}
-      $if ($call key_lt (ys.head.key, xs.head.key, 0))
-          ($call ch_merge (xs, $call chunks.val (ys.tail), $call chunks.cons (ys.head, acc)))
-          ($call ch_merge ($call chunks.val (xs.tail), ys, $call chunks.cons (xs.head, acc))),
-    $case ys ($call chunks.reverse (acc, xs))),
-  $case xs ($call chunks.reverse (acc, ys))
-)
-$decl ch_take $func ($decl xs chunks.node, $decl n 0, $decl acc chunks.node)
-  $if ($call eq_int (n, 0)) ($call chunks.reverse (acc, chunks.nil)) ($match xs (
+// Sorted by key, stably, in arrays: a merge sort over lists copied each half at every
+// level and kept every copy, 469k cells to sort a self-emit's 8,915 chunks. Bottom-up over
+// two arrays of the chunks instead, each pair of runs of `w` merged into the other array,
+// then one cell per chunk for the answer, and both arrays given back. A tie takes the left
+// run, as the list sort did, so the order is the same.
+$decl ch_arr $func ($decl a $call array (0, proto_chunk), $decl xs chunks.node, $decl i 0,
+                    $decl n 0)
+  $if ($call lt (i, n)) ($match xs (
       $case {$prop tag "cons"}
-        ($call ch_take ($call chunks.val (xs.tail), $call sub (n, 1),
-             $call chunks.cons (xs.head, acc))),
-      $case xs ($call chunks.reverse (acc, chunks.nil))))
+        $do ($set ($call at (a, i)) xs.head)
+            ($call ch_arr (a, $call chunks.val (xs.tail), $call add (i, 1), n)),
+      $case xs a)) a
+$decl ch_mrg $func ($decl a $call array (0, proto_chunk), $decl b $call array (0, proto_chunk),
+                    $decl i 0, $decl ie 0, $decl j 0, $decl je 0, $decl k 0)
+  $if ($call lt (i, ie))
+      ($if ($and $call lt (j, je) $call key_lt (($call at (a, j)).key, ($call at (a, i)).key, 0))
+           ($do ($set ($call at (b, k)) ($call at (a, j)))
+                ($call ch_mrg (a, b, i, ie, $call add (j, 1), je, $call add (k, 1))))
+           ($do ($set ($call at (b, k)) ($call at (a, i)))
+                ($call ch_mrg (a, b, $call add (i, 1), ie, j, je, $call add (k, 1)))))
+      ($if ($call lt (j, je))
+           ($do ($set ($call at (b, k)) ($call at (a, j)))
+                ($call ch_mrg (a, b, i, ie, $call add (j, 1), je, $call add (k, 1))))
+           ())
+$decl imin $func ($decl a 0, $decl b 0) $if ($call lt (a, b)) a b
+// The pair of runs of `w` at `lo`, out of `a` into `b`.
+$decl ch_pass $func ($decl a $call array (0, proto_chunk), $decl b $call array (0, proto_chunk),
+                     $decl n 0, $decl w 0, $decl lo 0) {
+  $decl mid $call imin ($call add (lo, w), n)
+  $decl ret $call ch_mrg (a, b, lo, mid, mid, $call imin ($call add (mid, w), n), lo)
+}.ret
+$decl ch_passes $func ($decl a $call array (0, proto_chunk), $decl b $call array (0, proto_chunk),
+                       $decl n 0, $decl w 0, $decl lo 0)
+  $if ($call lt (lo, n))
+      ($do ($call ch_pass (a, b, n, w, lo))
+           ($call ch_passes (a, b, n, w, $call add (lo, $call add (w, w)))))
+      ()
+// The array the sorted chunks end in.
+$decl ch_runs $func ($decl a $call array (0, proto_chunk), $decl b $call array (0, proto_chunk),
+                     $decl n 0, $decl w 1)
+  $if ($call lt (w, n))
+      ($do ($call ch_passes (a, b, n, w, 0)) ($call ch_runs (b, a, n, $call add (w, w))))
+      a
+// The sorted array onto `acc`: in order, consed from the far end, or reversed.
+$decl ch_down $func ($decl a $call array (0, proto_chunk), $decl i 0, $decl acc chunks.node)
+  $if ($call lt (i, 0)) acc
+      ($call ch_down (a, $call sub (i, 1), $call chunks.cons ($call at (a, i), acc)))
+$decl ch_up $func ($decl a $call array (0, proto_chunk), $decl i 0, $decl n 0,
+                   $decl acc chunks.node)
+  $if ($call lt (i, n))
+      ($call ch_up (a, $call add (i, 1), n, $call chunks.cons ($call at (a, i), acc))) acc
+// The first `n` of `xs` sorted, onto `rest`: in order, or reversed when `rev`.
+$decl ch_sort_onto $func ($decl xs chunks.node, $decl n 0, $decl rest chunks.node,
+                          $decl rev P.boolean) {
+  $decl a   $call ch_arr ($call array (n, proto_chunk), xs, 0, n)
+  $decl b   $call array (n, proto_chunk)
+  $decl srt $call ch_runs (a, b, n, 1)
+  $decl ret $if rev ($call ch_up (srt, 0, n, rest)) ($call ch_down (srt, $call sub (n, 1), rest))
+  $decl fa  $call raw_free ($call array_ptr (a))
+  $decl fb  $call raw_free ($call array_ptr (b))
+}.ret
+$decl ch_sort $func ($decl xs chunks.node, $decl n 0)
+  $call ch_sort_onto (xs, n, chunks.nil, false)
 $decl ch_skip $func ($decl xs chunks.node, $decl n 0)
   $if ($call eq_int (n, 0)) xs ($match xs (
       $case {$prop tag "cons"} ($call ch_skip ($call chunks.val (xs.tail), $call sub (n, 1))),
       $case xs xs))
-$decl ch_sort $func ($decl xs chunks.node, $decl n 0)
-  $if ($call lt (n, 2)) xs {
-    $decl h   $call div (n, 2)
-    $decl ret $call ch_merge ($call ch_sort ($call ch_take (xs, h, chunks.nil), h),
-                  $call ch_sort ($call ch_skip (xs, h), $call sub (n, h)), chunks.nil)
-  }.ret
+// The cells holding the first `n` tails of `xs` given back, once `sort_new` has copied them.
+$fwd ch_drop
+$decl ch_drop_at $func ($decl xs chunks.node, $decl a 0, $decl n 0)
+  $do ($call raw_free (a)) ($call ch_drop (xs, $call sub (n, 1)))
+$decl ch_drop $func ($decl xs chunks.node, $decl n 0)
+  $if ($call eq_int (n, 0)) () ($match xs (
+      $case {$prop tag "cons"}
+        $call ch_drop_at ($call chunks.val (xs.tail), $call box_ptr (xs.tail), n),
+      $case xs ()))
+// Nothing but `st.chs` holds the cells the new chunks were in.
 $decl sort_new $func ($decl st proto_est, $decl n0 0) {
   $decl cs  $call chunks.val (st.chs)
   $decl m   $call sub ($call chunks.length (cs, 0), n0)
-  $decl w   $set st.chs ($call chunks.reverse ($call ch_sort ($call ch_take (cs, m, chunks.nil), m),
-                $call ch_skip (cs, m)))
+  $decl w   $set st.chs ($call ch_sort_onto (cs, m, $call ch_skip (cs, m), true))
+  $decl fr  $call ch_drop (cs, m)
   $decl ret ()
 }.ret
 
@@ -5632,13 +5687,20 @@ $decl refs $func ($decl tr fl_empty, $decl ns strs.node, $decl acc IR.ints.node)
                                               acc)),
   $case ns acc
 )
+// What C text `t` names, by `refs` of its identifiers, whose list is then given back.
+$decl refs_in $func ($decl tr fl_empty, $decl t "", $decl xs fl_empty, $decl anyx P.boolean,
+                     $decl acc IR.ints.node) {
+  $decl ns  $call ids_x (t, xs, anyx)
+  $decl ret $call refs (tr, ns, acc)
+  $decl fr  $call strs.free (ns)
+}.ret
 // Each chunk by position: its key, its text, and the chunks it names.
 $decl build_store $func ($decl tr fl_empty, $decl cs chunks.node, $decl k 0, $decl acc st_empty,
                          $decl xs fl_empty, $decl anyx P.boolean)
   $match cs (
     $case {$prop tag "cons"}
       $do ($set ($call at (acc, k)) ($call dent (k, cs.head.key, cs.head.text,
-              $call refs (tr, $call ids_x (cs.head.text, xs, anyx), IR.ints.nil))))
+              $call refs_in (tr, cs.head.text, xs, anyx, IR.ints.nil))))
           ($call build_store (tr, $call chunks.val (cs.tail), $call add (k, 1), acc, xs, anyx)),
     $case cs acc
   )
@@ -5687,10 +5749,12 @@ $decl close $func ($decl store st_empty, $decl work IR.ints.node, $decl sel $cal
                                     $call IR.ints.val (work.tail)), sel))),
     $case work sel
   )
-$decl guarded $func ($decl e proto_dent)
-  $call P.join_strs ($call strs.cons ("#ifndef MPLH_", $call strs.cons (e.name,
-      $call strs.cons ("\n#define MPLH_", $call strs.cons (e.name, $call strs.cons ("\n",
-      $call strs.cons (e.text, $call strs.cons ("#endif /* MPLH */\n", strs.nil))))))))
+// A chunk guarded by its key, onto the output's pieces (newest first), which `with_decls`
+// joins once: joining each here first copied every chunk's text once more per output.
+$decl guarded $func ($decl e proto_dent, $decl acc strs.node)
+  $call strs.cons ("#endif /* MPLH */\n", $call strs.cons (e.text, $call strs.cons ("\n",
+      $call strs.cons (e.name, $call strs.cons ("\n#define MPLH_", $call strs.cons (e.name,
+      $call strs.cons ("#ifndef MPLH_", acc)))))))
 // The chunks in `sel` in an order that is the output's own (INCREMENTAL.md 3c): by key, each
 // after what it needs — a typedef the typedefs it names, a struct all it names but the structs
 // it holds only by pointer (`mpl_tX * f0` needs the typedef, `mpl_tX f0` the struct too),
@@ -5771,7 +5835,7 @@ $decl take_one $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl k 
   $decl m   $set ($call at (sel, k)) 2
   $decl c   $call at (x.store, k)
   $decl a2  $call take_deps (x, sel, c, $call IR.ints.val (c.ints), acc)
-  $decl ret $call strs.cons ($call guarded (c), a2)
+  $decl ret $call guarded (c, a2)
 }.ret
 $decl taken $func ($decl x proto_dctx, $decl sel $call array (0, 0), $decl ks IR.ints.node,
                    $decl acc strs.node) $match ks (
@@ -5805,9 +5869,11 @@ $decl by_tyname $func ($decl ts T.tys.node, $decl xs IR.ints.node)
       $call IR.ints.length (xs, 0)), IR.ints.nil)
 // Output text `t` with the declarations it names in front.
 $decl with_decls $func ($decl x proto_dctx, $decl t "") {
-  $decl sel $call close (x.store, $call refs (x.map, $call ids_x (t, x.xsyms, x.anyx), x.always),
+  $decl sel $call close (x.store, $call refs_in (x.map, t, x.xsyms, x.anyx, x.always),
                          $call array (x.count, 0))
-  $decl ret $call P.join_chunks ($call strs.cons (t, $call taken (x, sel, x.byname, strs.nil)))
+  $decl ps  $call strs.cons (t, $call taken (x, sel, x.byname, strs.nil))
+  $decl ret $call P.join_chunks (ps)
+  $decl fr  $call strs.free (ps)
 }.ret
 // An output in `hit` came from a cache with its declarations already in front.
 $decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl hit strs.node,
