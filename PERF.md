@@ -4114,3 +4114,37 @@ server, and ASan/UBSan clean on the self-emit both ways. Left: the statement pie
 with `concat` only to `say` (`assign`, `emit_expr0`, `emit_args`, `call_expr`), whose
 intermediates die at once. Saying the pieces instead needs a `say` of several pieces that
 `-g` reads as one.
+
+## Emit's statements said as their pieces — a self-emit's peak 780 MB → 734 MB, −5.9% (2026-11-30)
+
+`  <dest> = <rhs>;` was made by four `concat`s, each a string kept for the run (§8's runtime
+never frees what nothing `$free`s), only to be said and copied into the output. A temporary's
+declaration, a slot's, a parameter's and every call's right-hand side were the same shape.
+Measured on the self-emit by tagging the runtime's string makers with their caller, as above:
+
+| caller | before | after |
+|---|---|---|
+| `assign` | 306,904 strings, 8.3 MB | 0 |
+| `emit_expr0` | 411,057, 4.3 MB | 91,857, 1.2 MB |
+| `emit_args` | 214,624, 2.9 MB | 0 |
+| `call_expr` | 53,649, 1.2 MB | 0 (gone) |
+| `emit_slots` + `emit_params` | 148,937, 2.1 MB | 0 |
+| `join_args` (calls) | 94,930, 0.7 MB | 0 |
+| every runtime string | 3.31M, 88.6 MB | **2.08M, 69.0 MB** |
+
+`say_ps` says a list of pieces, each a chunk of its own, and gives the list's cells back; the
+chunks' cells go back when the output is cut (`cut_ownd`), so a statement leaves nothing behind.
+With `-g` it joins them first, so `say_lined` sees the one piece it always saw and no `#line`
+moves. `assign`, `say_decl` and `say_drive` are built on it, and a call's right-hand side is
+pieces too (`call_ps`, `prim_ps`, `indirect_ps`, `binop_ps`, through `args_ps`), ending in
+`semi`'s fresh `;\n` for `assign_ps`. Every list handed to `say_ps` must be fresh, since its
+cells are freed.
+
+| | peak | time, 9 runs |
+|---|---|---|
+| before | 780 MB | 3.72–4.08s, median 4.03s |
+| after | **734 MB** | 3.78–4.23s, median 4.10s |
+
+About 2% slower: five chunk cells per statement where there was one, each `malloc`ed and freed.
+Output byte-identical, on the self-emit with and without `-g`, every fixture and the language
+server, and ASan/UBSan clean on the self-emit both ways.

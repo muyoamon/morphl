@@ -323,6 +323,28 @@ $decl say $func ($decl st proto_est, $decl s "")
     $decl w   $set st.out ($call strs.cons (s, st.out))
     $decl ret ()
   }.ret
+// Pieces said in order, each a chunk of its own, so a line built of names and literals
+// makes no string: `concat`ing them first made one per step, and kept every one for the
+// run. Under `-g` they are joined first, so `say_lined` sees the one piece it always saw
+// and no `#line` moves. The list's cells are given back either way, so it must be fresh.
+$decl say_ps $func ($decl st proto_est, $decl xs strs.node)
+  $if ($call P.bval (em_lgo)) {
+    $decl d0  $call say_lined (st, $call P.join_strs (xs))
+    $decl ret $call strs.free (xs)
+  }.ret {
+    $decl w   $set st.out ($call strs.rev_free (xs, $call strs.val (st.out)))
+    $decl ret ()
+  }.ret
+// `;\n`, as the fresh last piece of a statement.
+$decl semi $func () $call strs.cons (";\n", strs.nil)
+// `  <type> <name>;`: a temporary's or a slot's declaration.
+$decl say_decl $func ($decl st proto_est, $decl ty "", $decl nm "")
+  $call say_ps (st, $call strs.cons ("  ", $call strs.cons (ty, $call strs.cons (" ",
+      $call strs.cons (nm, $call semi ())))))
+// §6a's driver after a call that may have left a chain pending.
+$decl say_drive $func ($decl st proto_est, $decl dest "")
+  $call say_ps (st, $call strs.cons ("  mpl_tcdrive(&", $call strs.cons (dest,
+      $call strs.cons (");\n", strs.nil))))
 
 // What has been said since the last mark, as one declaration of `kind` declaring `ns`,
 // guarded by `key` (`chunk`). Nothing said, nothing kept.
@@ -1137,12 +1159,29 @@ $decl join_args $func ($decl xs strs.node, $decl acc "", $decl first P.boolean) 
 // `  <dest> = <rhs>;` — the shape of almost every line this backend emits.
 // Deep `$call concat` nesting is how the paren counts go wrong.
 $decl assign $func ($decl st proto_est, $decl dest "", $decl rhs "")
-  $call say (st, $call concat ("  ", $call concat (dest,
-      $call concat (" = ", $call concat (rhs, ";\n")))))
+  $call say_ps (st, $call strs.cons ("  ", $call strs.cons (dest, $call strs.cons (" = ",
+      $call strs.cons (rhs, $call semi ())))))
+// The same with the right-hand side as pieces, `semi` last.
+$decl assign_ps $func ($decl st proto_est, $decl dest "", $decl ps strs.node)
+  $call say_ps (st, $call strs.cons ("  ", $call strs.cons (dest, $call strs.cons (" = ", ps))))
+
+// An argument list's pieces on `acc`, newest first: each after a comma, but the first when
+// `first`.
+$decl args_rev $func ($decl as strs.node, $decl acc strs.node, $decl first P.boolean) $match as (
+  $case {$prop tag "cons"}
+    $call args_rev (as.tail, $call strs.cons (as.head, $if first acc ($call strs.cons (", ", acc))),
+        false),
+  $case as acc
+)
+// `acc` (newest first), the argument list and `)`, then `tl`, in order. `acc` and `tl` are
+// fresh; `as` is only read.
+$decl args_ps $func ($decl acc strs.node, $decl as strs.node, $decl first P.boolean,
+                     $decl tl strs.node)
+  $call strs.rev_free ($call strs.cons (")", $call args_rev (as, acc, first)), tl)
 
 // §8's intrinsics are C functions of their own and take no environment.
-$decl prim_call $func ($decl f "", $decl as strs.node)
-  $call concat (f, $call concat ("(", $call concat ($call join_args (as, "", true), ")")))
+$decl prim_ps $func ($decl f "", $decl as strs.node, $decl tl strs.node)
+  $call args_ps ($call strs.cons ("(", $call strs.cons (f, strs.nil)), as, true, tl)
 
 // Through a closure: cast the code pointer to the signature the call site
 // knows, and hand it the environment the pair carries.
@@ -1174,16 +1213,15 @@ $decl emit_report $func ($decl st proto_est, $decl ts T.tys.node, $decl fv "",
                $call concat ($call c_type (st, ts, rty), "){0}")))
 }.ret
 
-$decl indirect_call $func ($decl sig "", $decl fv "", $decl as strs.node)
-  $call concat ("(", $call concat (sig,
-      $call concat (fv, $call concat (".code)(",
-      $call concat (fv, $call concat (".env",
-      $call concat ($call join_args (as, "", false), ")")))))))
+$decl indirect_ps $func ($decl sig "", $decl fv "", $decl as strs.node, $decl tl strs.node)
+  $call args_ps ($call strs.cons (".env", $call strs.cons (fv, $call strs.cons (".code)(",
+      $call strs.cons (fv, $call strs.cons (sig, $call strs.cons ("(", strs.nil)))))),
+      as, false, tl)
 
 // A morphl function does, even called directly: §7.3 gives every function the
 // same shape so that an indirect call can supply its own.
-$decl call_expr $func ($decl f "", $decl as strs.node)
-  $call concat (f, $call concat ("(NULL", $call concat ($call join_args (as, "", false), ")")))
+$decl call_ps $func ($decl f "", $decl as strs.node, $decl tl strs.node)
+  $call args_ps ($call strs.cons ("(NULL", $call strs.cons (f, strs.nil)), as, false, tl)
 
 $decl prim_fn $func ($decl n "")
   $if ($call eq_str (n, "concat"))     "mpl_concat"
@@ -2088,8 +2126,7 @@ $decl emit_as $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
                      $decl dest "", $decl want 0, $decl ts T.tys.node)
   $if ($call eq_int (e.ty, want)) ($call emit_expr (st, fi, e, dest, ts)) {
     $decl tv $call fresh_tmp (st)
-    $decl d0 $call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, e.ty),
-                 $call concat (" ", $call concat (tv, ";\n")))))
+    $decl d0 $call say_decl (st, $call c_type (st, ts, e.ty), tv)
     $decl d1  $call emit_expr (st, fi, e, tv, ts)
     $decl ret $call emit_inject (st, ts, dest, tv, e.ty, want)
   }.ret
@@ -2117,15 +2154,13 @@ $decl pointee_of $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
 // expression's own type.
 $decl decl_tmp $func ($decl st proto_est, $decl ts T.tys.node, $decl i 0) {
   $decl tv $call fresh_tmp (st)
-  $decl d0 $call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, i),
-               $call concat (" ", $call concat (tv, ";\n")))))
+  $decl d0 $call say_decl (st, $call c_type (st, ts, i), tv)
   $decl ret  tv
 }.ret
 
 $decl into_tmp $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr, $decl ts T.tys.node) {
   $decl tv $call fresh_tmp (st)
-  $decl d0 $call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, e.ty),
-               $call concat (" ", $call concat (tv, ";\n")))))
+  $decl d0 $call say_decl (st, $call c_type (st, ts, e.ty), tv)
   $decl d1  $call emit_expr (st, fi, e, tv, ts)
   $decl ret tv
 }.ret
@@ -2150,8 +2185,7 @@ $decl emit_args $func ($decl st proto_est, $decl fi 0, $decl xs IR.exprs.node,
         $case ps xs.head.ty
       )
     $decl tv $call fresh_tmp (st)
-    $decl d1 $call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, want),
-                 $call concat (" ", $call concat (tv, ";\n")))))
+    $decl d1 $call say_decl (st, $call c_type (st, ts, want), tv)
     $decl d2   $call emit_as (st, fi, xs.head, tv, want, ts)
     $decl rest $match ps ($case {$prop tag "cons"} ($call T.tys.val (ps.tail)), $case ps T.tys.nil)
     $decl ret  $call emit_args (st, fi, $call IR.exprs.val (xs.tail), rest, ts,
@@ -2162,10 +2196,10 @@ $decl emit_args $func ($decl st proto_est, $decl fi 0, $decl xs IR.exprs.node,
 
 // Every operator in `prim_op` is binary, so the two temporaries go either side
 // of it — `join_args` is for an argument list, which this is not.
-$decl binop_expr $func ($decl xs strs.node, $decl op "")
-  $call concat ("(", $call concat ($call strs.nth (xs, 0),
-      $call concat (" ", $call concat (op,
-      $call concat (" ", $call concat ($call strs.nth (xs, 1), ")"))))))
+$decl binop_ps $func ($decl xs strs.node, $decl op "", $decl tl strs.node)
+  $call strs.cons ("(", $call strs.cons ($call strs.nth (xs, 0), $call strs.cons (" ",
+      $call strs.cons (op, $call strs.cons (" ", $call strs.cons ($call strs.nth (xs, 1),
+      $call strs.cons (")", tl)))))))
 
 // A self tail call (§6a): every argument is already in a temporary, so the
 // slots can be overwritten in one go and the loop re-entered.
@@ -3649,7 +3683,7 @@ $decl emit_alloc_in $func ($decl st proto_est, $decl ts T.tys.node, $decl as str
                 $call concat (".code)(", $call concat (f, $call concat (".env, (int64_t)sizeof(",
                 $call concat (vt, "));\n")))))))))
   $decl d1  $if ($call any_reports (st))
-                ($call say (st, $call concat ("  mpl_tcdrive(&", $call concat (a, ");\n")))) ()
+                ($call say_drive (st, a)) ()
   $decl d2  $call say (st, $call concat ("  if (!", $call concat (a,
                 ") mpl_panic(\"$alloc: the allocator answered no storage\");\n")))
   $decl d3  $call assign (st, dest, $call concat ("(", $call concat (vt,
@@ -3673,7 +3707,7 @@ $decl emit_free_in $func ($decl st proto_est, $decl ts T.tys.node, $decl as strs
                 $call concat (".code)(", $call concat (f, $call concat (".env, (int64_t)(intptr_t)",
                 $call concat (r, $call concat (", (int64_t)sizeof(", $call concat (vt, "));\n")))))))))))
   $decl d1  $if ($call any_reports (st))
-                ($call say (st, $call concat ("  mpl_tcdrive(&", $call concat (a, ");\n")))) ()
+                ($call say_drive (st, a)) ()
   $decl d2  $call say (st, $call concat ("  (void)", $call concat (a, ";\n")))
   $decl ret $call assign (st, dest, "0")
 }.ret
@@ -3911,16 +3945,16 @@ $decl emit_call $func ($decl st proto_est, $decl fi 0, $decl e proto_call,
           ($call emit_free_in (st, ts, as, dest,
               ($call IR.exprs.nth ($call IR.exprs.val (e.args), 1)).ty))
         ($if ($call not ($call eq_str (op, "")))
-          ($call assign (st, dest, $call binop_expr (as, op)))
+          ($call assign_ps (st, dest, $call binop_ps (as, op, $call semi ())))
         ($if ($call not ($call eq_str (uo, "")))
           ($call assign (st, dest, $call concat ("(", $call concat (uo,
               $call concat ($call strs.nth (as, 0), ")")))))
         ($if ($call not ($call eq_str (cf, "")))
           // `concat_all` takes the array's elements and count, as `run` does below.
-          ($call assign (st, dest, $call prim_call (cf, $if ($call eq_str (pnm, "concat_all"))
+          ($call assign_ps (st, dest, $call prim_ps (cf, $if ($call eq_str (pnm, "concat_all"))
               ($call strs.cons ($call concat ($call strs.nth (as, 0), ".p"),
                    $call strs.cons ($call concat ($call strs.nth (as, 0), ".n"), strs.nil)))
-              as)))
+              as, $call semi ())))
         ($if ($call not ($call eq_str (of, "")))
           // `run` takes the array's elements and count: the runtime cannot name the
           // array's struct, which is a content-derived `mpl_t`.
@@ -3950,9 +3984,10 @@ $decl emit_call $func ($decl st proto_est, $decl fi 0, $decl e proto_call,
             // callee is one of the functions that report an indirect tail
             // call: the value it handed back is a zero and the real answer
             // is at the end of the chain it left pending (§6a).
-            $decl d0 $call assign (st, dest, $call call_expr ($call callee_name (st, cal), as))
+            $decl d0 $call assign_ps (st, dest, $call call_ps ($call callee_name (st, cal), as,
+                         $call semi ()))
             $decl ret3  $if ($call drives_after (st, ts, cal, e.tail, e.ty))
-                ($call say (st, $call concat ("  mpl_tcdrive(&", $call concat (dest, ");\n"))))
+                ($call say_drive (st, dest))
                 ()
           }.ret3
           ($if ($call is_closure_node (cal)) {
@@ -3964,12 +3999,11 @@ $decl emit_call $func ($decl st proto_est, $decl fi 0, $decl e proto_call,
             $decl env  $if ($call frame_env (st, cal, fi, e.tail))
                            ($call frame_env_ptr (st, fi, cal, ts))
                            ($call concat ($call into_tmp (st, fi, cal, ts), ".env"))
-            $decl d0   $call assign (st, dest,
-                           $call concat ($call fn_name (st, $call closure_fn (cal)),
-                           $call concat ("(", $call concat (env,
-                           $call concat ($call join_args (as, "", false), ")")))))
+            $decl d0   $call assign_ps (st, dest, $call args_ps ($call strs.cons (env,
+                           $call strs.cons ("(", $call strs.cons ($call fn_name (st,
+                           $call closure_fn (cal)), strs.nil))), as, false, $call semi ()))
             $decl ret4 $if ($call drives_after (st, ts, cal, e.tail, e.ty))
-                ($call say (st, $call concat ("  mpl_tcdrive(&", $call concat (dest, ");\n")))) ()
+                ($call say_drive (st, dest)) ()
           }.ret4 {
             // §7.3: through the pair. The signature comes from the static
             // type at the call site, since every function value has the
@@ -3998,11 +4032,10 @@ $decl emit_call $func ($decl st proto_est, $decl fi 0, $decl e proto_call,
                           ($call comp_free (st, ts, e.ty, $call P.ival (st.fnres), 0)) false
             $decl ret3  $if rep
                 ($call emit_report (st, ts, fv, as, dest, cal.ty, e.ty)) {
-                  $decl d0 $call assign (st, dest,
-                      $call indirect_call ($call fn_sig (st, ts, cal.ty), fv, as))
+                  $decl d0 $call assign_ps (st, dest,
+                      $call indirect_ps ($call fn_sig (st, ts, cal.ty), fv, as, $call semi ()))
                   $decl ret4 $if ($call any_reports (st))
-                      ($call say (st, $call concat ("  mpl_tcdrive(&",
-                                $call concat (dest, ");\n")))) ()
+                      ($call say_drive (st, dest)) ()
                 }.ret4
           }.ret3)) {
             // §6a: the parameters are updated *in parallel* — every new
@@ -4025,8 +4058,7 @@ $decl emit_gitems $func ($decl st proto_est, $decl fi 0, $decl xs IR.exprs.node,
                          $decl ts T.tys.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"} {
     $decl nm $call fresh_tmp (st)
-    $decl d0 $call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, xs.head.ty),
-                 $call concat (" ", $call concat (nm, ";\n")))))
+    $decl d0 $call say_decl (st, $call c_type (st, ts, xs.head.ty), nm)
     $decl d1 $call emit_expr (st, fi, xs.head, nm, ts)
     $decl ret  $call emit_gitems (st, fi, $call IR.exprs.val (xs.tail), ts,
                  $call strs.cons (nm, acc))
@@ -4402,13 +4434,13 @@ $decl emit_expr0 $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
   // C has no negative literals: `-9223372036854775808` negates a constant too big for
   // `int64_t`, so the one value with no positive counterpart is spelt as arithmetic.
   $case {$prop tag "int"}
-    $call say (st, $call concat ("  ", $call concat (dest,
-        $call concat (" = ", $call concat ($if ($call eq_int (e.v, -9223372036854775808))
-            "(-9223372036854775807 - 1)" ($call int_to_str (e.v)), ";\n"))))),
+    $call assign (st, dest, $if ($call eq_int (e.v, -9223372036854775808))
+        "(-9223372036854775807 - 1)" ($call int_to_str (e.v))),
   // §3.1: a float literal is kept as its source text, which is a valid C double.
   $case {$prop tag "float"} ($call assign (st, dest, e.text)),
   $case {$prop tag "bool"}
-    $call say (st, $call concat ("  ", $call concat (dest, $if e.v " = 1;\n" " = 0;\n"))),
+    $call say_ps (st, $call strs.cons ("  ", $call strs.cons (dest,
+        $call strs.cons ($if e.v " = 1;\n" " = 0;\n", strs.nil)))),
   // At a type that is not a scalar it is §8's example standing in for a value of that type
   // (`lower.mpl`'s `ex_arg`), never read: zeroed whatever its layout.
   $case {$prop tag "unit"}
@@ -4424,8 +4456,7 @@ $decl emit_expr0 $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
     $call say (st, $call concat ("  mpl_panic(\"", $call concat (e.msg, "\");\n"))),
   $case {$prop tag "str"} ($call assign (st, dest, $call c_str_lit (e.text))),
   $case {$prop tag "local"}
-    $call say (st, $call concat ("  ", $call concat (dest,
-        $call concat (" = ", $call concat ($call slot_name (e.slot), ";\n"))))),
+    $call assign (st, dest, $call slot_name (e.slot)),
   // Naming a global is one of two things, and the type says which. A function
   // named as a value is §7.3's pair — and a top-level function captures
   // nothing, so its environment is null, which is what makes the pair two
@@ -4528,8 +4559,7 @@ $decl emit_expr0 $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
   $case {$prop tag "field"} {
     $decl tgt $call IR.eval (e.target)
     $decl tv  $call fresh_tmp (st)
-    $decl d0  $call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, tgt.ty),
-                  $call concat (" ", $call concat (tv, ";\n")))))
+    $decl d0  $call say_decl (st, $call c_type (st, ts, tgt.ty), tv)
     $decl d1  $call emit_expr (st, fi, tgt, tv, ts)
     // §5.1: a union whose members share an ordered prefix has that prefix in
     // common, and C guarantees a common initial sequence is readable through
@@ -4541,9 +4571,9 @@ $decl emit_expr0 $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
         $case {$prop tag "union"} $if ($call T.same (tt, T.t_bool)) "" ".u.m0",
         $case tt ""
       )
-    $decl ret   $call say (st, $call concat ("  ", $call concat (dest,
-                  $call concat (" = ", $call concat (tv, $call concat (thru,
-                  $call concat (".f", $call concat ($call int_to_str (e.index), ";\n"))))))))
+    $decl ret   $call assign_ps (st, dest, $call strs.cons (tv, $call strs.cons (thru,
+                  $call strs.cons (".f", $call strs.cons ($call int_to_str (e.index),
+                  $call semi ())))))
   }.ret,
   // §4.2: the only way storage comes into existence. §7.4 makes `&T` a thin
   // pointer, so this is one allocation and one store.
@@ -4562,8 +4592,8 @@ $decl emit_expr0 $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
                   ($call concat ("&", $call new_local (st, e.id)))
                   ($call concat ("(", $call concat (vt,
                   $call concat (" *)mpl_alloc((int64_t)sizeof(", $call concat (vt, "))"))))))
-    $decl ret   $call say (st, $call concat ("  *", $call concat (dest,
-                  $call concat (" = ", $call concat (tv, ";\n")))))
+    $decl ret   $call say_ps (st, $call strs.cons ("  *", $call strs.cons (dest,
+                  $call strs.cons (" = ", $call strs.cons (tv, $call semi ())))))
   }.ret,
   // §5.4's implicit read, which lowering made explicit.
   $case {$prop tag "deref"} {
@@ -4757,9 +4787,9 @@ $decl emit_expr $func ($decl st proto_est, $decl fi 0, $decl e IR.proto_expr,
 $decl emit_params $func ($decl st proto_est, $decl xs IR.ints.node, $decl ts T.tys.node,
                          $decl i 0, $decl first P.boolean) $match xs (
   $case {$prop tag "cons"} {
-    $decl d $call say (st, $call concat ($if first "" ", ",
-        $call concat ($call c_type (st, ts, xs.head),
-        $call concat (" ", $call slot_name (i)))))
+    $decl d $call say_ps (st, $call strs.cons ($if first "" ", ",
+        $call strs.cons ($call c_type (st, ts, xs.head),
+        $call strs.cons (" ", $call strs.cons ($call slot_name (i), strs.nil)))))
     $decl ret $call emit_params (st, xs.tail, ts, $call add (i, 1), false)
   }.ret,
   $case xs ()
@@ -4770,8 +4800,7 @@ $decl emit_slots $func ($decl st proto_est, $decl xs IR.ints.node, $decl ts T.ty
                         $decl i 0, $decl skip 0) $match xs (
   $case {$prop tag "cons"} {
     $decl d $if ($call lt (i, skip)) ()
-        ($call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, xs.head),
-            $call concat (" ", $call concat ($call slot_name (i), ";\n"))))))
+        ($call say_decl (st, $call c_type (st, ts, xs.head), $call slot_name (i)))
     $decl ret $call emit_slots (st, xs.tail, ts, $call add (i, 1), skip)
   }.ret,
   $case xs ()
@@ -5407,8 +5436,7 @@ $decl ad_args $func ($decl st proto_est, $decl ts T.tys.node, $decl ws T.tys.nod
         $decl wi   $call ty_id (ts, ws.head)
         $decl fi   $call ty_id (ts, fs.head)
         $decl bn   $call concat ("b", $call int_to_str (i))
-        $decl d0   $call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, fi),
-                       $call concat (" ", $call concat (bn, ";\n")))))
+        $decl d0   $call say_decl (st, $call c_type (st, ts, fi), bn)
         $decl d1   $call emit_inject (st, ts, bn, $call concat ("a", $call int_to_str (i)), wi, fi)
         $decl ret2 $call ad_args (st, ts, $call T.tys.val (ws.tail), $call T.tys.val (fs.tail),
                        $call add (i, 1), $call strs.cons (bn, acc))
@@ -5480,8 +5508,8 @@ $decl emit_adapter $func ($decl st proto_est, $decl ts T.tys.node, $decl e proto
                           $call T.tys.val (a.params), 0, strs.nil)
             $decl c0  $call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, rf),
                           " r;\n")))
-            $decl c1  $call assign (st, "r", $call indirect_call ($call fn_sig (st, ts, e.from), "f",
-                          $call strs.reverse (bs, strs.nil)))
+            $decl c1  $call assign_ps (st, "r", $call indirect_ps ($call fn_sig (st, ts, e.from), "f",
+                          $call strs.reverse (bs, strs.nil), $call semi ()))
             // §6a: where the result needs coercing the call is not in tail position, so a
             // chain it starts is driven to its end first. Where it does not, the call *is*
             // the shim's tail call: a pending block it leaves goes back to the shim's
@@ -6284,8 +6312,7 @@ $decl tad_args $func ($decl st proto_est, $decl ts T.tys.node, $decl ws T.tys.no
   $case {$prop tag "cons"} $match fs (
       $case {$prop tag "cons"} {
         $decl bn   $call concat ("b", $call int_to_str (i))
-        $decl d0   $call say (st, $call concat ("  ", $call concat ($call c_type (st, ts, fs.head),
-                       $call concat (" ", $call concat (bn, ";\n")))))
+        $decl d0   $call say_decl (st, $call c_type (st, ts, fs.head), bn)
         $decl d1   $call emit_inject (st, ts, bn, $call concat ("a", $call int_to_str (i)),
                        $call ty_id (ts, ws.head), fs.head)
         $decl ret2 $call tad_args (st, ts, $call T.tys.val (ws.tail), $call IR.ints.val (fs.tail),
