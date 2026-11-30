@@ -236,14 +236,6 @@ $decl bad_levels $func ($decl ls Pa.pstrs.node) $match ls (
 // than reaching into the list, so a driver written before §9.1 answered a list keeps
 // working after it: the outputs are emitted in an order that is valid to concatenate,
 // declarations before the code that uses them.
-// The outputs' texts, newest first, joined by the prelude's `concat_all`: appending each to
-// an accumulator copied everything before it once per file (CLAUDE.md, "Writing morphl").
-$decl file_texts $func ($decl fs IR.ofiles.node, $decl acc E.strs.node) $match fs (
-  $case {$prop tag "cons"}
-    $call file_texts ($call IR.ofiles.val (fs.tail), $call E.strs.cons (fs.head.text, acc)),
-  $case fs acc
-)
-
 // Each output starts with the declarations it names, each guarded (`E.with_decls`), so the
 // outputs joined are one valid unit already; but every module repeats what it shares with
 // the others, so a repeat is dropped here: a `#ifndef MPLH_<key>` line, its block through
@@ -273,26 +265,37 @@ $decl block_end $func ($decl s "", $decl n 0, $decl i 0)
 // `dedup_at` and `dedup_blk` take what a block would have bound as parameters instead.
 $fwd dedup_go
 // At a guard opening at `i`, its line ending at `le`.
+// Each output in turn, `more` the ones after it, with what was seen carried across: the
+// outputs joined first were a copy of the program's whole text, made only to be read here.
+// Every output ends a line and every block, so reading them one by one reads the same.
 $decl dedup_blk $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
-                       $decl acc E.strs.node, $decl key "", $decl be 0)
+                       $decl acc E.strs.node, $decl key "", $decl be 0, $decl more IR.ofiles.node)
   $if ($call lt (-1, ($call E.nm_get (seen, key)).idx))
-      ($call dedup_go (s, n, be, be, seen, $call E.strs.cons ($call slice (s, from, i), acc)))
-      ($call dedup_go (s, n, be, from, $call E.nm_add (seen, key, 0), acc))
+      ($call dedup_go (s, n, be, be, seen, $call E.strs.cons ($call slice (s, from, i), acc), more))
+      ($call dedup_go (s, n, be, from, $call E.nm_add (seen, key, 0), acc, more))
 $decl dedup_at $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
-                      $decl acc E.strs.node, $decl le 0)
+                      $decl acc E.strs.node, $decl le 0, $decl more IR.ofiles.node)
   $call dedup_blk (s, n, i, from, seen, acc,
-      $call slice (s, $call add (i, $call len (guard_open)), le), $call block_end (s, n, le))
+      $call slice (s, $call add (i, $call len (guard_open)), le), $call block_end (s, n, le), more)
+$decl dedup_next $func ($decl more IR.ofiles.node, $decl seen E.dtrie, $decl acc E.strs.node)
+    $match more (
+  $case {$prop tag "cons"}
+    $call dedup_go (more.head.text, $call len (more.head.text), 0, 0, seen, acc,
+        $call IR.ofiles.val (more.tail)),
+  $case more acc
+)
 $decl dedup_go $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
-                      $decl acc E.strs.node)
+                      $decl acc E.strs.node, $decl more IR.ofiles.node)
   $if ($call lt (i, n))
       ($if ($and $and $call eq_int ($call byte (s, i), 35) $call at_line (s, i)
                  $call has_at (s, i, guard_open))
-           ($call dedup_at (s, n, i, from, seen, acc, $call line_end (s, n, i)))
-           ($call dedup_go (s, n, $call add (i, 1), from, seen, acc)))
-      ($call E.strs.cons ($call slice (s, from, n), acc))
+           ($call dedup_at (s, n, i, from, seen, acc, $call line_end (s, n, i), more))
+           ($call dedup_go (s, n, $call add (i, 1), from, seen, acc, more)))
+      ($call dedup_next (more, seen, $call E.strs.cons ($call slice (s, from, n), acc)))
 $decl sole_text $func ($decl e proto_emitted) {
-  $decl t   $call P.join_chunks ($call file_texts ($call IR.ofiles.val (e.files), E.strs.nil))
-  $decl ret $call P.join_chunks ($call dedup_go (t, $call len (t), 0, 0, E.dt_nil, E.strs.nil))
+  $decl ps  $call dedup_next ($call IR.ofiles.val (e.files), E.dt_nil, E.strs.nil)
+  $decl ret $call P.join_chunks (ps)
+  $decl fr  $call E.strs.free (ps)
 }.ret
 
 $decl artifact $func ($decl p "", $decl d Pa.diags.node)

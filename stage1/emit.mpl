@@ -43,6 +43,7 @@ $decl array      $primitives.array
 $decl raw_free   $primitives.raw_free
 $decl array_ptr  $primitives.array_ptr
 $decl box_ptr    $primitives.box_ptr
+$decl str_ptr    $primitives.str_ptr
 
 $decl not P.not
 
@@ -257,13 +258,20 @@ $decl out_of $func ($decl st proto_est) $call P.join_chunks ($call strs.val (st.
 // *list* of files, and this is how one accumulator serves all of them: the chunks are
 // joined once per file.
 // The chunks' cells are given back once joined: `say` conses them and nothing else holds
-// the list (the pieces themselves are kept, since a piece may be shared).
-$decl cut_out $func ($decl st proto_est) {
-  $decl t   $call out_of (st)
-  $decl fr  $call strs.free ($call strs.val (st.out))
+// the list (the pieces themselves are kept, since a piece may be shared). `own` says the text
+// is a new string, which it is when there were two pieces or more: one is answered as itself.
+$decl cut_ownd $func ($decl st proto_est) {
+  $decl cs  $call strs.val (st.out)
+  $decl ow  $match cs ($case {$prop tag "cons"} ($call P.not ($call strs.is_nil (cs.tail))),
+                       $case cs false)
+  $decl t   $call P.join_chunks (cs)
+  $decl fr  $call strs.free (cs)
   $decl c   $set st.out strs.nil
-  $decl ret t
+  $decl ret { $decl text t  $decl own ow }
 }.ret
+$decl cut_out $func ($decl st proto_est) ($call cut_ownd (st)).text
+// A string this code made and nothing else holds, given back.
+$decl str_free $func ($decl s "") $call raw_free ($call str_ptr (s))
 
 // `mplc -g`'s source lines (`IR.program`'s `lines`), by node: `em_lnum`'s element `i` is the
 // line of node `em_lbase + i` and `em_lfile`'s its file, 0 and "" where nothing was noted.
@@ -442,15 +450,30 @@ $decl enote $func ($decl st proto_est, $decl k "", $decl m "") {
 $decl note_codes $call Pa.pstrs.cons ("group-first-item", $call Pa.pstrs.cons ("no-main",
     Pa.pstrs.nil))
 
+// A temporary's and a slot's name, `t<k>` and `s<k>`, made once for the first `nm_cap` and
+// shared: built at each use they were 430k strings of a self-emit, nearly all of them dead
+// once said. Past the cap they are built as before.
+$decl nm_cap 4096
+$decl nm_fill $func ($decl a $call array (0, ""), $decl p "", $decl i 0)
+  $if ($call lt (i, $call alen (a)))
+      ($do ($set ($call at (a, i)) ($call concat (p, $call int_to_str (i))))
+           ($call nm_fill (a, p, $call add (i, 1))))
+      a
+$decl tmp_nms  $call nm_fill ($call array (nm_cap, ""), "t", 0)
+$decl slot_nms $call nm_fill ($call array (nm_cap, ""), "s", 0)
+$decl nm_pick $func ($decl a $call array (0, ""), $decl p "", $decl i 0)
+  $if ($and $call lt (-1, i) $call lt (i, $call alen (a))) ($call P.sval ($call at (a, i)))
+      ($call concat (p, $call int_to_str (i)))
+
 // A fresh C temporary. Declared where it is used, so it lives in the C block
 // the value is produced in — which is the block its destination lives in too.
 $decl fresh_tmp $func ($decl st proto_est) {
   $decl i   $call P.ival (st.ntmp)
   $decl n   $set st.ntmp ($call add (i, 1))
-  $decl ret $call concat ("t", $call int_to_str (i))
+  $decl ret $call nm_pick (tmp_nms, "t", i)
 }.ret
 
-$decl slot_name $func ($decl i 0) $call concat ("s", $call int_to_str (i))
+$decl slot_name $func ($decl i 0) $call nm_pick (slot_nms, "s", i)
 // A member of a general §6a group has parameter variables of its own, named by
 // the state it answers for — declared up here because the tail-call emitter
 // names it long before the group emitter does, and §4.10 is source order.
@@ -635,9 +658,31 @@ $decl type_at $func ($decl ts T.tys.node, $decl i 0) $call IR.ix_get ($call IR.t
 // Hashing the structure gives a name two independent lowerings agree on, which is
 // what any per-module or cached scheme needs first. A collision would be two
 // conflicting definitions of one struct name, which `cc` rejects — see `hmod`.
-$decl ty_hnum $func ($decl ts T.tys.node, $decl i 0)
-  $call int_to_str ($call T.hash_of ($call T.tval ($call type_at (ts, i))))
-$decl ty_name $func ($decl ts T.tys.node, $decl i 0) $call concat ("mpl_t", $call ty_hnum (ts, i))
+// Both by the type's interned index, made once per program: `emit_program` sizes `em_hnum`
+// and `em_tname` to its table beside `em_tyix`, which `type_at` reads, so an index names one
+// type throughout. Built at each use they were 232k strings of a self-emit.
+$decl em_hnum  $mut $alloc $call array (0, "")
+$decl em_tname $mut $alloc $call array (0, "")
+// What `memo` holds for `i`, "" for none yet (no name is empty), made by `mk` and kept.
+$decl nm_memo $func ($decl memo $call array (0, ""), $decl i 0, $decl mk "") {
+  $decl ok  $and $call lt (-1, i) $call lt (i, $call alen (memo))
+  $decl w   $if ok ($do ($set ($call at (memo, i)) mk) ()) ()
+  $decl ret mk
+}.ret
+$decl nm_held $func ($decl memo $call array (0, ""), $decl i 0)
+  $if ($and $call lt (-1, i) $call lt (i, $call alen (memo))) ($call P.sval ($call at (memo, i)))
+      ""
+$decl ty_hnum $func ($decl ts T.tys.node, $decl i 0) {
+  $decl h   $call nm_held (em_hnum, i)
+  $decl ret $if ($call eq_str (h, ""))
+      ($call nm_memo (em_hnum, i,
+          $call int_to_str ($call T.hash_of ($call T.tval ($call type_at (ts, i)))))) h
+}.ret
+$decl ty_name $func ($decl ts T.tys.node, $decl i 0) {
+  $decl h   $call nm_held (em_tname, i)
+  $decl ret $if ($call eq_str (h, ""))
+      ($call nm_memo (em_tname, i, $call concat ("mpl_t", $call ty_hnum (ts, i)))) h
+}.ret
 
 // A type's C spelling, by its interned index — the index is the struct's name,
 // which is the whole point of interning (§5.1: one index per distinct type).
@@ -1175,10 +1220,16 @@ $decl prim_fn $func ($decl n "")
 // newline, and it is not terminated. Every byte goes out as a three-digit
 // octal escape — `\x` would be wrong, because C lets a hex escape run on into
 // the next character if that happens to be a hex digit.
-$decl oct3 $func ($decl b 0)
+// Made once per byte (`oct_tab`): made per use it was 378k strings of a self-emit.
+$decl oct3_mk $func ($decl b 0)
   $call concat ("\\", $call concat ($call int_to_str ($call div (b, 64)),
       $call concat ($call int_to_str ($call mod ($call div (b, 8), 8)),
                     $call int_to_str ($call mod (b, 8)))))
+$decl oct_fill $func ($decl a $call array (0, ""), $decl i 0)
+  $if ($call lt (i, 256)) ($do ($set ($call at (a, i)) ($call oct3_mk (i)))
+                               ($call oct_fill (a, $call add (i, 1)))) a
+$decl oct_tab $call oct_fill ($call array (256, ""), 0)
+$decl oct3 $func ($decl b 0) $call P.sval ($call at (oct_tab, b))
 
 // Collected and joined once (`P.join_chunks`), never appended: a left fold over `concat`
 // copies O(L n) for an L-byte literal, and the runtime's own text is one, so this was
@@ -5501,19 +5552,31 @@ $decl rt_protos $func ($decl xs rtents.node, $decl acc "") $match xs (
   $case xs acc
 )
 
+// Always a new string, which only the output holds: `with_decls` gives it back once it has
+// put the declarations in front (`decl_one`). So is everything made on the way.
 $decl cut_file $func ($decl st proto_est, $decl ts T.tys.node, $decl next "",
                       $decl after P.boolean) {
-  $decl body $call cut_out (st)
+  $decl bo   $call cut_ownd (st)
+  $decl body bo.text
   $decl g    $call emit_ads (st, ts)
-  $decl defs $call concat ($call cut_out (st), $call rt_defs ($call rtents.val (st.rts), ""))
+  $decl dc   $call cut_ownd (st)
+  $decl defs $call concat (dc.text, $call rt_defs ($call rtents.val (st.rts), ""))
   $decl pros $call concat ($call ad_protos (st, ts, $call adents.val (st.ads), ""),
                  $call rt_protos ($call rtents.val (st.rts), ""))
   $decl r0   $set st.ads adents.nil
   $decl r0b  $set st.rts rtents.nil
   $decl r1   $set st.admod next
-  $decl ret  $if ($call eq_str (pros, "")) body
-                 ($if after ($call concat (body, $call concat ("\n", $call concat (pros, defs))))
-                      ($call concat ("\n", $call concat (pros, $call concat (defs, body)))))
+  $decl ps   $if after
+                 ($call strs.cons (body, $call strs.cons ("\n", $call strs.cons (pros,
+                     $call strs.cons (defs, strs.nil)))))
+                 ($call strs.cons ("\n", $call strs.cons (pros, $call strs.cons (defs,
+                     $call strs.cons (body, strs.nil)))))
+  $decl np   $call eq_str (pros, "")
+  $decl ret  $if np ($if bo.own body ($call concat (body, ""))) ($call P.join_strs (ps))
+  $decl f0   $call strs.free (ps)
+  $decl f1   $if ($and bo.own $call P.not (np)) ($call str_free (body)) ()
+  $decl f2   $if dc.own ($call str_free (dc.text)) ()
+  $decl f3   $do ($call str_free (pros)) ($call str_free (defs))
 }.ret
 
 // ------------------------------------------------------- each output's declarations
@@ -5887,13 +5950,20 @@ $decl with_decls $func ($decl x proto_dctx, $decl t "") {
   $decl fs  $call raw_free ($call array_ptr (sel))
 }.ret
 // An output in `hit` came from a cache with its declarations already in front.
+// An output emitted here, with its declarations in front, and the body (`cut_file`'s, so
+// its own) given back unless it is the answer, as it is when the output names nothing.
+$decl decl_one $func ($decl x proto_dctx, $decl path "", $decl t "") {
+  $decl o   $call with_decls (x, t)
+  $decl ret $call IR.ofile (path, o)
+  $decl fr  $if ($call eq_int ($call str_ptr (o), $call str_ptr (t))) () ($call str_free (t))
+}.ret
 $decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl hit strs.node,
                        $decl acc IR.ofiles.node)
   $match fs (
     $case {$prop tag "cons"}
       $call decls_all (x, $call IR.ofiles.val (fs.tail), hit,
           $call IR.ofiles.cons ($if ($call has_str (hit, fs.head.path)) fs.head
-              ($call IR.ofile (fs.head.path, $call with_decls (x, fs.head.text))), acc)),
+              ($call decl_one (x, fs.head.path, fs.head.text)), acc)),
     $case fs ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
   )
 
@@ -5937,6 +6007,13 @@ $decl part_path $func ($decl md "", $decl k 0)
       ($call concat (md, $call concat (".", $call concat ($call int_to_str (k), ".c"))))
 // Where the walk is: the part's number, its bodies so far (newest first) and their size,
 // and the outputs finished.
+// A part's bodies, newest first, said again: as they are, so `cut_file` joins them once, and
+// `xs`'s cells given back. With `-g` they are joined first, as one piece, so `say_lined` writes
+// what it always has.
+$decl say_all $func ($decl st proto_est, $decl xs strs.node)
+  $if ($call P.bval (em_lgo)) ($call say (st, $call P.join_chunks (xs)))
+      ($do ($set st.out ($call strs.rev_free ($call strs.rev_free (xs, strs.nil),
+                                              $call strs.val (st.out)))) ())
 $decl pstate $func ($decl kk 0, $decl ys strs.node, $decl nn 0, $decl os IR.ofiles.node)
   { $decl k kk  $decl xs ys  $decl n nn  $decl acc os }
 $decl proto_pstate $call pstate (0, strs.nil, 0, IR.ofiles.nil)
@@ -5949,7 +6026,7 @@ $decl part_step $func ($decl st proto_est, $decl f IR.proto_fn, $decl i 0, $decl
   $decl n    $call add (r.n, $call len (t))
   $decl cut  $if mine ($call part_cut (n, $call fn_name (st, i))) false
   $decl ret  $if cut {
-      $decl w    $call say (st, $call P.join_chunks (xs))
+      $decl w    $call say_all (st, xs)
       $decl nx   $call concat (md, $call concat ("__", $call int_to_str ($call add (r.k, 1))))
       $decl o    $call IR.ofile ($call part_path (md, r.k), $call cut_file (st, ts, nx, false))
       $decl ret2 $call pstate ($call add (r.k, 1), strs.nil, 0, $call IR.ofiles.cons (o, r.acc))
@@ -5964,7 +6041,7 @@ $decl emit_parts $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys
   $case {$prop tag "cons"}
     $call emit_parts (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1), gs, md,
         $call part_step (st, fs.head, i, ts, gs, md, r)),
-  $case fs $do ($call say (st, $call P.join_chunks (r.xs))) r
+  $case fs $do ($call say_all (st, r.xs)) ($call pstate (r.k, strs.nil, 0, r.acc))
 )
 
 // One output per module: that module's function bodies and its contified groups; the
@@ -6470,6 +6547,8 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl fx $set em_fnix ($call ft_fill ($call ft_leaf (fents.nil), fs, $call strs.val (st.fnames),
       0))
   $decl tx $set em_tyix ($call IR.ix_of (ts))
+  $decl tn $do ($set em_hnum ($call array ($call T.tys.length (ts, 0), "")))
+               ($set em_tname ($call array ($call T.tys.length (ts, 0), "")))
   $decl hx $set em_tyhx ($call IR.hx_of (ts))
   $decl rx $do ($set em_ftags IR.trie_empty) ($set em_dtags IR.trie_empty)
   $decl ex $do ($set em_envin IR.ints.nil) ($set em_envout IR.ints.nil)
@@ -6616,6 +6695,6 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl ret   $call IR.ofiles.cons ($call IR.ofile ("mpl.h", hdr),
                 $call append_ofiles ($call decls_all (dx, mfs, $call strs.val (st.hitps),
                     IR.ofiles.nil),
-                    $call IR.ofiles.cons ($call IR.ofile ("main.c", $call with_decls (dx, bdy)),
+                    $call IR.ofiles.cons ($call decl_one (dx, "main.c", bdy),
                                           IR.ofiles.nil)))
 }.ret

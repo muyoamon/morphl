@@ -4063,3 +4063,54 @@ would mean saving the slot count instead and dropping back to it.
 | after | **839 MB** | 3.84–4.14s |
 
 Output byte-identical, and ASan/UBSan clean on the self-emit.
+
+## Emit's strings: fewer copies of the output, and names made once — a self-emit's peak 841 MB → 780 MB, −7.3% (2026-11-30)
+
+A self-emit's RSS peaks at its very end, as the output is written (838 MB at 3.67s of 3.75s,
+sampled every 20 ms), so everything emit allocates is live at the peak. Tagging the first
+allocation of each runtime string maker with its caller (`concat_all` with the caller of
+`P.join_chunks`) attributes 115 MB in 4.3M strings, 26 bytes on average, plus `malloc`'s
+minimum chunk on each:
+
+| caller | MB | strings |
+|---|---|---|
+| `compiler`'s `sole_text` | 24.0 | 2 |
+| `with_decls` | 14.8 | 35 |
+| `out_of` (each chunk's text) | 8.9 | 9,004 |
+| `assign` | 8.3 | 306,140 |
+| `cut_file` | 8.3 | 109 |
+| `part_step` | 4.8 | 84 |
+| `emit_expr0` | 4.3 | 410,150 |
+| `oct3` | 0.8 | 377,556 |
+| `slot_name` | 0.5 | 250,828 |
+| `ty_name` + `ty_hnum` | 4.5 | 231,756 |
+| `fresh_tmp` | 0.4 | 180,038 |
+
+**The output was held three times over at the end.** `sole_text` joined every output into one
+string only to read it for repeated declaration blocks, then joined the pieces it kept. Each
+output's body (`cut_file`) stayed live after `with_decls` had copied it. And a big module's
+part was joined (`part_step`) to be said and joined again.
+
+- `sole_text` reads the outputs one by one, carrying what it has seen (`dedup_next`). Every
+  output ends a line and every block, so it reads what the joined text held.
+- `cut_file` answers a string of its own always (`cut_ownd` says whether a cut is one) and
+  frees what it made on the way. `decl_one` frees a body once `with_decls` has put the
+  declarations in front, unless the answer is the body itself.
+- A part's bodies are said as they are (`say_all`) and joined once, by `cut_file`. With `-g`
+  they are joined first, as before, so `say_lined` writes the same `#line`s.
+
+**Names were made at each use.** `t<k>` and `s<k>` come from tables of the first 4,096
+(`nm_pick`), a byte's octal escape from a table of 256 (`oct_tab`), and a type's hash and
+struct name are made once per index per program (`em_hnum`, `em_tname`, sized beside
+`em_tyix` by `emit_program`).
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 841 MB | 4.08–4.20s |
+| after | **780 MB** | 3.75–3.81s |
+
+Output byte-identical, on the self-emit with and without `-g`, every fixture and the language
+server, and ASan/UBSan clean on the self-emit both ways. Left: the statement pieces emit builds
+with `concat` only to `say` (`assign`, `emit_expr0`, `emit_args`, `call_expr`), whose
+intermediates die at once. Saying the pieces instead needs a `say` of several pieces that
+`-g` reads as one.
