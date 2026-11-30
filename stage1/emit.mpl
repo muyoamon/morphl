@@ -2106,7 +2106,7 @@ $decl emit_args $func ($decl st proto_est, $decl fi 0, $decl xs IR.exprs.node,
     $decl ret  $call emit_args (st, fi, $call IR.exprs.val (xs.tail), rest, ts,
                  $call strs.cons (tv, acc))
   }.ret,
-  $case xs ($call strs.reverse (acc, strs.nil))
+  $case xs ($call strs.rev_free (acc, strs.nil))
 )
 
 // Every operator in `prim_op` is binary, so the two temporaries go either side

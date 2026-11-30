@@ -773,13 +773,26 @@ $decl ckey_hash $func ($decl k proto_ckey)
               $call ci_hash ($call cints.val (k.kids),
                   $call key_go (k.s2, 0, $call key_go (k.s1, 0, $call kmix (k.tag, k.num)))))))
 
+// A key no class keeps, given back: each constructor builds its lists for the key alone, so
+// the cells and the storage boxing them are the key's (a class hit is most keys).
+$decl key_free $func ($decl k proto_ckey) {
+  $decl a   $call cints.free ($call cints.val (k.kids))
+  $decl b   $call strs.free ($call strs.val (k.names))
+  $decl c   $call strs.free ($call strs.val (k.pnames))
+  $decl d   $call cvals.free ($call cvals.val (k.pvals))
+  $decl e   $call raw_free ($call box_ptr (k.kids))
+  $decl f   $call raw_free ($call box_ptr (k.names))
+  $decl g   $call raw_free ($call box_ptr (k.pnames))
+  $decl h   $call raw_free ($call box_ptr (k.pvals))
+  $decl ret ()
+}.ret
 // The class of a key, made if it is new. `ok` false — a child was not interned — gives -1.
 // `hv` is unused now; it is kept so each constructor's call stays a one-line change.
 $decl cid_for $func ($decl ok P.boolean, $decl hv 0, $decl k proto_ckey)
-  $if ($call not (ok)) -1 {
+  $if ($call not (ok)) ($do ($call key_free (k)) -1) {
     $decl b $call cbucket ($call ckey_hash (k))
     $decl f $call ct_find (ctable, b, k)
-    $decl ret $if ($call lt (-1, f)) f {
+    $decl ret $if ($call lt (-1, f)) ($do ($call key_free (k)) f) {
       $decl c    $call mul ($call cival (cnext), 4)
       $decl n    $set cnext ($call add ($call cival (cnext), 1))
       $decl a    $call ct_put (ctable, b, $call cent (k, c))
@@ -790,7 +803,7 @@ $decl cid_for $func ($decl ok P.boolean, $decl hv 0, $decl k proto_ckey)
 $decl kids_of $func ($decl xs tys.node, $decl acc cints.node) $match xs (
   $case {$prop tag "cons"} $call kids_of ($call tys.val (xs.tail),
       $call cints.cons ($call cid_of ($call tval (xs.head)), acc)),
-  $case xs ($call cints.reverse (acc, cints.nil))
+  $case xs ($call cints.rev_free (acc, cints.nil))
 )
 $decl kids_ok $func ($decl xs cints.node) $match xs (
   $case {$prop tag "cons"} $if ($call lt (xs.head,
@@ -800,22 +813,22 @@ $decl kids_ok $func ($decl xs cints.node) $match xs (
 $decl fkids_of $func ($decl xs fields.node, $decl acc cints.node) $match xs (
   $case {$prop tag "cons"} $call fkids_of ($call fields.val (xs.tail),
       $call cints.cons ($call cid_of ($call tval (xs.head.ty)), acc)),
-  $case xs ($call cints.reverse (acc, cints.nil))
+  $case xs ($call cints.rev_free (acc, cints.nil))
 )
 $decl fnames_of $func ($decl xs fields.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"} $call fnames_of ($call fields.val (xs.tail),
       $call strs.cons (xs.head.name, acc)),
-  $case xs ($call strs.reverse (acc, strs.nil))
+  $case xs ($call strs.rev_free (acc, strs.nil))
 )
 $decl pnames_of $func ($decl xs props.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"} $call pnames_of ($call props.val (xs.tail),
       $call strs.cons (xs.head.name, acc)),
-  $case xs ($call strs.reverse (acc, strs.nil))
+  $case xs ($call strs.rev_free (acc, strs.nil))
 )
 $decl pvals_of $func ($decl xs props.node, $decl acc cvals.node) $match xs (
   $case {$prop tag "cons"} $call pvals_of ($call props.val (xs.tail),
       $call cvals.cons (xs.head.value, acc)),
-  $case xs ($call cvals.reverse (acc, cvals.nil))
+  $case xs ($call cvals.rev_free (acc, cvals.nil))
 )
 // An intersection is a set (`same_set`), so its key is its members' `cid`s sorted.
 $decl ci_insert $func ($decl x 0, $decl xs cints.node) $match xs (

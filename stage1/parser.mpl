@@ -1647,16 +1647,22 @@ $decl segs_of $func ($decl p "", $decl i 0, $decl from 0, $decl st pstrs.node)
            ($call segs_of (p, $call add (i, 1), $call add (i, 1),
                 $call seg_push (st, $call slice (p, from, i))))
            ($call segs_of (p, $call add (i, 1), from, st)))
-// Newest first in, joined oldest first out.
-$decl segs_join $func ($decl st pstrs.node, $decl acc "") $match st (
+// Newest first in, oldest first out (`up`), then `/` between them newest first again, which
+// `P.join_chunks` joins once. Folding pairs through `concat` copied the path per segment.
+$decl segs_sep $func ($decl up pstrs.node, $decl acc pstrs.node, $decl first P.boolean)
+    $match up (
   $case {$prop tag "cons"}
-    $call segs_join ($call pstrs.val (st.tail),
-        $if ($call eq_str (acc, "")) st.head ($call concat (st.head, $call concat ("/", acc)))),
-  $case st acc
+    $call segs_sep ($call pstrs.val (up.tail),
+        $call pstrs.cons (up.head, $if first acc ($call pstrs.cons ("/", acc))), false),
+  $case up acc
 )
 $decl norm_path $func ($decl p "") {
   $decl abs $if ($call lt (0, $call len (p))) ($call eq_int ($call byte (p, 0), 47)) false
-  $decl ret $call concat ($if abs "/" "", $call segs_join ($call segs_of (p, 0, 0, pstrs.nil), ""))
+  $decl up  $call pstrs.rev_free ($call segs_of (p, 0, 0, pstrs.nil), pstrs.nil)
+  $decl ps  $call segs_sep (up, $if abs ($call pstrs.cons ("/", pstrs.nil)) pstrs.nil, true)
+  $decl ret $call P.join_chunks ($call pstrs.val (ps))
+  $decl fu  $call pstrs.free (up)
+  $decl fp  $call pstrs.free (ps)
 }.ret
 $decl join_path $func ($decl dir "", $decl nm "")
   $call norm_path ($if ($call eq_str (dir, "")) ($call concat (nm, ".mpl"))

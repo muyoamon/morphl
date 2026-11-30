@@ -4004,3 +4004,31 @@ Chunk cells made went 478,126 → 41,866, and `Str` cells kept went 1.86M → 1.
 byte-identical, and ASan/UBSan clean on the self-emit. The largest `Str` callers left are
 outside emit: `reverse` (267k), the parser's `seg_push` (182k) and `free_names` (138k), and
 `types.mpl`'s `fnames_of` (132k) and `strs_insert` (111k).
+
+## A class key no class keeps is given back: a self-emit's peak 935 MB → 855 MB, −8.6% (2026-11-30)
+
+The `Str` list's `reverse`, counted by its caller with the cells each call copies: 266,954 in
+all, `fnames_of` 132k, `pnames_of` 64k, `emit_args` 53k, `freed_take` 13k. The first two
+build the field and prop names of a class key (`ckey`, `types.mpl`), and that led to the key
+itself. Every compound constructor builds a key of four boxed lists (kids, field names, prop
+names, prop values), each for the key alone, and asks `cid_for` for its class. Most keys find
+one, and that key, its four boxes (`$alloc`) and its lists' cells were dropped. A self-emit
+made 166,552 of each box.
+
+- **`cid_for` frees a key it does not keep** (`key_free`), on a hit and when a child is not
+  interned. A new class keeps its key, as before.
+- **The key's lists are put in order with `rev_free`**: `fnames_of`, `pnames_of`, `pvals_of`,
+  `kids_of` and `fkids_of` each reverse an accumulator they built from nil. So do `emit_args`
+  and `freed_take`.
+- **`norm_path` joins its segments once**: the segment list (`seg_push`, 182k cells) is put
+  in order with `rev_free`, separated, joined by `P.join_chunks` and freed. It was folded
+  pairwise through `concat` and dropped.
+
+| | peak | time, 3 runs |
+|---|---|---|
+| before | 935 MB | 3.97–4.03s |
+| after | **855 MB** | 3.78–4.05s |
+
+Output byte-identical, also through absolute, `./` and `..` paths, and ASan/UBSan clean on the
+self-emit. The parser's `free_names` (138k cells) is left: each of its callers in `infer.mpl`
+and `lower.mpl` keeps its answer differently.

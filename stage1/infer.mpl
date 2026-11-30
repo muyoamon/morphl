@@ -2734,7 +2734,7 @@ $decl freed_take $func ($decl cx proto_ctx, $decl d 0, $decl ps Pa.nodes.node,
                         $decl n Pa.proto_node)
   $call T.ci_sort ($call freed_go (cx, $call strs.val (cx.freed),
       $call concat ($call int_to_str (d), "|"),
-      $call Pa.pstrs.reverse ($call param_names (ps, Pa.pstrs.nil), Pa.pstrs.nil), n, strs.nil,
+      $call Pa.pstrs.rev_free ($call param_names (ps, Pa.pstrs.nil), Pa.pstrs.nil), n, strs.nil,
       T.cints.nil), T.cints.nil)
 
 // DEFER.md: `1000` in a function's type says its result may be storage from an allocator
