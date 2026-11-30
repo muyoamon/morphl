@@ -4223,3 +4223,66 @@ and nothing else) and answers `""`. Other drivers and `link` still join.
 
 Output byte-identical on the self-emit with and without `-g`, every fixture and the language
 server; ASan/UBSan clean on the self-emit both ways.
+
+## The leak, by kind and by phase: ~524 MB of a 668 MB peak (2026-11-30)
+
+The leak profile of the two entries above, with two changes. Each object is also tagged with
+the **phase that allocated it**, set on entry to `infer_ok`, `lower_ok`, `verify` and
+`emit_program`; the modules inference loads are parsed under `infer`. And everything is now
+counted at the allocator's **rounded size**. The two entries above counted an allocation at
+its requested size but a free and a live object at the rounded one, so their leak figures
+(322 MB, 259 MB) are low by the rounding on everything freed. Their peak figures were measured
+directly and stand. Counted consistently, the books close: 111 MB reachable at the end plus
+524 MB leaked is 635 MB, against the 668 MB peak, which is the end of the run.
+
+A leak is what a site allocated less what was freed less what is reachable at the end. MiB,
+rounded sizes:
+
+| | infer | lower | emit | total |
+|---|---|---|---|---|
+| list cells | 126 | 92 | 16 | **234** |
+| persistent tries' path copies | 47 | 82 | 18 | **147** |
+| runtime strings | 24 | 14 | 34 | **71** |
+| other records | 4 | 36 | 1 | **41** |
+| type nodes | 15 | 6 | 0 | **21** |
+| AST and tokens | 9 | 0 | 0 | **9** |
+| **total** | **226** | **228** | **68** | **524** |
+
+Parsing the entry file leaks 0.4 MB and `verify` 1.4 MB. Allocated per phase: inference 593 MB,
+lowering 383, verify 94, emit 303.
+
+The largest sites:
+
+| leaked | where | what |
+|---|---|---|
+| 40 MB | infer `ix_branch` (+ `ix_leaf` 7, `ix_copy`'s cells 7) | the environment index; older index entries read the paths copied |
+| 30 MB | lower `kids_of` | the type tries, whose old versions `put_snap` restores |
+| 24 MB | `infer.bind` | environment entries |
+| 20 MB | `lower.mod_ent_g` | module entries, rebuilt on each update |
+| 19 + 10 + 6 + 5 MB | lowering's `mx`, `dx`, `pt`, `mp` tries | path copies |
+| 14 + 6 MB | emit `with_decls`, `cut_ownd` | the outputs and the declaration store |
+| 13 MB | `types.raw_block` | block type nodes |
+| 11 MB | emit `dt_branch` | the declaration name trie |
+| 10 + 6 + 6 + 5 MB | `parse_form`, `parse_group`, `group_items`, `n_form` | the AST |
+| 8 + 8 + 7 + 7 MB | `shty_tys`, `remap_tys`, `with_goal`, `props_insert` | rebuilt type lists |
+| 7 MB | `infer.fn_key_of` | key strings |
+
+The top 30 sites are about 350 MB; the list cells are spread thinly, the top dozen callers
+under half of their 234 MB.
+
+What it says:
+- **Inference and lowering leave ~450 MB of garbage, and the peak is the end of emit.** Emit
+  adds 68 MB of its own on top of everything the earlier phases never gave back, so memory
+  those phases released before emit starts would be reused by emit rather than added to.
+- **The persistent tries are the largest class a single change could reach** (147 MB, six
+  tries in three passes): every update copies its path because an older version may still be
+  read, by a snapshot (lowering's) or an older environment entry (inference's).
+- **The list cells have no single fix**: per-site freeing is a few MB a commit.
+
+Method, all in a scratchpad: `inst.py` tags each `mpl_alloc` site (Boehm, a 16-byte header,
+`-ftrivial-auto-var-init=zero`); the `cons` functions and the runtime's string makers record
+their caller's return address, which a wrapper around `reverse`, `rev_free` and the `join_*`
+functions replaces with its own caller's; `gl_phase` is set at each phase's entry function;
+`(site + phase, caller)` keys a table of allocated, freed and finally-reachable bytes, and
+`addr2line` names the callers. The instrumented binary's output is byte-identical to the
+committed C.
