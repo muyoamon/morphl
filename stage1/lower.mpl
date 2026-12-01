@@ -1133,11 +1133,19 @@ $decl lstate $func () {
   // The resolver `$import` reads (`Pa.resolve_from`): roots, and map entries, from `compiler`.
   $decl roots   $mut $alloc strs.node
   $decl rootenv $mut $alloc benv.node
-  // Functions lifted out of `$func` literals, newest first, and the index
-  // the first of them will get. The top-level `$decl`s take the indices
-  // below that, in source order, so that a global's index is its position.
-  $decl lifted  $mut $alloc IR.fns.node
+  // Functions lifted out of `$func` literals, by index from `fnbase`, the index the
+  // first of them gets: the top-level `$decl`s take the indices below it, in source
+  // order, so that a global's index is its position. An array written in place and
+  // doubled as it fills, `nlifted` of it in use, and `lfull` 1 where an entry holds a
+  // function rather than `reserve_lifted`'s placeholder. What a write replaced is logged
+  // for a rollback to put back (`lf_undo`), `nlflog` long: its index on `lfks`, and the old
+  // function on `lfold` — or, when it was the placeholder, `-1 - index` and nothing.
+  $decl lifted  $mut $alloc $call array (0, IR.proto_fn)
+  $decl lfull   $mut $alloc $call array (0, 0)
   $decl nlifted $mut $alloc 0
+  $decl lfks    $mut $alloc IR.ints.node
+  $decl lfold   $mut $alloc IR.fns.node
+  $decl nlflog  $mut $alloc 0
   $decl fnbase  $mut $alloc 0
   $decl errs    $mut $alloc Pa.diags.node
   // §7.6: the `$alloc` sites inference found drawing from an allocator other than the
@@ -1697,14 +1705,84 @@ $decl placed $func ($decl st proto_lst, $decl f IR.proto_fn)
       ($call IR.fn_p (f.name, f.params, f.result, f.slots, $call IR.eval (f.body), f.self_tail,
            f.thunk, f.env, req_file, f.rank, f.pub, f.nmod))
 
-// Lift a function out of an expression and hand back the index it will have.
-$decl add_lifted $func ($decl st proto_lst, $decl f0 IR.proto_fn) {
-  $decl f   $call placed (st, f0)
+// The lifted table (`lstate.lifted`). An entry is read out by value (`fn_v`); a new one
+// goes at `nlifted`, the array doubled first if it is full; a replaced one is logged.
+$decl fn_v $func ($decl f IR.proto_fn) f
+$decl fn_arr $func ($decl a $call array (0, IR.proto_fn)) a
+$decl int_arr $func ($decl a $call array (0, 0)) a
+$decl lf_get $func ($decl st proto_lst, $decl k 0) $call fn_v ($call at (st.lifted, k))
+$decl lf_copy $func ($decl a $call array (0, IR.proto_fn), $decl b $call array (0, IR.proto_fn),
+                     $decl i 0, $decl n 0)
+  $if ($call lt (i, n))
+      ($do ($set ($call at (b, i)) ($call fn_v ($call at (a, i))))
+           ($call lf_copy (a, b, $call add (i, 1), n)))
+      b
+$decl lf_icopy $func ($decl a $call array (0, 0), $decl b $call array (0, 0), $decl i 0, $decl n 0)
+  $if ($call lt (i, n))
+      ($do ($set ($call at (b, i)) ($call at (a, i))) ($call lf_icopy (a, b, $call add (i, 1), n)))
+      b
+// Both arrays doubled, the old ones freed: nothing holds an array but `lstate`.
+$decl lf_grow $func ($decl st proto_lst, $decl i 0) {
+  $decl m   $call add ($call mul (i, 2), 64)
+  $decl a   $call fn_arr (st.lifted)
+  $decl b   $call int_arr (st.lfull)
+  $decl s1  $set st.lifted ($call lf_copy (a, $call array (m, IR.proto_fn), 0, i))
+  $decl s2  $set st.lfull ($call lf_icopy (b, $call array (m, 0), 0, i))
+  $decl f1  $call P.raw_free ($call P.array_ptr (a))
+  $decl ret $call P.raw_free ($call P.array_ptr (b))
+}.ret
+$decl lf_push $func ($decl st proto_lst, $decl f IR.proto_fn, $decl full 0) {
   $decl i   $call P.ival (st.nlifted)
+  $decl g   $if ($call lt (i, $call alen (st.lifted))) () $call lf_grow (st, i)
+  $decl w   $set ($call at (st.lifted, i)) f
+  $decl w2  $set ($call at (st.lfull, i)) full
   $decl n   $set st.nlifted ($call add (i, 1))
-  $decl l   $set st.lifted ($call IR.fns.cons (f, $call IR.fns.val (st.lifted)))
   $decl ret $call add (st.fnbase, i)
 }.ret
+$decl lf_log $func ($decl st proto_lst, $decl k 0) {
+  $decl ful $call lt (0, $call at (st.lfull, k))
+  $decl lk  $set st.lfks ($call IR.ints.cons ($if ful k ($call isub (-1, k)),
+                $call IR.ints.val (st.lfks)))
+  $decl lo  $set st.lfold ($if ful ($call IR.fns.cons ($call lf_get (st, k),
+                                        $call IR.fns.val (st.lfold)))
+                               ($call IR.fns.val (st.lfold)))
+  $decl ret $set st.nlflog ($call add ($call P.ival (st.nlflog), 1))
+}.ret
+$decl lf_set $func ($decl st proto_lst, $decl k 0, $decl f IR.proto_fn) {
+  $decl lg  $call lf_log (st, k)
+  $decl w   $set ($call at (st.lifted, k)) f
+  $decl w2  $set ($call at (st.lfull, k)) 1
+  $decl ret 0
+}.ret
+// A rollback's: the `k` newest writes put back, newest first, and the log left at the rest.
+// An entry at or past the snapshot's `nlifted` is put back too, harmlessly: it is not in use.
+$decl lf_rest $func ($decl st proto_lst, $decl ks IR.ints.node, $decl os IR.fns.node)
+  $do ($set st.lfks ks) ($do ($set st.lfold os) 0)
+$decl lf_undo $func ($decl st proto_lst, $decl ks IR.ints.node, $decl os IR.fns.node, $decl k 0)
+  $if ($call lt (0, k))
+      ($match ks (
+         $case {$prop tag "cons"}
+           $if ($call lt (ks.head, 0))
+               ($do ($set ($call at (st.lifted, $call isub (-1, ks.head))) IR.proto_fn)
+                    ($do ($set ($call at (st.lfull, $call isub (-1, ks.head))) 0)
+                         ($call lf_undo (st, $call IR.ints.val (ks.tail), os,
+                              $call isub (k, 1)))))
+               ($match os (
+                  $case {$prop tag "cons"}
+                    $do ($set ($call at (st.lifted, ks.head)) os.head)
+                        ($call lf_undo (st, $call IR.ints.val (ks.tail),
+                             $call IR.fns.val (os.tail), $call isub (k, 1))),
+                  $case os ($call lf_rest (st, ks, os)))),
+         $case ks ($call lf_rest (st, ks, os))))
+      ($call lf_rest (st, ks, os))
+// The entries in use, in index order.
+$decl lf_list $func ($decl st proto_lst, $decl i 0, $decl acc IR.fns.node)
+  $if ($call lt (i, 0)) acc
+      ($call lf_list (st, $call isub (i, 1), $call IR.fns.cons ($call lf_get (st, i), acc)))
+
+// Lift a function out of an expression and hand back the index it will have.
+$decl add_lifted $func ($decl st proto_lst, $decl f0 IR.proto_fn)
+  $call lf_push (st, $call placed (st, f0), 1)
 
 $decl eval_mods $func ($decl x mods_list.node) x
 
@@ -1796,7 +1874,7 @@ $decl fresh_var $func ($decl st proto_lst) {
 // the body can be lowered for real — so nothing it built may survive: the
 // specialisations it memoised are keyed on the placeholder, and the functions
 // it lifted for them would be dead code carrying a type that is not a layout.
-$decl lsnap $func ($decl lf IR.fns.node, $decl nl 0, $decl md mods_list.node, $decl nm 0,
+$decl lsnap $func ($decl lf 0, $decl nl 0, $decl md mods_list.node, $decl nm 0,
                    $decl sp specs_list.node, $decl tm tmpls_list.node, $decl nt 0,
                    $decl ts T.tys.node, $decl tp T.tys.node, $decl ns 0, $decl ny 0,
                    $decl tr IR.proto_trie, $decl oq opq_list.node, $decl pq pend_list.node,
@@ -1804,7 +1882,7 @@ $decl lsnap $func ($decl lf IR.fns.node, $decl nl 0, $decl md mods_list.node, $d
                    $decl mx mxtrie, $decl ti IR.proto_trie, $decl fm fnm_list.node,
                    $decl rv rcv_list.node, $decl rf rcv_list.node, $decl cl ctor_list.node,
                    $decl rq rqs.node, $decl nd 0, $decl ml 0) {
-  $decl lifted lf  $decl nlifted nl  $decl mods md  $decl nmods nm
+  $decl nlflog lf  $decl nlifted nl  $decl mods md  $decl nmods nm
   // A request a discarded pass made was not made.
   $decl rqlog rq
   // A constructor's record names its lifted `drop`, which a rollback hands out again.
@@ -1839,7 +1917,7 @@ $decl lsnap $func ($decl lf IR.fns.node, $decl nl 0, $decl md mods_list.node, $d
   $decl tytrie tr
 }
 
-$decl proto_lsnap $call lsnap (IR.fns.nil, 0, mods_list.nil, 0, specs_list.nil,
+$decl proto_lsnap $call lsnap (0, 0, mods_list.nil, 0, specs_list.nil,
     tmpls_list.nil, 0, T.tys.nil, T.tys.nil, 0, 0, IR.proto_trie, opq_list.nil,
     pend_list.nil, fdef_list.nil, wrap_list.nil, wrap_list.nil, mxtrie, IR.proto_trie,
     fnm_list.nil, rcv_list.nil, rcv_list.nil, ctor_list.nil, rqs.nil)
@@ -1848,7 +1926,7 @@ $decl eval_tmpls $func ($decl x tmpls_list.node) x
 $decl eval_specs $func ($decl x specs_list.node) x
 
 $decl take_snap $func ($decl st proto_lst)
-  $call lsnap ($call IR.fns.val (st.lifted), $call P.ival (st.nlifted),
+  $call lsnap ($call P.ival (st.nlflog), $call P.ival (st.nlifted),
       $call eval_mods (st.mods), $call P.ival (st.nmods),
       $call eval_specs (st.specs), $call eval_tmpls (st.tmpls), $call P.ival (st.ntmpls),
       $call T.tys.val (st.tsettled), $call T.tys.val (st.tpend),
@@ -1884,7 +1962,10 @@ $decl put_snap $func ($decl st proto_lst, $decl sn proto_lsnap) {
   $decl dt  $call drop_tys ($call IR.tval_trie (sn.tytrie), $call IR.tval_trie (st.tyix),
                 sn.ntypes, hi, sn.ntypes)
   $decl di  $call drop_ixs ($call IR.tval_trie (sn.tyix), sn.ntypes, hi, sn.ntypes)
-  $decl a   $set st.lifted  ($call IR.fns.val (sn.lifted))
+  // The lifted table is written in place: what was written since is put back from the log.
+  $decl a   $call lf_undo (st, $call IR.ints.val (st.lfks), $call IR.fns.val (st.lfold),
+                $call isub ($call P.ival (st.nlflog), sn.nlflog))
+  $decl a2  $set st.nlflog  sn.nlflog
   $decl b   $set st.nlifted sn.nlifted
   $decl c   $set st.mods    ($call mods_list.val (sn.mods))
   $decl d   $set st.nmods   sn.nmods
@@ -2044,57 +2125,20 @@ $decl mod_props $func ($decl st proto_lst, $decl mid 0) {
 // A global index reserved before the function that fills it exists. A prop
 // whose body calls itself needs its own name bound while that body is lowered,
 // and a name is bound to an index — so the index has to come first.
-$decl reserve_lifted $func ($decl st proto_lst) {
-  $decl i   $call P.ival (st.nlifted)
-  $decl n   $set st.nlifted ($call add (i, 1))
-  $decl l   $set st.lifted ($call IR.fns.cons (IR.proto_fn, $call IR.fns.val (st.lifted)))
-  $decl ret $call add (st.fnbase, i)
-}.ret
+$decl reserve_lifted $func ($decl st proto_lst) $call lf_push (st, IR.proto_fn, 0)
 
-// Replace one entry, copying only as far as it and **sharing the tail**. `st.lifted`
-// is newest first, so the entry just reserved is at position 0 and the common case
-// costs nothing.
-$decl replace_at $func ($decl xs IR.fns.node, $decl i 0, $decl f IR.proto_fn,
-                        $decl acc IR.fns.node) $match xs (
-  $case {$prop tag "cons"}
-    $if ($call eq_int (i, 0))
-        ($call IR.fns.reverse (acc, $call IR.fns.cons (f, xs.tail)))
-        ($call replace_at ($call IR.fns.val (xs.tail), $call isub (i, 1), f,
-             $call IR.fns.cons (xs.head, acc))),
-  $case xs ($call IR.fns.reverse (acc, IR.fns.nil))
-)
-
-// `st.lifted` is newest-first, so it is turned around to be indexed and back
-// again. Both the list and the reservation are compile-time bookkeeping.
-// This used to turn the list around, replace, and turn it back — **three full
-// rebuilds of the function table per lifted function**, so `sum 3k` = 1.5L²
-// cells. Compiled, an `IR.fns.node` is 136 bytes (its element `IR.fn` has eight
-// fields, three of them list nodes held inline), and it measured **14.6M
-// allocations, 1,889 MB, 51% of everything the compiled compiler allocates** —
-// the largest single term by a wide margin.
-//
-// `st.lifted` is newest first, so index `k` sits at position `nlifted-1-k` from
-// the head, and `reserve_lifted` hands out `k = nlifted-1` immediately before
-// this is called: **position 0**. So the common case copies nothing and shares
-// the whole tail, and the worst case is no worse than one traversal where it
-// used to be three.
-$decl put_lifted $func ($decl st proto_lst, $decl idx 0, $decl f0 IR.proto_fn) {
-  $decl f   $call placed (st, f0)
-  $decl k   $call isub (idx, st.fnbase)
-  $decl pos $call isub ($call isub ($call P.ival (st.nlifted), 1), k)
-  $decl s   $set st.lifted
-                ($call replace_at ($call IR.fns.val (st.lifted), pos, f, IR.fns.nil))
-  $decl ret   0
-}.ret
+// Fill an index `reserve_lifted` handed out. It used to be a list, newest first, which a
+// fill copied down to the entry: a member's index is reserved before its body is lowered,
+// and the body lifts functions of its own, so 6.3 MB of a self-emit (PERF.md, 2026-12-01).
+$decl put_lifted $func ($decl st proto_lst, $decl idx 0, $decl f0 IR.proto_fn)
+  $call lf_set (st, $call isub (idx, st.fnbase), $call placed (st, f0))
 
 // An `$overload` member's candidate, once lifted: closed over wherever its member is
 // projected, which may be another output, so exported (`pub`), and named by where it is
 // written rather than by a counter, so every program spells it alike (INCREMENTAL.md 3c).
 // `_ov` keeps it out of the members' rank space, as `scalar_fn`'s `_tmem` does.
 $decl ov_name $func ($decl st proto_lst, $decl idx 0, $decl n Pa.proto_node) {
-  $decl k   $call isub (idx, st.fnbase)
-  $decl pos $call isub ($call isub ($call P.ival (st.nlifted), 1), k)
-  $decl f   $call IR.fns.nth ($call IR.fns.val (st.lifted), pos)
+  $decl f   $call lf_get (st, $call isub (idx, st.fnbase))
   $decl sp  $call P.span_of (n)
   $decl g   $call IR.fn_p (f.name, $call IR.ints.val (f.params), f.result,
                 $call IR.ints.val (f.slots), $call IR.eval (f.body), f.self_tail, f.thunk,
@@ -10795,11 +10839,10 @@ $decl drop_records $func ($decl st proto_lst, $decl all IR.fns.node) {
 }.ret
 
 // A function by global index, while the file is still being assembled: the entry
-// file's own below `fnbase`, the lifted ones newest first after it.
+// file's own below `fnbase`, the lifted ones after it.
 $decl fn_at $func ($decl st proto_lst, $decl top IR.fns.node, $decl g 0)
   $if ($call lt (g, st.fnbase)) ($call IR.fns.nth (top, g))
-      ($call IR.fns.nth ($call IR.fns.val (st.lifted),
-          $call isub ($call isub ($call P.ival (st.nlifted), 1), $call isub (g, st.fnbase))))
+      ($call lf_get (st, $call isub (g, st.fnbase)))
 
 // What a callee really is. A thunk whose body is one `global` is an alias —
 // `$decl and P.and` — and §4.10 makes it later than its target, so following it ends;
@@ -10889,7 +10932,7 @@ $decl lower_file $func ($decl st proto_lst, $decl items Pa.nodes.node, $decl fty
   $decl done    $call lower_top (st, env, items, flds, IR.fns.nil, effi, 0)
   $decl pend    $call resolve_late (st, $call IR.fns.val (done.funcs), 0)
   $decl all0 $call append_fns ($call IR.fns.val (done.funcs),
-                 $call IR.fns.reverse ($call IR.fns.val (st.lifted), IR.fns.nil))
+                 $call lf_list (st, $call isub ($call P.ival (st.nlifted), 1), IR.fns.nil))
   $decl all $call mark_self ($call drop_records (st, all0), 0, IR.fns.nil)
   $decl es  $call collect_edges (all, 0, edges.nil)
   $decl nfn  $call IR.fns.length (all, 0)
@@ -11573,8 +11616,7 @@ $decl lc_stub $func ($decl st proto_lst, $decl x proto_lcx, $decl a $call array 
                 $call eq_str ($call lc_nth (ms, 5), "1"), IR.ints.nil, $call lc_nth (ms, 1),
                 $call lc_int ($call lc_nth (ms, 3)), $call eq_str ($call lc_nth (ms, 4), "1"),
                 $call lc_nth (ms, 2))
-  $decl pos $call isub ($call isub ($call P.ival (st.nlifted), 1), $call isub (idx, st.fnbase))
-  $decl s   $set st.lifted ($call replace_at ($call IR.fns.val (st.lifted), pos, f, IR.fns.nil))
+  $decl s   $call lf_set (st, $call isub (idx, st.fnbase), f)
   $decl ret 0
 }.ret
 
@@ -11737,8 +11779,7 @@ $decl lc_setenv $func ($decl st proto_lst, $decl g 0, $decl ev IR.ints.node) {
   $decl nf  $call IR.fn_p (f.name, $call IR.ints.val (f.params), f.result,
                 $call IR.ints.val (f.slots), $call IR.eval (f.body), f.self_tail, f.thunk, ev,
                 f.mod, f.rank, f.pub, f.nmod)
-  $decl pos $call isub ($call isub ($call P.ival (st.nlifted), 1), $call isub (g, st.fnbase))
-  $decl s   $set st.lifted ($call replace_at ($call IR.fns.val (st.lifted), pos, nf, IR.fns.nil))
+  $decl s   $call lf_set (st, $call isub (g, st.fnbase), nf)
   $decl ret 0
 }.ret
 // A `w` line: a wrapper the file's own output holds, so a short call finds it (`find_wrap`).

@@ -324,4 +324,14 @@ above are the same file, edited.
    replaced now, so `save_mod` and `modix`'s update log are gone. A self-emit peaks at
    **520 MB against 557** (−37 MB), with 0.8% fewer instructions; the new source costs the
    old compiler nothing more to compile.
+   **The lifted-function table** (2026-12-01): an array written in place, writes logged.
+   `st.lifted` was a list, newest first, and filling an index `reserve_lifted` handed out
+   copied the list down to it: a member's index is reserved before its body is lowered and
+   the body lifts functions of its own (`replace_at`, 6.3 MB, PERF.md "Lowering's list
+   cells"). Now it is an array of `IR.fn` indexed from `fnbase`, doubled as it fills with the
+   old one freed (`lf_push`, `lf_grow`), and `lfull` says which entries hold a function
+   rather than the placeholder. A fill logs the index and, when it replaces a function, the
+   old one (`lf_set`, `lfks`/`lfold`, both existing list types); `put_snap` truncates
+   `nlifted` and puts back what was logged since its snapshot (`lf_undo`). A self-emit
+   peaks at **516 MB against 520** (−4 MB; the old compiler on the new source, 521).
 

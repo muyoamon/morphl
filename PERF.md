@@ -4564,3 +4564,22 @@ the body lifts functions of its own, so the entry is no longer at the head of `s
 when `put_lifted` fills it. The lifted table is a numbered table that `put_snap` restores by
 count, the shape the type tries were (step 3's rollback by number). The slot types are
 per-function bookkeeping saved and restored around each nested `$func`.
+
+## The lifted-function table written in place: 520 MB → 516 MB (2026-12-01)
+
+`st.lifted` became an array of `IR.fn` written in place, a write logged for `put_snap` to
+put back (RECLAIM.md, step 3). Every output unchanged over 302 inputs; round 1 clean under
+ASan.
+
+| self-emit | peak | instructions (3 runs) |
+|---|---|---|
+| before (committed compiler) | 520 MB | 16.99 billion |
+| old compiler, new source | 521 MB | — |
+| table in place | **516 MB** | 17.04 billion |
+
+Lowering's garbage went 187 → 184 MB with the first cut, which kept every replaced entry
+on the log and left each outgrown array behind: `replace_at`'s 6.3 MB went, and the array's
+doublings (2.5 MB), the log (1.5 MB) and the final list (0.85 MB) came back. Freeing an
+outgrown array and logging only a replaced *function*, not the placeholder a fill replaces,
+took the peak from 518 to 516 MB. What is left of the group is `rec_drop` and `mark_self`'s
+rebuilds of the finished table.
