@@ -583,24 +583,26 @@ $decl opq_list  $specialize P.list proto_opq
 // bits, which holds the *current* version of each. The list beside it holds each module
 // as registered and answers only `find_mod_path`, by fields that never change; both are
 // restored together by `put_snap`. A leaf holds the one entry for its id.
+//
+// Written in place (`mx_set`): a branch's children are cells, and a write replaces the leaf
+// for its id. An update logs the entry it replaced (`st.mxlog`); `put_snap` writes back what
+// was logged since its snapshot, newest first, and clears the ids registered since. It was
+// persistent, and each write copied the sixteen branches above its leaf so a snapshot could
+// keep the old version: 35 MB of a self-emit's garbage (PERF.md, 2026-12-01).
 $decl mxtrie $union (
   { $prop tag "leaf"   $decl items $alloc mods_list.node },
-  { $prop tag "branch" $decl lo $alloc mxtrie  $decl hi $alloc mxtrie }
+  { $prop tag "branch" $decl lo $mut $alloc mxtrie  $decl hi $mut $alloc mxtrie }
 )
 $decl mx_leaf $func ($decl xs mods_list.node) { $prop tag "leaf" $decl items $alloc xs }
 $decl mx_branch $func ($decl l mxtrie, $decl h mxtrie) {
-  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+  $prop tag "branch" $decl lo $mut $alloc l  $decl hi $mut $alloc h
 }
 $decl mx_val   $func ($decl x mxtrie) x
 $decl mx_items $func ($decl tr mxtrie)
     $match tr ($case {$prop tag "leaf"} ($call mods_list.val (tr.items)), $case tr mods_list.nil)
-// The one empty leaf every absent child shares: the trie is persistent, so it is
-// never written, and a fresh one per child was an allocation per level (PERF.md).
+// The one empty leaf every absent child shares: a write replaces a child, never a leaf, so
+// it is never written, and a fresh one per child was an allocation per level (PERF.md).
 $decl mx_nil $call mx_leaf (mods_list.nil)
-$decl mx_kid $func ($decl tr mxtrie, $decl hi P.boolean) $match tr (
-  $case {$prop tag "branch"} ($call mx_val ($if hi tr.hi tr.lo)),
-  $case tr mx_nil
-)
 // Sixteen levels: 65,536 modules, against a dozen in the compiler.
 $decl mx_depth 16
 $decl mx_find $func ($decl tr mxtrie, $decl k 0, $decl d 0) $match tr (
@@ -610,16 +612,44 @@ $decl mx_find $func ($decl tr mxtrie, $decl k 0, $decl d 0) $match tr (
         ($call mx_find ($call mx_val (tr.hi), $call div (k, 2), $call add (d, 1))),
   $case tr ($call mx_items (tr))
 )
-$decl mx_put $func ($decl tr mxtrie, $decl k 0, $decl d 0, $decl m proto_mod)
-  $if ($call not ($call lt (d, mx_depth))) ($call mx_leaf ($call mods_list.cons (m,
-      mods_list.nil))) {
-    $decl lo $call mx_kid (tr, false)
-    $decl hi $call mx_kid (tr, true)
-    $decl up $call eq_int ($call mod (k, 2), 0)
-    $decl ret  $if up ($call mx_branch ($call mx_put (lo, $call div (k, 2), $call add (d, 1), m),
-        hi))
-                    ($call mx_branch (lo, $call mx_put (hi, $call div (k, 2), $call add (d, 1), m)))
-  }.ret
+// A path from depth `d` down to the leaf `lf` at key `k`, every other child empty.
+$decl mx_path $func ($decl lf mxtrie, $decl k 0, $decl d 0)
+  $if ($call not ($call lt (d, mx_depth))) lf
+      ($if ($call eq_int ($call mod (k, 2), 0))
+           ($call mx_branch ($call mx_path (lf, $call div (k, 2), $call add (d, 1)), mx_nil))
+           ($call mx_branch (mx_nil, $call mx_path (lf, $call div (k, 2), $call add (d, 1)))))
+// The leaf for key `k` below the branch `tr` (at depth `d`) replaced by `lf`, in place,
+// answering the leaf it replaced (empty where there was no path, which is built).
+$decl mx_write $func ($decl tr mxtrie, $decl k 0, $decl d 0, $decl lf mxtrie) $match tr (
+  $case {$prop tag "branch"} {
+    $decl up  $call eq_int ($call mod (k, 2), 0)
+    $decl kid $call mx_val ($if up tr.lo tr.hi)
+    $decl k2  $call div (k, 2)
+    $decl d2  $call add (d, 1)
+    $decl ret2 $if ($call eq_int (d2, mx_depth))
+        ($do ($if up ($set tr.lo lf) ($set tr.hi lf)) kid)
+        ($match kid (
+          $case {$prop tag "branch"} $call mx_write (kid, k2, d2, lf),
+          $case kid $do ($if up ($set tr.lo ($call mx_path (lf, k2, d2)))
+                                ($set tr.hi ($call mx_path (lf, k2, d2))))
+                        mx_nil))
+  }.ret2,
+  $case tr mx_nil
+)
+// The `k` newest of the logged entries `xs` written back into `tr`, newest first, answering
+// the rest. A logged entry is the one a write replaced, so it carries its own id.
+$decl mx_undo $func ($decl tr mxtrie, $decl xs mods_list.node, $decl k 0)
+  $if ($call lt (0, k)) ($match xs (
+      $case {$prop tag "cons"}
+        $do ($call mx_write (tr, xs.head.id, 0, $call mx_leaf ($call mods_list.cons (xs.head,
+                mods_list.nil))))
+            ($call mx_undo (tr, $call mods_list.val (xs.tail), $call isub (k, 1))),
+      $case xs xs))
+      xs
+// Ids `i` to `hi - 1`, registered since a snapshot, taken out again.
+$decl mx_clear $func ($decl tr mxtrie, $decl i 0, $decl hi 0)
+  $if ($call lt (i, hi)) ($do ($call mx_write (tr, i, 0, mx_nil)) ($call mx_clear (tr,
+      $call add (i, 1), hi))) ()
 
 // A read of a function-valued prop whose source had not been lowered yet when the read
 // was, kept until the end of the file. See `prop_pending`.
@@ -901,6 +931,10 @@ $decl lstate $func () {
   $decl mods  $mut $alloc mods_list.node
   $decl nmods $mut $alloc 0
   $decl modix $mut $alloc mxtrie
+  // The entry each update of `modix` replaced, newest first, and how many (`mx_set`,
+  // `put_snap`). A registration logs nothing: `put_snap` clears the ids from its `nmods` on.
+  $decl mxlog  $mut $alloc mods_list.node
+  $decl nmxlog $mut $alloc 0
   // Which module's code is being lowered right now, or -1 for the entry file.
   // §4.14 lets two modules bind one name, so this is what lets a function be
   // *named* by something stable rather than by its table index. Saved and restored
@@ -1656,8 +1690,25 @@ $decl eval_mods $func ($decl x mods_list.node) x
 // new version. It used to get one anyway: `put_mod` rebuilt the list up to the entry on
 // every save, which was 912 MB of a self-emit's 3.4 GB — 27% of everything the compiled
 // compiler allocated, in 7.0M cons cells of 136 bytes.
+// Module `i`'s entry in `modix` made `m`, in place, answering the leaf it replaced. Not a
+// list type of its own for the log: one whose element holds a leaf cost a self-emit 12 MB
+// of compiling, since a module entry is a large type (PERF.md, 2026-12-01).
+$decl mx_set $func ($decl st proto_lst, $decl i 0, $decl m proto_mod) {
+  $decl lf  $call mx_leaf ($call mods_list.cons (m, mods_list.nil))
+  $decl tr  $call mx_val (st.modix)
+  $decl ret $match tr (
+      $case {$prop tag "branch"} $call mx_write (tr, i, 0, lf),
+      $case tr $do ($set st.modix ($call mx_path (lf, i, 0))) mx_nil)
+}.ret
+// An update logs the entry it replaced, which every update has: a module is registered first.
 $decl save_mod $func ($decl st proto_lst, $decl m proto_mod) {
-  $decl x   $set st.modix ($call mx_put ($call mx_val (st.modix), m.id, 0, m))
+  $decl old $call mx_items ($call mx_set (st, m.id, m))
+  $decl lg  $match old (
+      $case {$prop tag "cons"} {
+        $decl w   $set st.mxlog ($call mods_list.cons (old.head, $call mods_list.val (st.mxlog)))
+        $decl ret2 $set st.nmxlog ($call add ($call P.ival (st.nmxlog), 1))
+      }.ret2,
+      $case old 0)
   $decl ret 0
 }.ret
 
@@ -1679,7 +1730,7 @@ $decl lsnap $func ($decl lf IR.fns.node, $decl nl 0, $decl md mods_list.node, $d
                    $decl fd fdef_list.node, $decl wr wrap_list.node, $decl wp wrap_list.node,
                    $decl mx mxtrie, $decl ti IR.proto_trie, $decl fm fnm_list.node,
                    $decl rv rcv_list.node, $decl rf rcv_list.node, $decl cl ctor_list.node,
-                   $decl rq rqs.node) {
+                   $decl rq rqs.node, $decl xl 0) {
   $decl lifted lf  $decl nlifted nl  $decl mods md  $decl nmods nm
   // A request a discarded pass made was not made.
   $decl rqlog rq
@@ -1695,8 +1746,9 @@ $decl lsnap $func ($decl lf IR.fns.node, $decl nl 0, $decl md mods_list.node, $d
   $decl opaqs oq  $decl pends pq
   // Function definitions and wrappers name lifted indices too.
   $decl fdefs fd  $decl wraps wr  $decl wpends wp
-  // The module index, which a rollback has to restore with the list it indexes.
-  $decl modix mx
+  // The module index, which a rollback has to restore with the list it indexes: its root,
+  // the updates logged since written back (`mx_undo`), the ids registered since cleared.
+  $decl modix mx  $decl nmxlog xl
   // The type table by index, likewise: a rollback truncates the table.
   $decl tyix  ti
   $decl specs sp   $decl tmpls tm    $decl ntmpls nt
@@ -1732,7 +1784,7 @@ $decl take_snap $func ($decl st proto_lst)
       $call wrap_list.val (st.wraps), $call wrap_list.val (st.wpends),
       $call mx_val (st.modix), $call IR.tval_trie (st.tyix), $call fnm_list.val (st.fnmemo),
       $call rcv_list.val (st.recvs), $call rcv_list.val (st.recvfns),
-      $call ctor_list.val (st.ctors), $call rqs.val (st.rqlog))
+      $call ctor_list.val (st.ctors), $call rqs.val (st.rqlog), $call P.ival (st.nmxlog))
 
 // The type tries' entries numbered `i` to `hi - 1` taken out, which a rollback to `n` discards:
 // `tytrie`'s first, each found through `tyix` by its type's bucket, then `tyix`'s, since
@@ -1774,6 +1826,10 @@ $decl put_snap $func ($decl st proto_lst, $decl sn proto_lsnap) {
   $decl u   $set st.fdefs    ($call fdef_list.val (sn.fdefs))
   $decl v   $set st.wraps    ($call wrap_list.val (sn.wraps))
   $decl w   $set st.wpends   ($call wrap_list.val (sn.wpends))
+  $decl xu  $set st.mxlog    ($call mx_undo ($call mx_val (st.modix),
+                $call mods_list.val (st.mxlog), $call isub ($call P.ival (st.nmxlog), sn.nmxlog)))
+  $decl xn  $set st.nmxlog   sn.nmxlog
+  $decl xc  $call mx_clear ($call mx_val (st.modix), sn.nmods, $call P.ival (st.nmods))
   $decl x   $set st.modix    ($call mx_val (sn.modix))
   $decl y   $set st.tyix     ($call IR.tval_trie (sn.tyix))
   $decl z   $set st.fnmemo   ($call fnm_list.val (sn.fnmemo))
@@ -1863,7 +1919,7 @@ $decl fresh_mod_ic $func ($decl st proto_lst, $decl ps mprops.node, $decl en ben
   $decl me  $call mod_ent_g (i, ps, mdones.nil, en, bs, pt, pe, fl, no_mrec, ic, dx_empty, bf,
                 sh, $call mix_of (ps))
   $decl m   $set st.mods ($call mods_list.cons (me, $call eval_mods (st.mods)))
-  $decl x   $set st.modix ($call mx_put ($call mx_val (st.modix), i, 0, me))
+  $decl x   $call mx_set (st, i, me)
   $decl ret i
 }.ret
 
@@ -1884,7 +1940,7 @@ $decl fresh_mod_gen $func ($decl st proto_lst, $decl ps mprops.node, $decl en be
                $call P.sval (st.isctx), dx_empty, $call P.sval (st.bfile),
                $call shadows_of (st, ps), $call mix_of (ps))
   $decl m   $set st.mods ($call mods_list.cons (me, $call eval_mods (st.mods)))
-  $decl x   $set st.modix ($call mx_put ($call mx_val (st.modix), i, 0, me))
+  $decl x   $call mx_set (st, i, me)
   $decl ret i
 }.ret
 

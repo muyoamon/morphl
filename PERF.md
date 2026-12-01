@@ -4477,3 +4477,23 @@ Wall times interleaved four times each looked ~5% slower (4.52–4.82s against 4
 instruction and cycle counts are equal, so it was noise. The first cut truncated by walking
 both tries whole at each of the 1,970 restores, and `trie_items` led its profile at 4.3%; a
 restore now visits only the buckets of the entries it drops.
+
+## `modix` written in place, updates logged: 569 MB → 557 MB, and what a new list type costs (2026-12-01)
+
+Lowering's module index by id is updated as well as added to, so a rollback needs the entries
+an update replaced. A write now goes in place (a branch's children are cells), an update logs
+the entry it replaced, and `put_snap` writes the logged entries back and clears the ids
+registered since (RECLAIM.md, step 3). From the repository, relative path:
+
+| compiler, source | peak | cycles (3 runs) |
+|---|---|---|
+| previous, previous | 569 MB | |
+| previous, this change | 570 MB | 14.13–14.18 billion |
+| new, this change | **557 MB** | 14.08–14.20 billion |
+
+The first version logged `{id, leaf}` pairs in a list type of their own. It saved 17 MB at run
+time, and the list type alone cost the self-emit 12 MB more to compile (569 → 581 MB with the
+old compiler on the committed source plus that one `$specialize` and a global of it). The
+leaf holds a module entry, a large type, and a list specialisation over one costs lowering
+that much: the same effect as `slist.keep`'s 21 MB above. A change to the compiler's own data
+structures is measured on its input as well as its output.

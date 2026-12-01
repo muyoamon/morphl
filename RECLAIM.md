@@ -301,4 +301,15 @@ above are the same file, edited.
    (17.11 billion against 17.13). The first cut walked the whole of both tries at each of
    the 1,970 restores, which put `trie_items` at the top of the profile; a restore now
    visits only the buckets of the entries it drops.
+   **`modix`** (2026-12-01): written in place, updates logged. Its entries are *updated*
+   (`save_mod` replaces a module's entry), so numbering alone cannot roll it back. A
+   branch's children are cells and a write replaces the leaf for its id; an update logs
+   the entry it replaced on `st.mxlog` (`mods_list`), and `put_snap` writes back the
+   updates logged since its snapshot, newest first (`mx_undo`), then clears the ids
+   registered since, which `nmods` says (`mx_clear`). A self-emit peaks at **557 MB
+   against 569** (−12 MB), cycles equal.
+   - **The log reuses `mods_list` on purpose.** A list type of its own (`{id, leaf}`)
+     saved more at run time (17 MB) but cost 12 MB of compiling, as `slist.keep` did: a
+     new list specialisation over a large type costs a self-emit about that much, since
+     the compiler compiles itself. Logging the old entry costs a copy of it per update.
 
