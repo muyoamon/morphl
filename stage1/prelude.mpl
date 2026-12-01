@@ -263,8 +263,9 @@ $decl scratch {
 $decl allocator scratch
 
 // `list` drawn from the scratch arena: the same members, and `heap` "scratch". `rev_free` and
-// `free` give nothing back, since `release` does; `keep` is the list copied to the root —
-// the cells, not the elements — for a list that must outlive its mark.
+// `free` give nothing back, since `release` does. A list that must outlive its mark is copied
+// to a root list where it is needed (`I.root_list`). Not here: a `$specialize list T` inside
+// every instance cost a self-emit 21 MB of its own compiling, whether anything copied or not.
 $decl slist $template T {
   $prop nil  { $prop tag "nil" }
   $prop node $union (nil, { $prop tag "cons"  $prop heap "scratch"  $decl head T
@@ -291,11 +292,5 @@ $decl slist $template T {
     $case {$prop tag "cons"}
       $if ($call eq_int (i, 0)) xs.head ($call nth (xs.tail, $call sub (i, 1))),
     $case xs ($call panic ("nth: index out of range"))
-  )
-  $prop root $specialize list T
-  $prop keep $func ($decl xs node) $call keep_to ($call reverse (xs, nil), root.nil)
-  $prop keep_to $func ($decl xs node, $decl acc root.node) $match xs (
-    $case {$prop tag "cons"} $call keep_to (xs.tail, $call root.cons (xs.head, acc)),
-    $case xs acc
   )
 }

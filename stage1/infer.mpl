@@ -472,7 +472,7 @@ $decl tmpl_rec $func ($decl i 0, $decl gs strs.node, $decl bd Pa.proto_node, $de
   $call tmpl_rec_c (i, gs, bd, en, fl, Pa.ctgs.nil)
 
 $decl proto_tmpl $call tmpl_rec (0, strs.nil, Pa.proto_node, env.nil, "")
-$decl tmpl_list  $specialize P.list proto_tmpl
+$decl tmpl_list  $specialize P.slist proto_tmpl
 
 // §4.9: "Typing is memoized per **argument type**."
 // `rch`: whether typing the body reached an in-progress entry (`cx.sreach`), so that its
@@ -482,14 +482,14 @@ $decl memo_ent   $func ($decl k "", $decl t T.proto_ty, $decl r P.boolean) {
   $decl key k  $decl ty t  $decl rch r
 }
 $decl proto_memo $call memo_ent ("", T.t_bot)
-$decl memo_list  $specialize P.list proto_memo
+$decl memo_list  $specialize P.slist proto_memo
 
 // The keys typing a specialisation's body handed lowering (`ualloc`), by its memo key. A
 // memo hit hands them on again while the interface cache is on (`skey_hit`), so what a
 // module records (`load_go`) holds every key its typing reached, whichever module typed the
 // body first — a stored module's keys must not depend on what was memoised before it.
 $decl skey_ent  $func ($decl k "", $decl ks strs.node) { $decl key k  $decl keys $alloc ks }
-$decl skey_list $specialize P.list ($call skey_ent ("", strs.nil))
+$decl skey_list $specialize P.slist ($call skey_ent ("", strs.nil))
 $decl skey_find $func ($decl xs skey_list.node, $decl k "") $match xs (
   $case {$prop tag "cons"}
     $if ($call eq_str (xs.head.key, k)) ($call strs.val (xs.head.keys))
@@ -504,7 +504,7 @@ $decl keys_cat $func ($decl xs strs.node, $decl ys strs.node)
 // typed (`$traitsof ($specialize seq T)` inside `seq`) is answered by the trait placeholder
 // `rt`, recorded against the memo's placeholder `ph`; `specialize_at` closes it.
 $decl st_pair  $func ($decl p 0, $decl r 0) { $decl ph p  $decl rt r }
-$decl st_pairs $specialize P.list ($call st_pair (0, 0))
+$decl st_pairs $specialize P.slist ($call st_pair (0, 0))
 
 // §4.14: "**Loaded once.** All imports of the same resolved file yield the same
 // block", and "**Cycles are an error.**" `state` is "loading" while a module is
@@ -521,12 +521,12 @@ $decl mod_ent_h $func ($decl k "", $decl st "", $decl t T.proto_ty, $decl h 0)
 $decl mod_ent $func ($decl k "", $decl st "", $decl t T.proto_ty)
   $call mod_ent_h (k, st, t, 0)
 $decl proto_mod $call mod_ent ("", "", T.t_bot)
-$decl mod_list  $specialize P.list proto_mod
+$decl mod_list  $specialize P.slist proto_mod
 
 // §4.11 + §5.5: a `$fwd` name and the placeholder standing for its result.
 $decl fwd_ent   $func ($decl n "", $decl i 0) { $decl name n  $decl id i }
 $decl proto_fwd $call fwd_ent ("", 0)
-$decl fwd_list  $specialize P.list proto_fwd
+$decl fwd_list  $specialize P.slist proto_fwd
 
 // §4.16 rule 2 asks "which `$func` literal did this value come from", so what a
 // `$decl` of a literal records is the **literal**, not a verdict about it. The
@@ -535,7 +535,7 @@ $decl fwd_list  $specialize P.list proto_fwd
 $decl fnlit_ent   $func ($decl n "", $decl l Pa.proto_node, $decl en env.node, $decl i 0)
   { $decl name n  $decl lit l  $decl env en  $decl id i }
 $decl proto_fnlit $call fnlit_ent ("", Pa.proto_node)
-$decl fnlit_list  $specialize P.list proto_fnlit
+$decl fnlit_list  $specialize P.slist proto_fnlit
 
 $decl find_fnlit $func ($decl xs fnlit_list.node, $decl nm "") $match xs (
   $case {$prop tag "cons"}
@@ -571,11 +571,11 @@ $decl find_fnlit_id $func ($decl xs fnlit_list.node, $decl i 0) $match xs (
 // a hidden `$d:<name>` entry whose type carries the identity (`bind_dfr`).
 $decl dfr_ent   $func ($decl i 0, $decl k 0, $decl n "") { $decl id i  $decl need k  $decl name n }
 $decl proto_dfr $call dfr_ent (0, 0, "")
-$decl dfr_list  $specialize P.list proto_dfr
+$decl dfr_list  $specialize P.slist proto_dfr
 // A prototype member's refused read (`gprotos`): the prop's identity and the diagnostic.
 $decl gp_ent   $func ($decl i 0, $decl dg Pa.proto_diag) { $decl id i  $decl d dg }
 $decl proto_gp $call gp_ent (-1, Pa.proto_diag)
-$decl gp_list  $specialize P.list proto_gp
+$decl gp_list  $specialize P.slist proto_gp
 $decl find_gp $func ($decl xs gp_list.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
     $if ($call eq_int (xs.head.id, i)) xs.head ($call find_gp ($call gp_list.val (xs.tail), i)),
@@ -600,13 +600,13 @@ $decl find_fwd $func ($decl xs fwd_list.node, $decl nm "") $match xs (
 $decl def_ent $func ($decl l 0, $decl c 0, $decl m "", $decl a T.proto_ty, $decl b T.proto_ty)
   { $decl line l  $decl col c  $decl msg m  $decl sub a  $decl sup b }
 $decl proto_def $call def_ent (0, 0, "", T.t_bot, T.t_bot)
-$decl def_list  $specialize P.list proto_def
+$decl def_list  $specialize P.slist proto_def
 
 
 // One equation of the system: this placeholder resolves to this type.
 $decl res_ent   $func ($decl i 0, $decl t T.proto_ty) { $decl id i  $decl ty t }
 $decl proto_res $call res_ent (0, T.t_bot)
-$decl res_list  $specialize P.list proto_res
+$decl res_list  $specialize P.slist proto_res
 
 // -------------------------------------------------------------------- context
 
@@ -618,20 +618,20 @@ $decl res_list  $specialize P.list proto_res
 $decl fframe       $func ($decl fs 0, $decl fd 0, $decl fk "")
   { $decl ser fs  $decl depth fd  $decl key fk }
 $decl proto_fframe $call fframe (0, 0, "")
-$decl fframes      $specialize P.list proto_fframe
+$decl fframes      $specialize P.slist proto_fframe
 
 $decl pesc_ent $func ($decl pid 0, $decl pi 0, $decl px Pa.proto_node, $decl pr T.proto_ty,
     $decl pw T.proto_ty, $decl po 0, $decl pk fframes.node, $decl pe env.node)
   { $decl id pid  $decl i pi  $decl x px  $decl raw pr  $decl want pw  $decl own po  $decl stk pk
     $decl env pe }
 $decl proto_pesc $call pesc_ent (0, 0, Pa.proto_node, T.t_bot, T.t_bot, 0, fframes.nil, env.nil)
-$decl pesc_list  $specialize P.list proto_pesc
+$decl pesc_list  $specialize P.slist proto_pesc
 
 // A parameter found to escape after its function had already closed: its key and index,
 // for the next typing of the block to fold in (`func_close`, `infer_block`).
 $decl hint_ent   $func ($decl hk "", $decl hj 0) { $decl key hk  $decl j hj }
 $decl proto_hint $call hint_ent ("", 0)
-$decl hint_list  $specialize P.list proto_hint
+$decl hint_list  $specialize P.slist proto_hint
 
 $decl ctx $func () {
   $decl next   $mut $alloc 1
@@ -1410,9 +1410,14 @@ $decl root_env0
     "err", t_err), "none", t_none)
 // Indexed (`ix_after`): every environment extends it, and most names a body reads are its.
 $decl root_env $call ix_after (root_env0)
-// The same as a root list, once, for what outlives a typing: lowering's root block
+// The same as a root list, copied once, for what outlives a typing: lowering's root block
 // (`L.prims_from`), which a `binding` is the shape of a `T.field` for.
-$decl root_list $call env.keep (root_env)
+$decl root_fields $specialize P.list proto_binding
+$decl keep_env $func ($decl xs env.node, $decl acc root_fields.node) $match xs (
+  $case {$prop tag "cons"} $call keep_env (xs.tail, $call root_fields.cons (xs.head, acc)),
+  $case xs $call root_fields.reverse (acc, root_fields.nil)
+)
+$decl root_list $call keep_env (root_env, root_fields.nil)
 
 // A name that is the root block's own binding where it is read: the first binding a walk meets
 // lies in the root's part of the environment, which every environment extends (counted from
@@ -2415,7 +2420,7 @@ $decl placed_at $func ($decl cx proto_ctx, $decl n Pa.proto_node)
 // place this activation made.
 $decl own_ent   $func ($decl n "", $decl o P.boolean) { $decl name n  $decl own o }
 $decl proto_own $call own_ent ("", false)
-$decl owns      $specialize P.list proto_own
+$decl owns      $specialize P.slist proto_own
 
 $decl own_of_name $func ($decl e owns.node, $decl n "") $match e (
   $case {$prop tag "cons"}

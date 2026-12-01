@@ -270,4 +270,23 @@ above are the same file, edited.
    server's and `tests/std`'s C, and the self-emit with `-g`, are the old compiler's.
 3. **Widen by measurement**: inference's remaining families and tries, then lowering's and
    emit's scopes, each change measured.
+   **Inference's other lists** (2026-12-01): the 15 families only a typing holds
+   (`tmpl_list`, `memo_list`, `skey_list`, `st_pairs`, `mod_list`, `fwd_list`, `fnlit_list`,
+   `dfr_list`, `gp_list`, `def_list`, `res_list`, `fframes`, `pesc_list`, `hint_list`,
+   `owns`) are `slist`s; the checker reported no crossing. The index's two families stay
+   on the root (`ixtab` outlives a typing, and `ix_release` frees them), as does `strs`,
+   which inference hands out. A self-emit peaks at **598 MB against 604** (−6 MB), time
+   level: these lists hold little.
+   - **What it found is a cost of the template itself.** Moved as first written, the
+     same change peaked at 619 MB: the new source cost the old compiler 22 MB more to
+     compile. `slist` held `$prop root $specialize list T` for `keep`, so each new
+     instance instantiated a root list too. Without it the same source costs 1 MB more.
+     `keep` is gone; a copy is written where it is needed (`I.root_list`'s `keep_env`).
+   - **Measure from the repository with a relative path.** The same compiler on the
+     same source peaked at 603 MB from `stage1/mplc.mpl` and 630 MB from a long absolute
+     path, since site keys hold the file's name.
+   - **Most of inference's 126 MB of list cells is not here.** It is the type language's
+     rebuilt lists (`remap_tys`, `shty_tys`, `with_goal`, `props_insert`), key strings'
+     `strs` and the AST's. Types live in `types.mpl`'s class tables for the run, so their
+     lists are the root's, even though a rebuilt list that is never interned is garbage.
 

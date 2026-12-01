@@ -4399,3 +4399,22 @@ root copy made once (`I.root_list`).
 
 The leak table's `infer.bind` was 24 MB, so other environment cells account for the rest;
 they were not attributed separately. Bump allocation costs nothing measurable: time is level.
+
+## Inference's other lists from the scratch arena: 604 MB → 598 MB, and what `slist.keep` cost (2026-12-01)
+
+Fifteen more inference list families, the ones only a typing holds, moved to `P.slist`
+(RECLAIM.md step 3). Measured from the repository (`stage1/mplc.mpl`, relative: the same run
+from a long absolute path peaks 27 MB higher, since site keys hold the path), 2–3 runs each:
+
+| compiler, source | peak | time |
+|---|---|---|
+| previous, previous | 603–604 MB | 4.48–4.69s |
+| previous, the families moved, `slist` with `keep` | 625 MB | 5.18–5.20s |
+| new, the same | 619 MB | 4.73–5.19s |
+| previous, the families moved, `slist` without `keep` | 604 MB | 4.47–4.57s |
+| new, the same | **598 MB** | 4.74–4.86s |
+
+`slist.keep` read `$prop root $specialize list T`, so every `slist` instance specialised a
+root list as well, and those fifteen cost 21 MB of compiling whether or not anything copied.
+It is gone. What the families held is 6 MB; inference's list cells are mostly elsewhere: the
+type language's rebuilt lists, `strs`, the AST.
