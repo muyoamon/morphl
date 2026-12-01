@@ -460,6 +460,9 @@ pub fn build(b: *std.Build) void {
         // The prelude's `list.rev_free` and `free`, the compiler's first freeing (BOOTSTRAP
         // §0.3): a million cells given back, under the cap below. Stage 0 has no raw memory.
         .{ .src = "stage1/fixtures/list_rev_free.mpl", .want = "2000100\n", .stage0 = false },
+        // The prelude's scratch arena and `slist` (RECLAIM.md step 3): nested marks
+        // released, and a list kept past its mark; 1.8 million cells under the cap below.
+        .{ .src = "stage1/fixtures/scratch_list.mpl", .want = "2400000\n", .stage0 = false },
         // An alias of a marker-typed intrinsic is the intrinsic, a module's included.
         .{ .src = "stage1/fixtures/ffi_alias.mpl", .want = "185\n", .stage0 = false },
         // §4.16 with a C prototype in the symbol: libc bound directly, an `int` result
@@ -537,11 +540,12 @@ pub fn build(b: *std.Build) void {
                 test_step.dependOn(&arun.step);
 
                 // §7.6's point, measured: `frame.mpl`'s 2,000,000 cells fit in one local and
-                // `alloc_free.mpl`'s and `list_rev_free.mpl`'s million are each released, so
-                // all three run in a cap that the cells they make, unreleased, could not meet.
+                // `alloc_free.mpl`'s, `list_rev_free.mpl`'s and `scratch_list.mpl`'s cells are
+                // each released, so all four run in a cap that the cells they make, unreleased, could not meet.
                 if (std.mem.eql(u8, fixture.src, "stage1/fixtures/frame.mpl") or
                     std.mem.eql(u8, fixture.src, "stage1/fixtures/alloc_free.mpl") or
-                    std.mem.eql(u8, fixture.src, "stage1/fixtures/list_rev_free.mpl"))
+                    std.mem.eql(u8, fixture.src, "stage1/fixtures/list_rev_free.mpl") or
+                    std.mem.eql(u8, fixture.src, "stage1/fixtures/scratch_list.mpl"))
                 {
                     const capped = b.addSystemCommand(&.{ "sh", "-c", "ulimit -v 20000; exec \"$0\"" });
                     capped.addFileArg(bin);

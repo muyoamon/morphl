@@ -67,12 +67,20 @@ $decl list $template T {
   // is built with `$alloc`, while one built and consumed inside a single scope
   // may use `$new`". A list is the type a function hands back, so its tail has
   // to outlive the frame that consed it.
-  $prop node $union (nil, { $prop tag "cons"  $decl head T  $decl tail $alloc node })
+  //
+  // `heap` says which allocator a cell is from: `slist`'s, below, are "scratch". §5.1 lets a
+  // block with an extra prop pass for one without, so both sides carry it, with different
+  // values, and the two lists are unrelated types: a scratch list cannot be stored where a
+  // root one is expected. Props have no layout, so it costs nothing at run time.
+  $prop node $union (nil, { $prop tag "cons"  $prop heap "root"  $decl head T
+                            $decl tail $alloc node })
 
   // `$new t` copies one cell, not the list: everything below the tail is
   // already behind the pointer that cell holds (§4.2). One allocation per cons,
   // which is what a linked list costs anywhere.
-  $prop cons $func ($decl h T, $decl t node) { $prop tag "cons"  $decl head h  $decl tail $alloc t }
+  $prop cons $func ($decl h T, $decl t node) {
+    $prop tag "cons"  $prop heap "root"  $decl head h  $decl tail $alloc t
+  }
 
   // Reading a list out of storage, for the same reason `ival`/`sval` exist:
   // §5.4 makes a reference transparent only where a value is expected.
@@ -184,3 +192,110 @@ $decl dirname $func ($decl p "") {
   $decl i   $call last_slash (p, 0, -1)
   $decl ret $if ($call lt (i, 0)) "" ($call slice (p, 0, i))
 }.ret
+
+// The scratch arena and the lists drawn from it (RECLAIM.md, step 3). §7.6 resolves
+// `allocator` where `$alloc` is *written*, so every `$alloc` below `$decl allocator scratch`
+// is the arena's, whoever calls the function holding it: `slist`'s cells, whoever conses.
+// Everything above it, `list` included, is the root's. Nothing may follow it here that
+// should not be scratch.
+//
+// A bump arena in chunks of `sc_chunk` bytes from the root; `free` gives nothing back.
+// `mark ()` answers where it stands and seals the chunk it is in, so what is allocated
+// after it is in chunks of its own; `release (m)` frees those chunks and puts the arena
+// back where `m` found it. Marks nest. Releasing is the author's word (§7.6): nothing may
+// hold a scratch value made after `m` once `m` is released — the type of anything that
+// outlives it says whether it can — and ASan reports a read of one, since the chunks are
+// freed and not reused. Its state is top-level cells, made from the root above the
+// `$decl`.
+$decl raw_alloc  $primitives.raw_alloc
+$decl sc_chunk   65536
+$decl sc_ck      $func ($decl b 0, $decl e 0) { $decl base b  $decl lim e }
+$decl sc_cks     $specialize list ($call sc_ck (0, 0))
+$decl sc_chunks  $mut $alloc sc_cks.node
+$decl sc_n       $mut $alloc 0
+$decl sc_top     $mut $alloc 0
+$decl sc_end     $mut $alloc 0
+$decl sc_mark    $func ($decl n 0, $decl t 0, $decl e 0) { $decl n0 n  $decl top t  $decl lim e }
+$decl proto_mark $call sc_mark (0, 0, 0)
+// A chunk for `sz` bytes at least, made the current one, answering its base.
+$decl sc_open $func ($decl sz 0) {
+  $decl n   $if ($call lt (sc_chunk, sz)) sz sc_chunk
+  $decl b   $call raw_alloc (n)
+  $decl ok  $if ($call eq_int (b, 0)) ($call panic ("scratch: out of memory")) 0
+  $decl c   $set sc_chunks ($call sc_cks.cons ($call sc_ck (b, $call add (b, n)),
+                $call sc_cks.val (sc_chunks)))
+  $decl k   $set sc_n ($call add ($call ival (sc_n), 1))
+  $decl e   $set sc_end ($call add (b, n))
+  $decl ret b
+}.ret
+// Chunks given back, newest first, until `n` are left: each chunk, and the list cell
+// holding the next, read out of its storage before it goes (`list.rev_free_at`'s way).
+$fwd sc_drop_at
+$decl sc_drop $func ($decl xs sc_cks.node, $decl k 0, $decl n 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lt (n, k))
+        ($do ($call raw_free (xs.head.base))
+             ($call sc_drop_at ($call sc_cks.val (xs.tail), $call box_ptr (xs.tail), k, n)))
+        xs,
+  $case xs xs
+)
+$decl sc_drop_at $func ($decl xs sc_cks.node, $decl a 0, $decl k 0, $decl n 0)
+  $do ($call raw_free (a)) ($call sc_drop (xs, $call sub (k, 1), n))
+$decl scratch {
+  $prop alloc $func ($decl size 0) {
+    $decl sz  $call mul ($call div ($call add (size, 15), 16), 16)
+    $decl p0  $call ival (sc_top)
+    $decl p   $if ($call lt ($call ival (sc_end), $call add (p0, sz))) ($call sc_open (sz)) p0
+    $decl w   $set sc_top ($call add (p, sz))
+    $decl ret p
+  }.ret
+  $prop free    $func ($decl addr 0, $decl size 0) ()
+  $prop mark    $func () {
+    $decl ret $call sc_mark ($call ival (sc_n), $call ival (sc_top), $call ival (sc_end))
+    $decl s   $set sc_end $call ival (sc_top)
+  }.ret
+  $prop release $func ($decl m proto_mark) {
+    $decl k   $call ival (sc_n)
+    $decl xs  $set sc_chunks ($call sc_drop ($call sc_cks.val (sc_chunks), k, m.n0))
+    $decl w   $do ($set sc_n m.n0) ($do ($set sc_top m.top) ($set sc_end m.lim))
+  }.w
+}
+$decl allocator scratch
+
+// `list` drawn from the scratch arena: the same members, and `heap` "scratch". `rev_free` and
+// `free` give nothing back, since `release` does; `keep` is the list copied to the root —
+// the cells, not the elements — for a list that must outlive its mark.
+$decl slist $template T {
+  $prop nil  { $prop tag "nil" }
+  $prop node $union (nil, { $prop tag "cons"  $prop heap "scratch"  $decl head T
+                            $decl tail $alloc node })
+  $prop cons $func ($decl h T, $decl t node) {
+    $prop tag "cons"  $prop heap "scratch"  $decl head h  $decl tail $alloc t
+  }
+  $prop val $func ($decl xs node) xs
+  $prop is_nil $func ($decl xs node) $match xs (
+    $case {$prop tag "cons"} false,
+    $case xs true
+  )
+  $prop length $func ($decl xs node, $decl acc 0) $match xs (
+    $case {$prop tag "cons"} $call length (xs.tail, $call add (acc, 1)),
+    $case xs acc
+  )
+  $prop reverse $func ($decl xs node, $decl acc node) $match xs (
+    $case {$prop tag "cons"} $call reverse (xs.tail, $call cons (xs.head, acc)),
+    $case xs acc
+  )
+  $prop rev_free $func ($decl xs node, $decl acc node) $call reverse (xs, acc)
+  $prop free     $func ($decl xs node) ()
+  $prop nth $func ($decl xs node, $decl i 0) $match xs (
+    $case {$prop tag "cons"}
+      $if ($call eq_int (i, 0)) xs.head ($call nth (xs.tail, $call sub (i, 1))),
+    $case xs ($call panic ("nth: index out of range"))
+  )
+  $prop root $specialize list T
+  $prop keep $func ($decl xs node) $call keep_to ($call reverse (xs, nil), root.nil)
+  $prop keep_to $func ($decl xs node, $decl acc root.node) $match xs (
+    $case {$prop tag "cons"} $call keep_to (xs.tail, $call root.cons (xs.head, acc)),
+    $case xs acc
+  )
+}

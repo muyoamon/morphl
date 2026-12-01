@@ -240,6 +240,19 @@ above are the same file, edited.
    with nothing using them. Every list struct is renamed, and nothing else in the emitted
    C may change. Add a fixture for mark/release nesting and an ASan fixture for a read
    after release.
+   **Done** (2026-11-30): `P.scratch` (`alloc`, `free`, `mark`, `release`) over 64 KB
+   chunks, `$decl allocator scratch` at the prelude's end, and `P.slist` after it, whose
+   `keep` copies a list's cells to the root (`slist.root`). A mark seals its chunk, so
+   everything after it is in chunks `release` frees rather than reuses, which is what lets
+   ASan see a read after release. The seed differs from the old one's only in names, in
+   the prelude's new members and in the prelude's module record, which each importer
+   builds and which grew from 25 members to 41 (+36 KB of C). A self-emit now peaks at
+   630 MB against 622, and the old compiler peaks at 630 MB on the new source too, so the
+   8 MB is the larger input, not the change in the compiler.
+   `stage1/fixtures/scratch_list.mpl` (2400000) nests marks, keeps a list past its mark
+   and makes 1.8 million cells under the 20 MB cap, where it runs out of memory if
+   `release` gives nothing back. The read after release is not a fixture: an ASan
+   failure is not an answer `test-asan` can check. It was shown by the probe instead.
 2. **One family in inference.** Move the environment entries (`infer.bind`, 24 MB) and the
    lists they use to `slist`, mark at `infer_ok`'s start and release at its end. Resolve
    each crossing the checker reports. Measure the peak, and check the output is
