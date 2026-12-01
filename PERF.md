@@ -4519,3 +4519,18 @@ rollback takes back what was numbered since its snapshot in the modules logged s
 
 The previous compiler peaks at 557 MB on the new source too, so the change costs no
 compiling. From the start of this work, a self-emit has gone from 669 MB to 520 MB, −22%.
+
+## Rejected: filling the environment index and member trie in place (2026-12-01)
+
+The leak attribution above charged `pt_branch`/`pt_leaf`/`pt_add` 14 MB and `mp_branch` 8 MB of
+lowering's garbage, and both tries were built a path copy per entry. Neither is restored by
+`put_snap`: an index is filled once (`with_index`, on top of the previous one, `ix_base`) and
+`mix_of` from empty. So each branch was given its fill's generation and a fill wrote its own
+branches in place, copying only an older, shared one (inference's index, e8c76a9).
+
+It reached a fixed point with every output unchanged, and saved almost nothing: allocation
+inside `with_index` went 10.9 → 9.7 MB over its 2,338 calls and inside `mix_of` 5.8 → 4.6 MB
+over 2,337, 2 MB of the 990 MB a self-emit allocates; the peak stayed at 520 MB and
+instructions fell 0.3%. The tries' garbage is not the intermediate copies but whole indexes,
+garbage once the environment or module holding them is done with, and a fill's entries,
+which are its data. Not landed.
