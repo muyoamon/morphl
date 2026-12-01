@@ -84,91 +84,91 @@ $decl main $func () {
   $decl r   $call T.suite ()
   $decl bob $call mk (1, "bob")
   $decl zed $call mk (0, "zed")
-  $decl c1  $call r.expect_all ("eq compares every field",
-                $array ($call ada.eq ($call mk (1, "ada")),
-                        $call C.not ($call ada.eq (bob)),
-                        $call C.not ($call ada.eq ($call mk (2, "ada")))))
-  $decl c2  $call r.expect_all ("C.equal takes the derived eq",
-                $array ($call C.equal (bob, $call mk (1, "bob")),
-                        $call C.not ($call C.equal (ada, zed))))
-  $decl c3  $call r.expect_all ("lt is lexicographic in field order",
-                $array ($call ada.lt (bob),
-                        $call zed.lt (ada),
-                        $call C.not ($call bob.lt (ada)),
-                        $call C.not ($call ada.lt ($call mk (1, "ada")))))
-  $decl c4  $call r.expect_all ("C.less and C.max_ord take the derived lt",
-                $array ($call C.less (zed, bob),
-                        $call eq (($call C.max_ord (ada, bob)).name, "bob")))
+  $call r.expect_all ("eq compares every field",
+      $array ($call ada.eq ($call mk (1, "ada")),
+              $call C.not ($call ada.eq (bob)),
+              $call C.not ($call ada.eq ($call mk (2, "ada")))))
+  $call r.expect_all ("C.equal takes the derived eq",
+      $array ($call C.equal (bob, $call mk (1, "bob")),
+              $call C.not ($call C.equal (ada, zed))))
+  $call r.expect_all ("lt is lexicographic in field order",
+      $array ($call ada.lt (bob),
+              $call zed.lt (ada),
+              $call C.not ($call bob.lt (ada)),
+              $call C.not ($call ada.lt ($call mk (1, "ada")))))
+  $call r.expect_all ("C.less and C.max_ord take the derived lt",
+      $array ($call C.less (zed, bob),
+              $call eq (($call C.max_ord (ada, bob)).name, "bob")))
   $decl xs  $call ($call ($call ($call ws.empty ()).push (bob)).push (ada)).push (zed)
-  $decl c5  $call r.expect_eq ("Q.sort sorts by it",
-                $call names ($call Q.sort (xs)), "zedadabob")
-  $decl c6  $call r.expect_eq ("show writes the fields, a Str quoted",
-                $call F.render (ada), "{x = 1, name = \"ada\"}")
+  $call r.expect_eq ("Q.sort sorts by it",
+      $call names ($call Q.sort (xs)), "zedadabob")
+  $call r.expect_eq ("show writes the fields, a Str quoted",
+      $call F.render (ada), "{x = 1, name = \"ada\"}")
   $decl p   $call pair (ada, bob)
-  $decl c7  $call r.expect_all ("a nested derived block, by its own members",
-                $array ($call p.eq ($call pair ($call mk (1, "ada"), bob)),
-                        $call C.not ($call p.eq ($call pair (bob, ada))),
-                        $call p.lt ($call pair (bob, ada)),
-                        $call eq ($call F.render (p),
-                            "{first = {x = 1, name = \"ada\"}, second = {x = 1, name = \"bob\"}}")))
+  $call r.expect_all ("a nested derived block, by its own members",
+      $array ($call p.eq ($call pair ($call mk (1, "ada"), bob)),
+              $call C.not ($call p.eq ($call pair (bob, ada))),
+              $call p.lt ($call pair (bob, ada)),
+              $call eq ($call F.render (p),
+                  "{first = {x = 1, name = \"ada\"}, second = {x = 1, name = \"bob\"}}")))
   $decl k1  $call cell (5)
   $decl k2  $call cell (5)
-  $decl c8  $call r.expect_all ("storage by what it holds",
-                $array ($call k1.eq (k2), $call eq ($call F.render (k1), "{k = 5}")))
+  $call r.expect_all ("storage by what it holds",
+      $array ($call k1.eq (k2), $call eq ($call F.render (k1), "{k = 5}")))
   $decl s   $set k2.k 6
-  $decl c9  $call r.expect ("...which a $set changes", $call C.not ($call k1.eq (k2)))
-  $decl c10 $call r.expect_all ("a top-level block",
-                $array ($call point.eq (point),
-                        $call eq ($call F.render (point), "{x = 3, y = 4}")))
-  $decl c11 $call r.expect_all ("no fields: equal, not less, {}",
-                $array ($call C.bval ($call nothing.eq (nothing)),
-                        $call C.not ($call nothing.lt (nothing)),
-                        $call eq ($call F.render (nothing), "{}")))
+  $call r.expect ("...which a $set changes", $call C.not ($call k1.eq (k2)))
+  $call r.expect_all ("a top-level block",
+      $array ($call point.eq (point),
+              $call eq ($call F.render (point), "{x = 3, y = 4}")))
+  $call r.expect_all ("no fields: equal, not less, {}",
+      $array ($call C.bval ($call nothing.eq (nothing)),
+              $call C.not ($call nothing.lt (nothing)),
+              $call eq ($call F.render (nothing), "{}")))
   $decl r23 $call rect (2, 3)
-  $decl c12 $call r.expect_all ("a union: the same member by its fields, any other unequal",
-                $array ($call r23.eq ($call rect (2, 3)),
-                        $call C.not ($call r23.eq ($call rect (2, 4))),
-                        $call C.not ($call C.equal ($call circ (2), r23)),
-                        $call C.equal ($call sh (none), $call sh (none))))
+  $call r.expect_all ("a union: the same member by its fields, any other unequal",
+      $array ($call r23.eq ($call rect (2, 3)),
+              $call C.not ($call r23.eq ($call rect (2, 4))),
+              $call C.not ($call C.equal ($call circ (2), r23)),
+              $call C.equal ($call sh (none), $call sh (none))))
   $decl r20 $call rect (2, 0)
   $decl c1o $call circ (1)
-  $decl c13 $call r.expect_all ("...ordered by written member, then fields",
-                $array ($call C.less ($call sh (none), $call circ (9)),
-                        $call C.less ($call circ (9), $call rect (0, 0)),
-                        $call C.less ($call rect (1, 9), r20),
-                        $call C.not ($call r20.lt (c1o)),
-                        $call C.not ($call c1o.lt ($call circ (1)))))
+  $call r.expect_all ("...ordered by written member, then fields",
+      $array ($call C.less ($call sh (none), $call circ (9)),
+              $call C.less ($call circ (9), $call rect (0, 0)),
+              $call C.less ($call rect (1, 9), r20),
+              $call C.not ($call r20.lt (c1o)),
+              $call C.not ($call c1o.lt ($call circ (1)))))
   $decl us  $call ($call ($call ($call ($call shs.empty ()).push ($call rect (2, 3))).push (
                 $call sh (none))).push ($call circ (1))).push ($call rect (1, 9))
-  $decl c14 $call r.expect_eq ("...which Q.sort sorts by",
-                $call drawn ($call Q.sort (us)), "none, circle {r = 1}, rect {w = 1, h = 9}, rect {w = 2, h = 3}")
-  $decl c15 $call r.expect_all ("...and written by its tag and fields, the tag alone with none",
-                $array ($call eq ($call F.render ($call sh (none)), "none"),
-                        $call eq ($call F.render ($call circ (4)), "circle {r = 4}")))
-  $decl c16 $call r.expect_all ("hash: equal values alike, the fields in order",
-                $array ($call eq ($call ada.hash (), $call ($call mk (1, "ada")).hash ()),
-                        $call C.not ($call eq ($call ada.hash (), $call bob.hash ())),
-                        $call C.not ($call eq ($call ($call mk (1, "")).hash (),
-                                              $call ($call mk (0, "")).hash ()))))
+  $call r.expect_eq ("...which Q.sort sorts by",
+      $call drawn ($call Q.sort (us)), "none, circle {r = 1}, rect {w = 1, h = 9}, rect {w = 2, h = 3}")
+  $call r.expect_all ("...and written by its tag and fields, the tag alone with none",
+      $array ($call eq ($call F.render ($call sh (none)), "none"),
+              $call eq ($call F.render ($call circ (4)), "circle {r = 4}")))
+  $call r.expect_all ("hash: equal values alike, the fields in order",
+      $array ($call eq ($call ada.hash (), $call ($call mk (1, "ada")).hash ()),
+              $call C.not ($call eq ($call ada.hash (), $call bob.hash ())),
+              $call C.not ($call eq ($call ($call mk (1, "")).hash (),
+                                    $call ($call mk (0, "")).hash ()))))
   $decl m   $call by_name.new ($func ($decl k ada) $call k.hash (),
                 $func ($decl a ada, $decl b ada) $call a.eq (b))
   $decl p1  $call m.put (ada, 36)
   $decl p2  $call m.put (bob, 7)
   $decl p3  $call m.put ($call mk (1, "ada"), 37)
-  $decl c17 $call r.expect_all ("...which keys a hash map",
-                $array ($call eq ($call m.length (), 2),
-                        $call eq ($call or_m1 ($call m.get ($call mk (1, "ada"))), 37),
-                        $call eq ($call or_m1 ($call m.get (bob)), 7),
-                        $call eq ($call or_m1 ($call m.get (zed)), -1)))
+  $call r.expect_all ("...which keys a hash map",
+      $array ($call eq ($call m.length (), 2),
+              $call eq ($call or_m1 ($call m.get ($call mk (1, "ada"))), 37),
+              $call eq ($call or_m1 ($call m.get (bob)), 7),
+              $call eq ($call or_m1 ($call m.get (zed)), -1)))
   $decl n   $call by_shape.new ($func ($decl k ($call sh (none))) $call k.hash (),
                 $func ($decl a ($call sh (none)), $decl b ($call sh (none))) $call a.eq (b))
   $decl q1  $call n.put ($call sh (none), "none")
   $decl q2  $call n.put ($call circ (0), "circle")
   $decl q3  $call n.put ($call rect (0, 0), "rect")
-  $decl c18 $call r.expect_all ("...and a union's, from its member: no two members alike",
-                $array ($call eq ($call n.length (), 3),
-                        $call eq ($call or_no ($call n.get ($call circ (0))), "circle"),
-                        $call eq ($call or_no ($call n.get ($call sh (none))), "none"),
-                        $call eq ($call or_no ($call n.get ($call circ (1))), "-")))
+  $call r.expect_all ("...and a union's, from its member: no two members alike",
+      $array ($call eq ($call n.length (), 3),
+              $call eq ($call or_no ($call n.get ($call circ (0))), "circle"),
+              $call eq ($call or_no ($call n.get ($call sh (none))), "none"),
+              $call eq ($call or_no ($call n.get ($call circ (1))), "-")))
   $decl ret $call r.finish ()
 }.ret

@@ -21,55 +21,55 @@ $decl main $func () {
 
   // The environment.
   $decl u0  $call O.unset (var)
-  $decl c1  $call r.expect ("a variable not set is none", $call C.is_none ($call O.get (var)))
-  $decl c2  $call r.expect_eq ("get_or answers the default for it",
-                $call O.get_or (var, "dflt"), "dflt")
-  $decl c3  $call r.expect ("set answers ok", $call is_ok ($call O.set (var, "one")))
-  $decl c4  $call r.expect ("...and get reads it back", $call has_value ($call O.get (var), "one"))
+  $call r.expect ("a variable not set is none", $call C.is_none ($call O.get (var)))
+  $call r.expect_eq ("get_or answers the default for it",
+      $call O.get_or (var, "dflt"), "dflt")
+  $call r.expect ("set answers ok", $call is_ok ($call O.set (var, "one")))
+  $call r.expect ("...and get reads it back", $call has_value ($call O.get (var), "one"))
   $decl s2  $call O.set (var, "two \u{e9}")
-  $decl c5  $call r.expect ("set replaces, and keeps UTF-8",
-                $call has_value ($call O.get (var), "two \u{e9}"))
-  $decl c6  $call r.expect_all ("an empty value is set, not unset",
-                $array ($call is_ok ($call O.set (var, "")),
-                        $call has_value ($call O.get (var), "")))
-  $decl c7  $call r.expect ("unset answers ok", $call is_ok ($call O.unset (var)))
-  $decl c8  $call r.expect ("...and the variable is gone", $call C.is_none ($call O.get (var)))
-  $decl c9  $call r.expect ("unsetting what is not set is ok", $call is_ok ($call O.unset (var)))
-  $decl c10 $call r.expect ("a name holding = is EINVAL", $call err_is ($call O.set ("A=B", "x"), 22))
+  $call r.expect ("set replaces, and keeps UTF-8",
+      $call has_value ($call O.get (var), "two \u{e9}"))
+  $call r.expect_all ("an empty value is set, not unset",
+      $array ($call is_ok ($call O.set (var, "")),
+              $call has_value ($call O.get (var), "")))
+  $call r.expect ("unset answers ok", $call is_ok ($call O.unset (var)))
+  $call r.expect ("...and the variable is gone", $call C.is_none ($call O.get (var)))
+  $call r.expect ("unsetting what is not set is ok", $call is_ok ($call O.unset (var)))
+  $call r.expect ("a name holding = is EINVAL", $call err_is ($call O.set ("A=B", "x"), 22))
 
   // The clocks.
   $decl t0  $call O.mono ()
   $decl t1  $call O.mono ()
-  $decl c11 $call r.expect ("mono never goes back", $call C.not ($call lt (t1, t0)))
+  $call r.expect ("mono never goes back", $call C.not ($call lt (t1, t0)))
   $decl w0  $call O.mono ()
   $decl sl  $call O.sleep_ms (20)
   $decl w1  $call O.mono ()
-  $decl c12 $call r.expect ("sleep_ms (20) takes at least 20 ms",
-                $call C.not ($call lt ($call sub (w1, w0), 20000000)))
-  $decl c13 $call r.expect ("sleep_ms of 0 or less returns", $do ($call O.sleep_ms (-5)) true)
+  $call r.expect ("sleep_ms (20) takes at least 20 ms",
+      $call C.not ($call lt ($call sub (w1, w0), 20000000)))
+  $call r.expect ("sleep_ms of 0 or less returns", $do ($call O.sleep_ms (-5)) true)
   $decl nw  $call O.now ()
   // 2023-11-14, well before this was written.
-  $decl c14 $call r.expect_all ("now is after 2023 and its ns is under a second",
-                $array ($call lt (1700000000, nw.sec),
-                        $call C.not ($call lt (nw.ns, 0)),
-                        $call lt (nw.ns, 1000000000)))
+  $call r.expect_all ("now is after 2023 and its ns is under a second",
+      $array ($call lt (1700000000, nw.sec),
+              $call C.not ($call lt (nw.ns, 0)),
+              $call lt (nw.ns, 1000000000)))
 
   // The process.
-  $decl c15 $call r.expect ("pid is positive", $call lt (0, $call O.pid ()))
+  $call r.expect ("pid is positive", $call lt (0, $call O.pid ()))
   $decl home $call C.or_else ($call O.cwd (), "")
-  $decl c16 $call r.expect ("cwd is an absolute path", $call starts (home, "/"))
-  $decl c17 $call r.expect ("chdir answers ok", $call is_ok ($call O.chdir ("/")))
-  $decl c18 $call r.expect ("...and cwd follows it", $call has_value ($call O.cwd (), "/"))
-  $decl c19 $call r.expect ("chdir to a missing directory is ENOENT",
-                $call err_is ($call O.chdir ("/nonexistent/morphl/dir"), 2))
-  $decl c20 $call r.expect ("chdir back", $call is_ok ($call O.chdir (home)))
-  $decl c21 $call r.expect ("...and cwd is where it was", $call has_value ($call O.cwd (), home))
+  $call r.expect ("cwd is an absolute path", $call starts (home, "/"))
+  $call r.expect ("chdir answers ok", $call is_ok ($call O.chdir ("/")))
+  $call r.expect ("...and cwd follows it", $call has_value ($call O.cwd (), "/"))
+  $call r.expect ("chdir to a missing directory is ENOENT",
+      $call err_is ($call O.chdir ("/nonexistent/morphl/dir"), 2))
+  $call r.expect ("chdir back", $call is_ok ($call O.chdir (home)))
+  $call r.expect ("...and cwd is where it was", $call has_value ($call O.cwd (), home))
 
   // A cell holding 258 has 2 first exactly when the machine stores the low byte first.
   $decl cell $new 258
   $decl b0  $call $primitives.of_u8 ($call $primitives.unbox (
                 $call $primitives.box_ptr (cell), $primitives.u8))
-  $decl c22 $call r.expect ("little_endian agrees with a cell's first byte",
-                $if O.little_endian ($call eq (b0, 2)) ($call eq (b0, 0)))
+  $call r.expect ("little_endian agrees with a cell's first byte",
+      $if O.little_endian ($call eq (b0, 2)) ($call eq (b0, 0)))
   $decl ret $call r.finish ()
 }.ret

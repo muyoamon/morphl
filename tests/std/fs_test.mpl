@@ -50,32 +50,32 @@ $decl main $func () {
   $decl r   $call T.suite ()
 
   // Paths.
-  $decl c1  $call r.expect_all ("join puts a / between, and keeps an absolute second part",
-                $array ($call eq ($call F.join ("a", "b"), "a/b"),
-                        $call eq ($call F.join ("a/", "b"), "a/b"),
-                        $call eq ($call F.join ("a", "/b"), "/b"),
-                        $call eq ($call F.join ("", "b"), "b")))
-  $decl c2  $call r.expect_all ("base_name and dir_name",
-                $array ($call eq ($call F.base_name ("a/b/c.mpl"), "c.mpl"),
-                        $call eq ($call F.base_name ("a/b/"), "b"),
-                        $call eq ($call F.dir_name ("a/b/c"), "a/b"),
-                        $call eq ($call F.dir_name ("c"), "."),
-                        $call eq ($call F.dir_name ("/c"), "/")))
-  $decl c3  $call r.expect_all ("ext, and none for a name that only starts with a dot",
-                $array ($call eq ($call F.ext ("a/b.c.mpl"), ".mpl"),
-                        $call eq ($call F.ext (".profile"), ""),
-                        $call eq ($call F.ext ("a.d/b"), "")))
+  $call r.expect_all ("join puts a / between, and keeps an absolute second part",
+      $array ($call eq ($call F.join ("a", "b"), "a/b"),
+              $call eq ($call F.join ("a/", "b"), "a/b"),
+              $call eq ($call F.join ("a", "/b"), "/b"),
+              $call eq ($call F.join ("", "b"), "b")))
+  $call r.expect_all ("base_name and dir_name",
+      $array ($call eq ($call F.base_name ("a/b/c.mpl"), "c.mpl"),
+              $call eq ($call F.base_name ("a/b/"), "b"),
+              $call eq ($call F.dir_name ("a/b/c"), "a/b"),
+              $call eq ($call F.dir_name ("c"), "."),
+              $call eq ($call F.dir_name ("/c"), "/")))
+  $call r.expect_all ("ext, and none for a name that only starts with a dot",
+      $array ($call eq ($call F.ext ("a/b.c.mpl"), ".mpl"),
+              $call eq ($call F.ext (".profile"), ""),
+              $call eq ($call F.ext ("a.d/b"), "")))
 
   // A tree to work in.
   $decl tmp $call O.get_or ("TMPDIR", "/tmp")
   $decl top $call F.join (tmp, $call concat ("morphl_fs_test_", $call int_to_str ($call O.pid ())))
   $decl out $call concat (top, "_out")
-  $decl c4  $call r.expect_all ("make_dirs makes every missing directory",
-                $array ($call is_ok ($call F.make_dirs ($call F.join (top, "sub/deep"))),
-                        $call F.is_dir ($call F.join (top, "sub/deep"))))
-  $decl c5  $call r.expect_all ("make_dir of one there already is ok, under a missing one ENOENT",
-                $array ($call is_ok ($call F.make_dir (top)),
-                        $call err_is ($call F.make_dir ($call F.join (top, "x/y")), 2)))
+  $call r.expect_all ("make_dirs makes every missing directory",
+      $array ($call is_ok ($call F.make_dirs ($call F.join (top, "sub/deep"))),
+              $call F.is_dir ($call F.join (top, "sub/deep"))))
+  $call r.expect_all ("make_dir of one there already is ok, under a missing one ENOENT",
+      $array ($call is_ok ($call F.make_dir (top)),
+              $call err_is ($call F.make_dir ($call F.join (top, "x/y")), 2)))
   $decl w1  $call put ($call F.join (top, "a.mpl"), "a")
   $decl w2  $call put ($call F.join (top, "b.txt"), "hello")
   $decl w3  $call put ($call F.join (top, "sub/c.mpl"), "c")
@@ -87,50 +87,50 @@ $decl main $func () {
   $decl w9  $call put ($call F.join (out, "keep"), "k")
   $decl w10 $call link (out, $call F.join (top, "link"))
 
-  $decl c6  $call r.expect_all ("exists, is_file and is_dir",
-                $array ($call F.exists ($call F.join (top, "b.txt")),
-                        $call F.is_file ($call F.join (top, "b.txt")),
-                        $call C.not ($call F.is_dir ($call F.join (top, "b.txt"))),
-                        $call C.not ($call F.is_file (top)),
-                        $call C.not ($call F.exists ($call F.join (top, "no")))))
-  $decl c7  $call r.expect_all ("size of a file, and none for a directory or nothing",
-                $array ($call size_is ($call F.size ($call F.join (top, "b.txt")), 5),
-                        $call C.is_none ($call F.size (top)),
-                        $call C.is_none ($call F.size ($call F.join (top, "no")))))
-  $decl c8  $call r.expect_all ("is_link: a link, whatever it names, and nothing else",
-                $array ($call F.is_link ($call F.join (top, "link")),
-                        $call F.is_dir ($call F.join (top, "link")),
-                        $call C.not ($call F.is_link ($call F.join (top, "sub")))))
-  $decl c9  $call r.expect_eq ("list: sorted, directories marked, a link's through it",
-                $call shown (top), ".h.mpl,.hidden/,a.mpl,b.txt,link/,sub/")
-  $decl c10 $call r.expect_eq ("...and none for what is not a directory",
-                $call shown ($call F.join (top, "b.txt")), "none")
+  $call r.expect_all ("exists, is_file and is_dir",
+      $array ($call F.exists ($call F.join (top, "b.txt")),
+              $call F.is_file ($call F.join (top, "b.txt")),
+              $call C.not ($call F.is_dir ($call F.join (top, "b.txt"))),
+              $call C.not ($call F.is_file (top)),
+              $call C.not ($call F.exists ($call F.join (top, "no")))))
+  $call r.expect_all ("size of a file, and none for a directory or nothing",
+      $array ($call size_is ($call F.size ($call F.join (top, "b.txt")), 5),
+              $call C.is_none ($call F.size (top)),
+              $call C.is_none ($call F.size ($call F.join (top, "no")))))
+  $call r.expect_all ("is_link: a link, whatever it names, and nothing else",
+      $array ($call F.is_link ($call F.join (top, "link")),
+              $call F.is_dir ($call F.join (top, "link")),
+              $call C.not ($call F.is_link ($call F.join (top, "sub")))))
+  $call r.expect_eq ("list: sorted, directories marked, a link's through it",
+      $call shown (top), ".h.mpl,.hidden/,a.mpl,b.txt,link/,sub/")
+  $call r.expect_eq ("...and none for what is not a directory",
+      $call shown ($call F.join (top, "b.txt")), "none")
   $decl n   $call add ($call len (top), 1)
-  $decl c11 $call r.expect_eq ("walk: every file, in listing order, hidden ones and links' insides not",
-                $call paths_go ($call F.walk (top, false), n, ""), "a.mpl,b.txt,link,sub/c.mpl,sub/deep/d.mpl")
-  $decl c12 $call r.expect_eq ("...and with them, hidden ones too",
-                $call paths_go ($call F.walk (top, true), n, ""), ".h.mpl,.hidden/e.mpl,a.mpl,b.txt,link,sub/c.mpl,sub/deep/d.mpl")
+  $call r.expect_eq ("walk: every file, in listing order, hidden ones and links' insides not",
+      $call paths_go ($call F.walk (top, false), n, ""), "a.mpl,b.txt,link,sub/c.mpl,sub/deep/d.mpl")
+  $call r.expect_eq ("...and with them, hidden ones too",
+      $call paths_go ($call F.walk (top, true), n, ""), ".h.mpl,.hidden/e.mpl,a.mpl,b.txt,link,sub/c.mpl,sub/deep/d.mpl")
   $decl ws  $call F.walk_with (top, false, ".mpl")
-  $decl c18 $call r.expect_eq ("walk_with keeps the names with the suffix, a link's too",
-                $call paths_go (ws, n, ""), "a.mpl,sub/c.mpl,sub/deep/d.mpl")
+  $call r.expect_eq ("walk_with keeps the names with the suffix, a link's too",
+      $call paths_go (ws, n, ""), "a.mpl,sub/c.mpl,sub/deep/d.mpl")
   $decl fw  $call F.free_paths (ws)
 
-  $decl c13 $call r.expect_all ("rename",
-                $array ($call is_ok ($call F.rename ($call F.join (top, "b.txt"),
-                                                     $call F.join (top, "b2.txt"))),
-                        $call F.exists ($call F.join (top, "b2.txt")),
-                        $call C.not ($call F.exists ($call F.join (top, "b.txt")))))
-  $decl c14 $call r.expect_all ("remove a file, and ENOENT for one not there",
-                $array ($call is_ok ($call F.remove ($call F.join (top, "b2.txt"))),
-                        $call err_is ($call F.remove ($call F.join (top, "b2.txt")), 2)))
-  $decl c15 $call r.expect ("remove_dir of one holding something is ENOTEMPTY",
-                $call err_is ($call F.remove_dir ($call F.join (top, "sub")), 39))
-  $decl c16 $call r.expect_all ("remove_all takes the tree, and a link but not what it names",
-                $array ($call is_ok ($call F.remove_all (top)),
-                        $call C.not ($call F.exists (top)),
-                        $call F.exists ($call F.join (out, "keep"))))
-  $decl c17 $call r.expect ("...and ENOENT for nothing",
-                $call err_is ($call F.remove_all (top), 2))
+  $call r.expect_all ("rename",
+      $array ($call is_ok ($call F.rename ($call F.join (top, "b.txt"),
+                                           $call F.join (top, "b2.txt"))),
+              $call F.exists ($call F.join (top, "b2.txt")),
+              $call C.not ($call F.exists ($call F.join (top, "b.txt")))))
+  $call r.expect_all ("remove a file, and ENOENT for one not there",
+      $array ($call is_ok ($call F.remove ($call F.join (top, "b2.txt"))),
+              $call err_is ($call F.remove ($call F.join (top, "b2.txt")), 2)))
+  $call r.expect ("remove_dir of one holding something is ENOTEMPTY",
+      $call err_is ($call F.remove_dir ($call F.join (top, "sub")), 39))
+  $call r.expect_all ("remove_all takes the tree, and a link but not what it names",
+      $array ($call is_ok ($call F.remove_all (top)),
+              $call C.not ($call F.exists (top)),
+              $call F.exists ($call F.join (out, "keep"))))
+  $call r.expect ("...and ENOENT for nothing",
+      $call err_is ($call F.remove_all (top), 2))
   $decl cl  $call F.remove_all (out)
   $decl ret $call r.finish ()
 }.ret

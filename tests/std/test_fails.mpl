@@ -12,14 +12,14 @@ $decl bad  { $prop name "broken" $prop run $func () $call eq (1, 2) }
 
 $decl main $func () {
   $decl r   $call T.suite ()
-  $decl a   $call r.check (good)
-  $decl b   $call r.check (bad)
-  $decl c   $call r.expect ("inline", true)
-  $decl d   $call r.expect_eq ("ints", 1, 2)
-  $decl e   $call r.expect_eq ("strs", "a", "b")
-  $decl f   $call r.expect_all ("several", $array ($call eq (1, 1), $call eq (1, 2), true,
-                $call eq (2, 3)))
-  $decl g   $call r.expect_all ("one", $array ($call eq (1, 1), $call eq (1, 2)))
-  $decl h   $call r.expect_all ("all", $array ($call eq (1, 1), true))
+  $call r.check (good)
+  $call r.check (bad)
+  $call r.expect ("inline", true)
+  $call r.expect_eq ("ints", 1, 2)
+  $call r.expect_eq ("strs", "a", "b")
+  $call r.expect_all ("several", $array ($call eq (1, 1), $call eq (1, 2), true,
+      $call eq (2, 3)))
+  $call r.expect_all ("one", $array ($call eq (1, 1), $call eq (1, 2)))
+  $call r.expect_all ("all", $array ($call eq (1, 1), true))
   $decl ret $call r.finish ()
 }.ret

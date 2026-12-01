@@ -124,14 +124,14 @@ $decl written $func () {
 
 $decl main $func () {
   $decl r   $call T.suite ()
-  $decl c1  $call r.expect ("an empty project", $call empty ())
-  $decl c2  $call r.expect ("-D options, the last for a name winning", $call options ())
-  $decl c3  $call r.expect ("a project, its targets amended through their handles",
-                $call whole ())
-  $decl c4  $call r.expect ("a directory's entries and its files by suffix", $call listed ())
-  $decl c5  $call r.expect ("a test per file", $call tests ())
-  $decl c6  $call r.expect ("--out", $call written ())
-  $decl c7  $call r.expect ("a target's passes, and whether verify runs after each",
-                $call passes ())
+  $call r.expect ("an empty project", $call empty ())
+  $call r.expect ("-D options, the last for a name winning", $call options ())
+  $call r.expect ("a project, its targets amended through their handles",
+      $call whole ())
+  $call r.expect ("a directory's entries and its files by suffix", $call listed ())
+  $call r.expect ("a test per file", $call tests ())
+  $call r.expect ("--out", $call written ())
+  $call r.expect ("a target's passes, and whether verify runs after each",
+      $call passes ())
   $decl ret $call r.finish ()
 }.ret

@@ -88,72 +88,72 @@ $decl main $func () {
   $decl r   $call T.suite ()
 
   $decl a   $call ages.new (HM.str_hash, C.str_eq)
-  $decl c1  $call r.expect_all ("a new map is empty",
-                $array ($call a.is_empty (), $call C.not ($call a.has ("ada"))))
-  $decl c2  $call r.expect_all ("put answers whether the key is new",
-                $array ($call a.put ("ada", 36), $call C.not ($call a.put ("ada", 37))))
+  $call r.expect_all ("a new map is empty",
+      $array ($call a.is_empty (), $call C.not ($call a.has ("ada"))))
+  $call r.expect_all ("put answers whether the key is new",
+      $array ($call a.put ("ada", 36), $call C.not ($call a.put ("ada", 37))))
   $decl p2  $call a.put ("bob", 20)
-  $decl c3  $call r.expect_all ("get reads the latest value",
-                $array ($call some_is ($call a.get ("ada"), 37),
-                        $call eq ($call a.get_or ("eve", -1), -1)))
-  $decl c4  $call r.expect_all ("remove answers whether it was there",
-                $array ($call a.remove ("ada"), $call C.not ($call a.remove ("ada"))))
-  $decl c5  $call r.expect_all ("...and leaves the rest",
-                $array ($call eq ($call a.length (), 1),
-                        $call C.not ($call a.has ("ada")),
-                        $call eq ($call a.get_or ("bob", 0), 20)))
-  $decl c6  $call r.expect_all ("key_at and value_at read the entries",
-                $array ($call eq ($call a.key_at (0), "bob"), $call eq ($call a.value_at (0), 20)))
+  $call r.expect_all ("get reads the latest value",
+      $array ($call some_is ($call a.get ("ada"), 37),
+              $call eq ($call a.get_or ("eve", -1), -1)))
+  $call r.expect_all ("remove answers whether it was there",
+      $array ($call a.remove ("ada"), $call C.not ($call a.remove ("ada"))))
+  $call r.expect_all ("...and leaves the rest",
+      $array ($call eq ($call a.length (), 1),
+              $call C.not ($call a.has ("ada")),
+              $call eq ($call a.get_or ("bob", 0), 20)))
+  $call r.expect_all ("key_at and value_at read the entries",
+      $array ($call eq ($call a.key_at (0), "bob"), $call eq ($call a.value_at (0), 20)))
 
   $decl m   $call ints.new (HM.int_hash, int_eq)
   $decl f1  $call fill (m, 0, 10000)
-  $decl c7  $call r.expect_all ("10,000 keys, each found",
-                $array ($call eq ($call m.length (), 10000), $call all_are (m, 0, 10000, 1, true)))
-  $decl c8  $call r.expect ("the index grew and stays at most three-quarters full",
-                $call C.not ($call lt ($call mul ($call m.capacity (), 3), $call mul (10000, 4))))
+  $call r.expect_all ("10,000 keys, each found",
+      $array ($call eq ($call m.length (), 10000), $call all_are (m, 0, 10000, 1, true)))
+  $call r.expect ("the index grew and stays at most three-quarters full",
+      $call C.not ($call lt ($call mul ($call m.capacity (), 3), $call mul (10000, 4))))
   $decl rm  $call remove_from (m, 0, 10000, 2)
-  $decl c9  $call r.expect_all ("every even key removed, every odd one kept",
-                $array ($call eq ($call m.length (), 5000),
-                        $call all_are (m, 0, 10000, 2, false),
-                        $call all_are (m, 1, 10000, 2, true)))
+  $call r.expect_all ("every even key removed, every odd one kept",
+      $array ($call eq ($call m.length (), 5000),
+              $call all_are (m, 0, 10000, 2, false),
+              $call all_are (m, 1, 10000, 2, true)))
   $decl f2  $call fill (m, 0, 10000)
-  $decl c10 $call r.expect ("...and put back", $call all_are (m, 0, 10000, 1, true))
-  $decl c11 $call r.expect_all ("keys and values are every entry once",
-                $array ($call eq ($call Q.fold ($call m.keys (), 0,
-                            $func ($decl s 0, $decl x 0) $call add (s, x)), 49995000),
-                        $call eq ($call Q.count ($call m.values (), 0), 10000)))
+  $call r.expect ("...and put back", $call all_are (m, 0, 10000, 1, true))
+  $call r.expect_all ("keys and values are every entry once",
+      $array ($call eq ($call Q.fold ($call m.keys (), 0,
+                  $func ($decl s 0, $decl x 0) $call add (s, x)), 49995000),
+              $call eq ($call Q.count ($call m.values (), 0), 10000)))
   $decl cl  $call m.clear ()
-  $decl c12 $call r.expect_all ("clear empties it, and it fills again",
-                $array ($call m.is_empty (),
-                        $call C.not ($call m.has (5)),
-                        $do ($call fill (m, 0, 100)) ($call all_are (m, 0, 100, 1, true))))
+  $call r.expect_all ("clear empties it, and it fills again",
+      $array ($call m.is_empty (),
+              $call C.not ($call m.has (5)),
+              $do ($call fill (m, 0, 100)) ($call all_are (m, 0, 100, 1, true))))
 
   $decl g   $call R.new (11)
   $decl h   $call ints.new (HM.int_hash, int_eq)
   $decl o   $call ref.new (int_lt)
-  $decl c13 $call r.expect ("20,000 random operations agree with std/map",
-                $call agree (g, h, o, 20000))
+  $call r.expect ("20,000 random operations agree with std/map",
+      $call agree (g, h, o, 20000))
 
   // Every key in one slot's run: a probe and every gap closed walks all of them.
   $decl w   $call ints.new (same_hash, int_eq)
   $decl f3  $call fill (w, 0, 300)
   $decl r3  $call remove_from (w, 0, 300, 3)
-  $decl c14 $call r.expect_all ("one hash for every key still finds each, and removes",
-                $array ($call eq ($call w.length (), 200),
-                        $call all_are (w, 0, 300, 3, false),
-                        $call all_are (w, 1, 300, 3, true),
-                        $call all_are (w, 2, 300, 3, true)))
+  $call r.expect_all ("one hash for every key still finds each, and removes",
+      $array ($call eq ($call w.length (), 200),
+              $call all_are (w, 0, 300, 3, false),
+              $call all_are (w, 1, 300, 3, true),
+              $call all_are (w, 2, 300, 3, true)))
 
   $decl s   $call ages.new (HM.str_hash, C.str_eq)
   $decl f4  $call sfill (s, 0, 5000)
-  $decl c15 $call r.expect ("5,000 string keys", $call sall (s, 0, 5000))
-  $decl c16 $call r.expect_all ("str_hash is FNV-1a",
-                $array ($call eq ($call HM.str_hash (""), -3750763034362895579),
-                        $call eq ($call HM.str_hash ("a"), -5808556873153909620)))
+  $call r.expect ("5,000 string keys", $call sall (s, 0, 5000))
+  $call r.expect_all ("str_hash is FNV-1a",
+      $array ($call eq ($call HM.str_hash (""), -3750763034362895579),
+              $call eq ($call HM.str_hash ("a"), -5808556873153909620)))
 
   $decl l0  $call C.ival (live)
   $decl fl  $call frame_live ()
-  $decl c17 $call r.expect_all ("a frame map's buffers are in use while it lives, and given back",
-                $array ($call lt (l0, fl), $call eq ($call C.ival (live), l0)))
+  $call r.expect_all ("a frame map's buffers are in use while it lives, and given back",
+      $array ($call lt (l0, fl), $call eq ($call C.ival (live), l0)))
   $decl ret $call r.finish ()
 }.ret

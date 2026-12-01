@@ -54,36 +54,36 @@ $decl src "$decl main $func () $call add (1, 2)"
 
 $decl p1 $call C.parse (src, "t.mpl")
 
-$decl t1 $call check ("parse answers with an AST and no diagnostics",
+$call check ("parse answers with an AST and no diagnostics",
   $call P.and ($call Pa.diags.is_nil ($call Pa.diags.val (p1.diagnostics)),
-               $call not ($call Pa.nodes.is_nil ($call Pa.nodes.val (p1.ast)))))
+      $call not ($call Pa.nodes.is_nil ($call Pa.nodes.val (p1.ast)))))
 
-$decl t2 $call check_str ("...and the source's path travels with it", p1.path, "t.mpl")
+$call check_str ("...and the source's path travels with it", p1.path, "t.mpl")
 
 $decl c1 $call C.check (p1)
 
-$decl t3 $call check ("check answers with a program and no diagnostics",
+$call check ("check answers with a program and no diagnostics",
   $call Pa.diags.is_nil ($call Pa.diags.val (c1.diagnostics)))
 
 $decl mainfn $call IR.fns.nth ($call IR.fns.val (c1.program.funcs), 0)
 
-$decl t4 $call check_str ("...whose one function is the file's one $decl",
+$call check_str ("...whose one function is the file's one $decl",
   mainfn.name, "main")
 
-$decl t5 $call check ("verify accepts what check produced",
+$call check ("verify accepts what check produced",
   $call Pa.diags.is_nil ($call C.verify (c1.program)))
 
-$decl t6 $call check ("emit turns it into C",
+$call check ("emit turns it into C",
   $call P.and ($call Pa.diags.is_nil ($call Pa.diags.val (($call C.emit (c1.program)).diagnostics)),
-               $call not ($call eq_str ($call C.sole_text ($call C.emit (c1.program)), ""))))
+      $call not ($call eq_str ($call C.sole_text ($call C.emit (c1.program)), ""))))
 
 // A file the parser rejects stops at `parse`: §4.15 makes an expected failure
 // a value, so the next step is still handed a `program` — an empty one.
 $decl bad_parse $call C.check ($call C.parse ("$decl", "t.mpl"))
 
-$decl t7 $call check ("a parse error reaches check as a diagnostic, not a panic",
+$call check ("a parse error reaches check as a diagnostic, not a panic",
   $call P.and ($call not ($call Pa.diags.is_nil ($call Pa.diags.val (bad_parse.diagnostics))),
-               $call IR.fns.is_nil ($call IR.fns.val (bad_parse.program.funcs))))
+      $call IR.fns.is_nil ($call IR.fns.val (bad_parse.program.funcs))))
 
 // ------------------------------------------------------------ a pass is code
 //
@@ -92,14 +92,14 @@ $decl t7 $call check ("a parse error reaches check as a diagnostic, not a panic"
 
 $decl opt $call F.fold (c1.program)
 
-$decl t8 $call check_str ("a pass rewrites the tree it was handed",
+$call check_str ("a pass rewrites the tree it was handed",
   $call IR.show ($call IR.eval (($call IR.fns.nth ($call IR.fns.val (opt.funcs), 0)).body)),
   "(int 3)")
 
-$decl t9 $call check ("...and what it produced verifies",
+$call check ("...and what it produced verifies",
   $call Pa.diags.is_nil ($call C.verify (opt)))
 
-$decl t10 $call check ("...and the compiler emits it without knowing a pass ran",
+$call check ("...and the compiler emits it without knowing a pass ran",
   $call Pa.diags.is_nil ($call Pa.diags.val (($call C.emit (opt)).diagnostics)))
 
 // ------------------------------------------------------ verify earns its keep
@@ -123,7 +123,7 @@ $decl fn_of $func ($decl b IR.proto_expr, $decl st P.boolean)
 
 $decl good $call prog_of ($call fn_of ($call IR.e_local (0, 0), false))
 
-$decl t11 $call check ("a hand-built program verifies",
+$call check ("a hand-built program verifies",
   $call Pa.diags.is_nil ($call C.verify (good)))
 
 // §7.2: a frame is the sum of its slots, so a slot number naming nothing is a
@@ -131,7 +131,7 @@ $decl t11 $call check ("a hand-built program verifies",
 $decl no_slot  $call IR.e_local (0, 3)
 $decl bad_slot $call prog_of ($call fn_of (no_slot, false))
 
-$decl t12 $call check_str ("verify rejects a slot that names nothing",
+$call check_str ("verify rejects a slot that names nothing",
   $call first_msg ($call C.verify (bad_slot)),
   $call at_node (no_slot, "slot index 3 names nothing"))
 
@@ -140,7 +140,7 @@ $decl t12 $call check_str ("verify rejects a slot that names nothing",
 $decl shared  $call IR.e_local (0, 0)
 $decl dup_ids $call prog_of ($call fn_of ($call IR.e_do (0, shared, shared), false))
 
-$decl t13 $call check ("verify rejects two nodes sharing an index",
+$call check ("verify rejects two nodes sharing an index",
   $call eq_int ($call n_errs ($call C.verify (dup_ids)), 1))
 
 // §7.7: a call marked tail whose value is still used is a `continue` out of an
@@ -149,7 +149,7 @@ $decl marked  $call IR.e_call (0, $call IR.e_global (0, 0), one_arg, true)
 $decl mistail $call prog_of ($call fn_of (
   $call IR.e_do (0, marked, $call IR.e_int (0, 1)), false))
 
-$decl t14 $call check_str ("verify rejects a tail mark on a call whose value is used",
+$call check_str ("verify rejects a tail mark on a call whose value is used",
   $call first_msg ($call C.verify (mistail)),
   $call at_node (marked, "marked as a tail call, but its value is used where it stands (§7.7)"))
 
@@ -158,14 +158,14 @@ $decl t14 $call check_str ("verify rejects a tail mark on a call whose value is 
 $decl untail $call prog_of ($call fn_of (
   $call IR.e_call (0, $call IR.e_global (0, 0), one_arg, false), true))
 
-$decl t15 $call check ("verify rejects a tail call left unmarked",
+$call check ("verify rejects a tail call left unmarked",
   $call eq_int ($call n_errs ($call C.verify (untail)), 2))
 
 // §6a's cheap case emits a loop for a `self_tail` function; one that never
 // re-enters it is a loop with no back edge.
 $decl no_self $call prog_of ($call fn_of ($call IR.e_local (0, 0), true))
 
-$decl t16 $call check_str ("verify rejects self_tail on a function that has none",
+$call check_str ("verify rejects self_tail on a function that has none",
   $call first_msg ($call C.verify (no_self)),
   "f: self_tail is set, but no call in the body is a direct self tail call")
 
@@ -174,7 +174,7 @@ $decl t16 $call check_str ("verify rejects self_tail on a function that has none
 $decl noargs    $call IR.e_call (0, $call IR.e_global (0, 0), IR.exprs.nil, true)
 $decl bad_arity $call prog_of ($call fn_of (noargs, false))
 
-$decl t17 $call check_str ("verify rejects a call with the wrong argument count",
+$call check_str ("verify rejects a call with the wrong argument count",
   $call first_msg ($call C.verify (bad_arity)),
   $call at_node (noargs, "arguments: 0 where the function takes 1"))
 
@@ -196,11 +196,11 @@ $decl ord_prog $func ($decl rb IR.proto_expr)
       IR.fns.nil))),
       IR.groups.nil, 0, IR.effects.nil, 2)
 
-$decl t18 $call check_str ("verify follows a lifted thunk's calls to an entry-file static",
+$call check_str ("verify follows a lifted thunk's calls to an entry-file static",
   $call first_msg ($call C.verify ($call ord_prog ($call IR.e_global (0, 0)))),
   "early: a lifted thunk calls 'rd', which reads a static of the entry file, directly or through further calls; §4.10 initialises the lifted region first, so it runs before that static is assigned")
 
-$decl t19 $call check ("...and is quiet when the function it calls reads none",
+$call check ("...and is quiet when the function it calls reads none",
   $call Pa.diags.is_nil ($call C.verify ($call ord_prog ($call IR.e_int (0, 1)))))
 
 // §7.4's prefix copy is a subtype's: the target's fields are the source's first. A tree
@@ -214,7 +214,7 @@ $decl short_prog $call IR.program (tys3,
         $call IR.e_block (1, IR.bslots.nil), false, false, IR.ints.nil), IR.fns.nil),
     IR.groups.nil, 0, IR.effects.nil, 1)
 
-$decl t20 $call check_str ("emit refuses a prefix copy from a block without the fields",
+$call check_str ("emit refuses a prefix copy from a block without the fields",
   $call first_msg ($call Pa.diags.val (($call C.emit (short_prog)).diagnostics)),
   "cannot coerce {} to {a:Int,}")
 

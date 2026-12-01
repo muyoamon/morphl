@@ -13,13 +13,15 @@
 //   $decl adds { $prop name "adds"  $prop run $func () $call eq ($call add (1, 1), 2) }
 //   $decl main $func () {
 //     $decl r   $call T.suite ()
-//     $decl a   $call r.check (adds)
-//     $decl b   $call r.expect ("inline", $call lt (1, 2))
-//     $decl e   $call r.expect_all ("bounds", $array ($call lt (0, 1), $call lt (1, 2)))
-//     $decl c   $call r.expect_eq ("sum", $call add (2, 2), 4)
-//     $decl d   $call r.expect_eq ("join", $call concat ("a", "b"), "ab")
+//     $call r.check (adds)
+//     $call r.expect ("inline", $call lt (1, 2))
+//     $call r.expect_all ("bounds", $array ($call lt (0, 1), $call lt (1, 2)))
+//     $call r.expect_eq ("sum", $call add (2, 2), 4)
+//     $call r.expect_eq ("join", $call concat ("a", "b"), "ab")
 //     $decl ret $call r.finish ()
 //   }.ret
+//
+// Each check is an item run for its effect (SPEC §3.3), so it needs no name.
 //
 // A function that checks things for its caller takes the suite as `$decl r T.proto_suite`.
 //

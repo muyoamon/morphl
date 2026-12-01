@@ -97,70 +97,70 @@ $decl at_or $func ($decl o $union (none, { $prop tag "some"  $decl v 0 })) $call
 $decl main $func () {
   $decl r   $call T.suite ()
   $decl m   $call ages.new (S.less)
-  $decl c1  $call r.expect ("new is empty", $call m.is_empty ())
+  $call r.expect ("new is empty", $call m.is_empty ())
   $decl p1  $call m.put ("grace", 85)
   $decl p2  $call m.put ("ada", 36)
-  $decl c2  $call r.expect ("put is new", $call m.put ("alan", 41))
-  $decl c3  $call r.expect_eq ("get", $call at_or ($call m.get ("ada")), 36)
-  $decl c4  $call r.expect ("get of an absent key", $call C.is_none ($call m.get ("bob")))
-  $decl c5  $call r.expect_all ("put again replaces",
-                $array ($call C.not ($call m.put ("ada", 37)),
-                        $call eq ($call m.get_or ("ada", 0), 37),
-                        $call eq ($call m.length (), 3)))
-  $decl c6  $call r.expect_all ("has", $array ($call m.has ("alan"),
-                                               $call C.not ($call m.has ("al"))))
-  $decl c7  $call r.expect_eq ("keys in order",
-                $call S.concat_all ($call Q.to_list ($call m.keys (), $call strs.empty ())),
-                "adaalangrace")
-  $decl c8  $call r.expect_eq ("values in key order",
-                $call Q.fold ($call m.values (), 0,
-                    $func ($decl a 0, $decl v 0) $call add ($call mul (a, 100), v)), 374185)
-  $decl c9  $call r.expect_all ("key_at and value_at",
-                $array ($call eq ($call m.key_at (2), "grace"),
-                        $call eq ($call m.value_at (1), 41)))
-  $decl c10 $call r.expect_all ("remove", $array ($call m.remove ("alan"),
-                                                  $call eq ($call m.length (), 2)))
-  $decl c11 $call r.expect ("...of an absent key", $call C.not ($call m.remove ("alan")))
-  $decl c12 $call r.expect_all ("min_key and max_key",
-                $array ($call eq ($call C.or_else ($call m.min_key (), ""), "ada"),
-                        $call eq ($call C.or_else ($call m.max_key (), ""), "grace")))
+  $call r.expect ("put is new", $call m.put ("alan", 41))
+  $call r.expect_eq ("get", $call at_or ($call m.get ("ada")), 36)
+  $call r.expect ("get of an absent key", $call C.is_none ($call m.get ("bob")))
+  $call r.expect_all ("put again replaces",
+      $array ($call C.not ($call m.put ("ada", 37)),
+              $call eq ($call m.get_or ("ada", 0), 37),
+              $call eq ($call m.length (), 3)))
+  $call r.expect_all ("has", $array ($call m.has ("alan"),
+                                     $call C.not ($call m.has ("al"))))
+  $call r.expect_eq ("keys in order",
+      $call S.concat_all ($call Q.to_list ($call m.keys (), $call strs.empty ())),
+      "adaalangrace")
+  $call r.expect_eq ("values in key order",
+      $call Q.fold ($call m.values (), 0,
+          $func ($decl a 0, $decl v 0) $call add ($call mul (a, 100), v)), 374185)
+  $call r.expect_all ("key_at and value_at",
+      $array ($call eq ($call m.key_at (2), "grace"),
+              $call eq ($call m.value_at (1), 41)))
+  $call r.expect_all ("remove", $array ($call m.remove ("alan"),
+                                        $call eq ($call m.length (), 2)))
+  $call r.expect ("...of an absent key", $call C.not ($call m.remove ("alan")))
+  $call r.expect_all ("min_key and max_key",
+      $array ($call eq ($call C.or_else ($call m.min_key (), ""), "ada"),
+              $call eq ($call C.or_else ($call m.max_key (), ""), "grace")))
   $decl n   $call imap.new (less)
   $decl f   $call fill (n, 0)
-  $decl c13 $call r.expect_all ("a thousand keys in no order", $array ($call eq ($call n.length (), 1000),
-                                                                       $call right (n, 0)))
-  $decl c14 $call r.expect ("...kept sorted", $call Q.all ($call n.keys (), $func ($decl k 0)
-                $call eq ($call n.key_at (k), k)))
+  $call r.expect_all ("a thousand keys in no order", $array ($call eq ($call n.length (), 1000),
+                                                             $call right (n, 0)))
+  $call r.expect ("...kept sorted", $call Q.all ($call n.keys (), $func ($decl k 0)
+      $call eq ($call n.key_at (k), k)))
   $decl u   n
   $decl w   $call u.put (5000, 1)
-  $decl c15 $call r.expect ("a name bound to it is the map", $call n.has (5000))
+  $call r.expect ("a name bound to it is the map", $call n.has (5000))
   $decl cl  $call n.clear ()
-  $decl c16 $call r.expect_all ("clear",
-                $array ($call n.is_empty (), $call C.is_none ($call n.get (5))))
-  $decl c17 $call r.expect_all ("a frame map's vecs, released with it",
-                $array ($call eq ($call frame_live (), 40960), $call eq ($call C.ival (live), 0)))
+  $call r.expect_all ("clear",
+      $array ($call n.is_empty (), $call C.is_none ($call n.get (5))))
+  $call r.expect_all ("a frame map's vecs, released with it",
+      $array ($call eq ($call frame_live (), 40960), $call eq ($call C.ival (live), 0)))
   // In order, the worst case for a tree that does not balance: 10,000 keys would be a path.
   $decl a   $call imap.new (less)
   $decl fa  $call up_from (a, 0, 10000, 1)
-  $decl c18 $call r.expect_all ("10,000 keys put in order stay balanced",
-                $array ($call eq ($call a.length (), 10000),
-                        $call steps (a, 0, 1, 0),
-                        $call C.not ($call lt (32, $call a.height ()))))
+  $call r.expect_all ("10,000 keys put in order stay balanced",
+      $array ($call eq ($call a.length (), 10000),
+              $call steps (a, 0, 1, 0),
+              $call C.not ($call lt (32, $call a.height ()))))
   $decl oa  $call out_from (a, 0, 10000, 2)
-  $decl c19 $call r.expect_all ("...and with every even one taken out",
-                $array ($call eq ($call a.length (), 5000),
-                        $call steps (a, 0, 2, 1),
-                        $call C.not ($call lt (30, $call a.height ()))))
+  $call r.expect_all ("...and with every even one taken out",
+      $array ($call eq ($call a.length (), 5000),
+              $call steps (a, 0, 2, 1),
+              $call C.not ($call lt (30, $call a.height ()))))
   $decl ob  $call out_from (a, 1, 10000, 2)
-  $decl c20 $call r.expect_all ("...and every odd one, which leaves it empty",
-                $array ($call a.is_empty (),
-                        $call eq ($call a.height (), 0),
-                        $call C.is_none ($call a.min_key ())))
+  $call r.expect_all ("...and every odd one, which leaves it empty",
+      $array ($call a.is_empty (),
+              $call eq ($call a.height (), 0),
+              $call C.is_none ($call a.min_key ())))
   $decl v   $call ivec.new (0)
   $decl bl  $call blank (v, 300)
   $decl b   $call imap.new (less)
-  $decl c21 $call r.expect ("20,000 random operations agree with a reference",
-                $call agree ($call R.new (7), b, v, 20000))
-  $decl c22 $call r.expect ("...as do its entries by position, and slot",
-                $call same_as (b, v, 0, 0))
+  $call r.expect ("20,000 random operations agree with a reference",
+      $call agree ($call R.new (7), b, v, 20000))
+  $call r.expect ("...as do its entries by position, and slot",
+      $call same_as (b, v, 0, 0))
   $decl ret $call r.finish ()
 }.ret

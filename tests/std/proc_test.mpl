@@ -61,60 +61,60 @@ $decl no_children $func () {
 
 $decl main $func () {
   $decl r   $call T.suite ()
-  $decl c1  $call r.expect_eq ("stdout and stderr kept apart, and the exit code",
-                $call sh ("printf out; printf err >&2; exit 3", ""), "exit 3 out|err")
-  $decl c2  $call r.expect_eq ("an exit code of 255",
-                $call sh ("exit 255", ""), "exit 255 |")
-  $decl c3  $call r.expect_eq ("a program killed by a signal",
-                $call sh ("kill -9 $$", ""), "signal 9 |")
-  $decl c4  $call r.expect_all ("succeeded is an exit of 0",
-                $array ($call P.succeeded ($call P.capture ($array ("true"))),
-                        $call C.not ($call P.succeeded ($call P.capture ($array ("false"))))))
-  $decl c5  $call r.expect_eq ("a program that is not there is ENOENT",
-                $call shown ($call P.capture ($array ("/nonexistent/morphl/prog"))), "error 2")
-  $decl c6  $call r.expect_eq ("a file that may not be run is EACCES",
-                $call shown ($call P.capture ($array ("/etc/passwd"))), "error 13")
-  $decl c7  $call r.expect_eq ("an empty argv is ENOENT",
-                $call shown ($call P.capture ($call $primitives.array (0, ""))), "error 2")
-  $decl c8  $call r.expect_eq ("the program is found on PATH, and its arguments are its own",
-                $call shown ($call P.capture ($array ("printf", "%s-%s", "a b", "$c"))), "exit 0 a b-$c|")
+  $call r.expect_eq ("stdout and stderr kept apart, and the exit code",
+      $call sh ("printf out; printf err >&2; exit 3", ""), "exit 3 out|err")
+  $call r.expect_eq ("an exit code of 255",
+      $call sh ("exit 255", ""), "exit 255 |")
+  $call r.expect_eq ("a program killed by a signal",
+      $call sh ("kill -9 $$", ""), "signal 9 |")
+  $call r.expect_all ("succeeded is an exit of 0",
+      $array ($call P.succeeded ($call P.capture ($array ("true"))),
+              $call C.not ($call P.succeeded ($call P.capture ($array ("false"))))))
+  $call r.expect_eq ("a program that is not there is ENOENT",
+      $call shown ($call P.capture ($array ("/nonexistent/morphl/prog"))), "error 2")
+  $call r.expect_eq ("a file that may not be run is EACCES",
+      $call shown ($call P.capture ($array ("/etc/passwd"))), "error 13")
+  $call r.expect_eq ("an empty argv is ENOENT",
+      $call shown ($call P.capture ($call $primitives.array (0, ""))), "error 2")
+  $call r.expect_eq ("the program is found on PATH, and its arguments are its own",
+      $call shown ($call P.capture ($array ("printf", "%s-%s", "a b", "$c"))), "exit 0 a b-$c|")
 
   // Input.
-  $decl c9  $call r.expect_eq ("input reaches stdin",
-                $call sh ("cat", "hello"), "exit 0 hello|")
-  $decl c10 $call r.expect_eq ("no input is an empty stdin, not the caller's",
-                $call sh ("cat", ""), "exit 0 |")
+  $call r.expect_eq ("input reaches stdin",
+      $call sh ("cat", "hello"), "exit 0 hello|")
+  $call r.expect_eq ("no input is an empty stdin, not the caller's",
+      $call sh ("cat", ""), "exit 0 |")
   $decl mib $call doubled ("x", 20)
   // Both pipes fill while the input is still being written: one at a time, this never ends.
   $decl big $call P.capture ($array ("sh", "-c",
                 "cat; head -c 1048576 /dev/zero | tr '\\0' y >&2"), mib)
-  $decl c11 $call r.expect ("1 MiB in, 1 MiB out and 1 MiB of stderr",
-                $match big ($case {$prop tag "ok"}
-                    $call C.and ($call eq (big.out, mib), $call eq ($call len (big.err), 1048576)),
-                  $case big false))
-  $decl c12 $call r.expect_eq ("a program that does not read its input",
-                $call sh ("exit 4", mib), "exit 4 |")
+  $call r.expect ("1 MiB in, 1 MiB out and 1 MiB of stderr",
+      $match big ($case {$prop tag "ok"}
+          $call C.and ($call eq (big.out, mib), $call eq ($call len (big.err), 1048576)),
+        $case big false))
+  $call r.expect_eq ("a program that does not read its input",
+      $call sh ("exit 4", mib), "exit 4 |")
 
   // Where it runs, and its stderr.
-  $decl c13 $call r.expect_eq ("dir is the program's working directory",
-                $call shown ($call P.capture ($array ("pwd"), "", "/")), "exit 0 /\n|")
-  $decl c14 $call r.expect_eq ("a dir that is not there is ENOENT",
-                $call shown ($call P.capture ($array ("pwd"), "", "/nonexistent/morphl")), "error 2")
-  $decl c15 $call r.expect_eq ("merged writes stderr into out in order",
-                $call shown ($call P.capture ($array ("sh", "-c",
-                                           "printf a; printf b >&2; printf c"), "", "", P.merged)), "exit 0 abc|")
-  $decl c16 $call r.expect_eq ("inherited captures no stderr",
-                $call shown ($call P.capture ($array ("sh", "-c", "printf a"), "", "",
-                                                        P.inherited)), "exit 0 a|")
+  $call r.expect_eq ("dir is the program's working directory",
+      $call shown ($call P.capture ($array ("pwd"), "", "/")), "exit 0 /\n|")
+  $call r.expect_eq ("a dir that is not there is ENOENT",
+      $call shown ($call P.capture ($array ("pwd"), "", "/nonexistent/morphl")), "error 2")
+  $call r.expect_eq ("merged writes stderr into out in order",
+      $call shown ($call P.capture ($array ("sh", "-c",
+                                 "printf a; printf b >&2; printf c"), "", "", P.merged)), "exit 0 abc|")
+  $call r.expect_eq ("inherited captures no stderr",
+      $call shown ($call P.capture ($array ("sh", "-c", "printf a"), "", "",
+                                              P.inherited)), "exit 0 a|")
 
   // What comes back.
-  $decl c17 $call r.expect_eq ("output that is not UTF-8 is EILSEQ",
-                $call sh ("printf '\\377'", ""), "error 84")
-  $decl c18 $call r.expect_eq ("a NUL is kept",
-                $call out_len ($call P.capture ($array ("printf", "a\\0b"))), 3)
+  $call r.expect_eq ("output that is not UTF-8 is EILSEQ",
+      $call sh ("printf '\\377'", ""), "error 84")
+  $call r.expect_eq ("a NUL is kept",
+      $call out_len ($call P.capture ($array ("printf", "a\\0b"))), 3)
   $decl f0  $call open_fds ()
-  $decl c19 $call r.expect ("400 captures in a row", $call many (400))
-  $decl c20 $call r.expect ("...leave no descriptor open", $call eq ($call open_fds (), f0))
-  $decl c21 $call r.expect ("...and no child unreaped", $call no_children ())
+  $call r.expect ("400 captures in a row", $call many (400))
+  $call r.expect ("...leave no descriptor open", $call eq ($call open_fds (), f0))
+  $call r.expect ("...and no child unreaped", $call no_children ())
   $decl ret $call r.finish ()
 }.ret

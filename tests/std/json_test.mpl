@@ -30,43 +30,43 @@ $decl doc $call val ($call concat ("{\"id\": 7, \"method\": \"init\", \"ok\": tr
 
 $decl main $func () {
   $decl r   $call T.suite ()
-  $decl c1  $call r.expect_all ("scalars", $array ($call same ("true", "true"),
-                                                   $call same ("false", "false"),
-                                                   $call same (" null ", "null")))
-  $decl c2  $call r.expect ("numbers keep their text",
-                $call same ("[0, -1, 12.25, 1e9, -0.5E-3]", "[0,-1,12.25,1e9,-0.5E-3]"))
-  $decl c3  $call r.expect ("escapes read",
-                $call same ("\"a\\\"b\\\\c\\/d\\n\\t\\r\\b\\f\"", "\"a\\\"b\\\\c/d\\n\\t\\r\\u0008\\u000c\""))
-  $decl c4  $call r.expect ("\\u escapes and surrogate pairs",
-                $call same ("\"\\u00e9\\u4e2d\\ud83d\\ude00\"", "\"é中😀\""))
-  $decl c5  $call r.expect ("whitespace between tokens",
-                $call same (" { \"a\" :\n[ 1 ,2 ] , \"b\"\t: { } } ", "{\"a\":[1,2],\"b\":{}}"))
-  $decl c6  $call r.expect ("members in order, a key twice kept twice",
-                $call same ("{\"z\":1,\"a\":2,\"z\":3}", "{\"z\":1,\"a\":2,\"z\":3}"))
-  $decl c7  $call r.expect_all ("get and the accessors",
-                $array ($call eq ($call J.int_or ($call J.get (doc, "id"), -1), 7),
-                        $call eq_str ($call J.str_or ($call J.get (doc, "method"), ""), "init"),
-                        $call J.bool_or ($call J.get (doc, "ok"), false)))
+  $call r.expect_all ("scalars", $array ($call same ("true", "true"),
+                                         $call same ("false", "false"),
+                                         $call same (" null ", "null")))
+  $call r.expect ("numbers keep their text",
+      $call same ("[0, -1, 12.25, 1e9, -0.5E-3]", "[0,-1,12.25,1e9,-0.5E-3]"))
+  $call r.expect ("escapes read",
+      $call same ("\"a\\\"b\\\\c\\/d\\n\\t\\r\\b\\f\"", "\"a\\\"b\\\\c/d\\n\\t\\r\\u0008\\u000c\""))
+  $call r.expect ("\\u escapes and surrogate pairs",
+      $call same ("\"\\u00e9\\u4e2d\\ud83d\\ude00\"", "\"é中😀\""))
+  $call r.expect ("whitespace between tokens",
+      $call same (" { \"a\" :\n[ 1 ,2 ] , \"b\"\t: { } } ", "{\"a\":[1,2],\"b\":{}}"))
+  $call r.expect ("members in order, a key twice kept twice",
+      $call same ("{\"z\":1,\"a\":2,\"z\":3}", "{\"z\":1,\"a\":2,\"z\":3}"))
+  $call r.expect_all ("get and the accessors",
+      $array ($call eq ($call J.int_or ($call J.get (doc, "id"), -1), 7),
+              $call eq_str ($call J.str_or ($call J.get (doc, "method"), ""), "init"),
+              $call J.bool_or ($call J.get (doc, "ok"), false)))
   $decl ps  $call J.get (doc, "params")
   $decl xs  $call J.get (ps, "xs")
-  $decl c8  $call r.expect_all ("at, and a number that is not an integer",
-                $array ($call eq ($call J.int_or ($call J.at (xs, 1), 0), -2),
-                        $call eq ($call J.int_or ($call J.at (xs, 2), 0), 0)))
-  $decl c9  $call r.expect_all ("what is not there is null",
-                $array ($call J.is_null ($call J.get (doc, "nope")),
-                        $call J.is_null ($call J.at ($call J.get (ps, "xs"), 3)),
-                        $call J.is_null ($call J.get ($call J.get (doc, "id"), "x")),
-                        $call J.is_null ($call J.at (doc, 0))))
-  $decl c10 $call r.expect_all ("has tells a null member from no member",
-                $array ($call J.has (ps, "name"), $call C.not ($call J.has (ps, "nope"))))
-  $decl c11 $call r.expect_all ("a value of the wrong kind reads as the default",
-                $array ($call eq_str ($call J.str_or ($call J.get (doc, "id"), "d"), "d"),
-                        $call eq ($call J.int_or ($call J.get (doc, "method"), 9), 9)))
-  $decl c12 $call r.expect_all ("kind and length",
-                $array ($call eq_str ($call J.kind (ps), "obj"),
-                        $call eq ($call J.length (ps), 2),
-                        $call eq ($call J.length ($call J.get (ps, "xs")), 3),
-                        $call eq ($call J.length ($call J.get (doc, "id")), 0)))
+  $call r.expect_all ("at, and a number that is not an integer",
+      $array ($call eq ($call J.int_or ($call J.at (xs, 1), 0), -2),
+              $call eq ($call J.int_or ($call J.at (xs, 2), 0), 0)))
+  $call r.expect_all ("what is not there is null",
+      $array ($call J.is_null ($call J.get (doc, "nope")),
+              $call J.is_null ($call J.at ($call J.get (ps, "xs"), 3)),
+              $call J.is_null ($call J.get ($call J.get (doc, "id"), "x")),
+              $call J.is_null ($call J.at (doc, 0))))
+  $call r.expect_all ("has tells a null member from no member",
+      $array ($call J.has (ps, "name"), $call C.not ($call J.has (ps, "nope"))))
+  $call r.expect_all ("a value of the wrong kind reads as the default",
+      $array ($call eq_str ($call J.str_or ($call J.get (doc, "id"), "d"), "d"),
+              $call eq ($call J.int_or ($call J.get (doc, "method"), 9), 9)))
+  $call r.expect_all ("kind and length",
+      $array ($call eq_str ($call J.kind (ps), "obj"),
+              $call eq ($call J.length (ps), 2),
+              $call eq ($call J.length ($call J.get (ps, "xs")), 3),
+              $call eq ($call J.length ($call J.get (doc, "id")), 0)))
   $decl o   $call J.object ()
   $decl o1  $call o.put ("jsonrpc", $call J.str ("2.0"))
   $decl o2  $call o.put ("id", $call J.num (-12))
@@ -75,39 +75,39 @@ $decl main $func () {
   $decl a2  $call a.push (J.null)
   $decl a3  $call a.push ($call J.str ("q\"\u{1}\n"))
   $decl o3  $call o.put ("result", $call a.build ())
-  $decl c13 $call r.expect ("built and written",
-                $call eq_str ($call J.text ($call o.build ()),
-                    "{\"jsonrpc\":\"2.0\",\"id\":-12,\"result\":[true,null,\"q\\\"\\u0001\\n\"]}"))
-  $decl c14 $call r.expect_all ("unfinished input",
-                $array ($call same ("[1,", "err unexpected end of input at 3"),
-                        $call same ("\"abc", "err unterminated string at 4"),
-                        $call same ("", "err unexpected end of input at 0"),
-                        $call same ("{\"a\":1", "err expected ',' or '}' at 6")))
-  $decl c15 $call r.expect_all ("malformed input",
-                $array ($call same ("[1 2]", "err expected ',' or ']' at 3"),
-                        $call same ("{\"a\" 1}", "err expected ':' at 5"),
-                        $call same ("{1:2}", "err expected a string at 1"),
-                        $call same ("tru", "err unexpected character at 0"),
-                        $call same ("[nul]", "err unexpected character at 1")))
-  $decl c16 $call r.expect_all ("numbers outside the grammar",
-                $array ($call same ("01", "err unexpected text after the value at 1"),
-                        $call same ("-", "err expected a digit at 1"),
-                        $call same ("1.", "err expected a digit after '.' at 2"),
-                        $call same ("1e+", "err expected a digit in the exponent at 3"),
-                        $call same ("+1", "err unexpected character at 0")))
-  $decl c17 $call r.expect_all ("strings outside the grammar",
-                $array ($call same ("\"\\x\"", "err invalid escape in string at 1"),
-                        $call same ("\"\\ud800\"", "err invalid escape in string at 1"),
-                        $call same ("\"\\u12\"", "err invalid escape in string at 1"),
-                        $call same ("\"a\nb\"", "err control character in string at 2")))
+  $call r.expect ("built and written",
+      $call eq_str ($call J.text ($call o.build ()),
+          "{\"jsonrpc\":\"2.0\",\"id\":-12,\"result\":[true,null,\"q\\\"\\u0001\\n\"]}"))
+  $call r.expect_all ("unfinished input",
+      $array ($call same ("[1,", "err unexpected end of input at 3"),
+              $call same ("\"abc", "err unterminated string at 4"),
+              $call same ("", "err unexpected end of input at 0"),
+              $call same ("{\"a\":1", "err expected ',' or '}' at 6")))
+  $call r.expect_all ("malformed input",
+      $array ($call same ("[1 2]", "err expected ',' or ']' at 3"),
+              $call same ("{\"a\" 1}", "err expected ':' at 5"),
+              $call same ("{1:2}", "err expected a string at 1"),
+              $call same ("tru", "err unexpected character at 0"),
+              $call same ("[nul]", "err unexpected character at 1")))
+  $call r.expect_all ("numbers outside the grammar",
+      $array ($call same ("01", "err unexpected text after the value at 1"),
+              $call same ("-", "err expected a digit at 1"),
+              $call same ("1.", "err expected a digit after '.' at 2"),
+              $call same ("1e+", "err expected a digit in the exponent at 3"),
+              $call same ("+1", "err unexpected character at 0")))
+  $call r.expect_all ("strings outside the grammar",
+      $array ($call same ("\"\\x\"", "err invalid escape in string at 1"),
+              $call same ("\"\\ud800\"", "err invalid escape in string at 1"),
+              $call same ("\"\\u12\"", "err invalid escape in string at 1"),
+              $call same ("\"a\nb\"", "err control character in string at 2")))
   // Every loop is a tail call, so neither of these grows the stack: a block around the
   // recursive call made the first one crash.
   $decl long $call S.repeat ("ab\\n", 500000)
-  $decl c18 $call r.expect_all ("a long string and a long array",
-                $array ($call eq ($call len ($call J.str_or ($call val ($call concat ("\"",
-                            $call concat (long, "\""))), "")), 1500000),
-                        $call eq ($call J.length ($call val ($call concat ("[",
-                            $call concat ($call S.repeat ("0,", 300000), "0]")))), 300001)))
+  $call r.expect_all ("a long string and a long array",
+      $array ($call eq ($call len ($call J.str_or ($call val ($call concat ("\"",
+                  $call concat (long, "\""))), "")), 1500000),
+              $call eq ($call J.length ($call val ($call concat ("[",
+                  $call concat ($call S.repeat ("0,", 300000), "0]")))), 300001)))
   // A tree given back: what `parse` copied for an escape goes with it, the rest is `src`'s,
   // and a built tree's strings are its maker's. `build` takes what was put.
   $decl src $call concat ("{\"a\": [1, \"x\\ny\", {\"b\\t\": [true, null]}], ",
@@ -121,11 +121,11 @@ $decl main $func () {
   $decl ob3 $call ob.put ("s", $call J.str_own ($call concat ("o", "wn")))
   $decl b1  $call ob.build ()
   $decl b2  $call ob.build ()
-  $decl c19 $call r.expect_all ("a tree freed, and a builder emptied by build",
-                $array ($call eq_str (txt,
-                            "{\"a\":[1,\"x\\ny\",{\"b\\t\":[true,null]}],\"c\":\"plain\"}"),
-                        $call eq_str ($call J.text (b1), "{\"k\":\"lit\",\"n\":42,\"s\":\"own\"}"),
-                        $call eq ($call J.length (b2), 0)))
+  $call r.expect_all ("a tree freed, and a builder emptied by build",
+      $array ($call eq_str (txt,
+                  "{\"a\":[1,\"x\\ny\",{\"b\\t\":[true,null]}],\"c\":\"plain\"}"),
+              $call eq_str ($call J.text (b1), "{\"k\":\"lit\",\"n\":42,\"s\":\"own\"}"),
+              $call eq ($call J.length (b2), 0)))
   // A tree holding another's part: only its own storage goes with `free_top`.
   $decl ia  $call J.array_of ()
   $decl ia1 $call ia.push ($call J.num (7))
@@ -133,8 +133,8 @@ $decl main $func () {
   $decl wo  $call J.object ()
   $decl wo1 $call wo.put ("in", in)
   $decl wt  $call wo.build ()
-  $decl c20 $call r.expect ("free_top keeps the members",
-                $call eq_str ($call J.text (wt), "{\"in\":[7]}"))
+  $call r.expect ("free_top keeps the members",
+      $call eq_str ($call J.text (wt), "{\"in\":[7]}"))
   $decl f2  $call J.free (b1)
   $decl f3  $call J.free (b2)
   $decl f4  $call J.free_top (wt)

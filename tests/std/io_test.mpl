@@ -45,72 +45,72 @@ $decl uni "héllo wörld — ∑ 𝄞\n"
 $decl main $func () {
   $decl r   $call T.suite ()
   $decl ls  $call I.lines ("one\ntwo\n\nfour")
-  $decl c1  $call r.expect_eq ("lines splits on newlines", $call ls.length (), 4)
-  $decl c2  $call r.expect_eq ("...keeping an empty line", $call ls.nth (2), "")
-  $decl c3  $call r.expect_eq ("...and the last without a newline",
-                $call ls.nth (3), "four")
-  $decl c4  $call r.expect_eq ("a final newline ends a line",
-                $call ($call I.lines ("a\nb\n")).length (), 2)
-  $decl c5  $call r.expect ("no text is no lines", $call ($call I.lines ("")).is_empty ())
-  $decl c6  $call r.expect_eq ("unlines inverts lines",
-                $call I.unlines ($call I.lines ("a\nb\n")), "a\nb\n")
+  $call r.expect_eq ("lines splits on newlines", $call ls.length (), 4)
+  $call r.expect_eq ("...keeping an empty line", $call ls.nth (2), "")
+  $call r.expect_eq ("...and the last without a newline",
+      $call ls.nth (3), "four")
+  $call r.expect_eq ("a final newline ends a line",
+      $call ($call I.lines ("a\nb\n")).length (), 2)
+  $call r.expect ("no text is no lines", $call ($call I.lines ("")).is_empty ())
+  $call r.expect_eq ("unlines inverts lines",
+      $call I.unlines ($call I.lines ("a\nb\n")), "a\nb\n")
   $decl big $call I.unlines ($call many (5000, $call strs.empty ()))
-  $decl c7  $call r.expect_eq ("unlines joins many", $call len (big), 10000)
+  $call r.expect_eq ("unlines joins many", $call len (big), 10000)
   $decl w   $call I.write_lines (tmp, $call I.lines ("alpha\nbeta\n"))
-  $decl c8  $call r.expect ("write_lines writes", $match w ($case C.ok true, $case err false))
+  $call r.expect ("write_lines writes", $match w ($case C.ok true, $case err false))
   $decl back $call C.or_else ($call I.read_lines (tmp), $call strs.empty ())
-  $decl c9  $call r.expect_eq ("read_lines reads them back", $call back.nth (1), "beta")
-  $decl c10 $call r.expect ("read of a missing file is none",
-                $call C.is_none ($call I.read ("/nonexistent/morphl/file")))
-  $decl c11 $call r.expect ("arg_list is empty with no arguments",
-                $call ($call I.arg_list ()).is_empty ())
+  $call r.expect_eq ("read_lines reads them back", $call back.nth (1), "beta")
+  $call r.expect ("read of a missing file is none",
+      $call C.is_none ($call I.read ("/nonexistent/morphl/file")))
+  $call r.expect ("arg_list is empty with no arguments",
+      $call ($call I.arg_list ()).is_empty ())
   $decl m   $alloc $call I.to_text ()
   $decl n   $alloc $call I.to_text ()
   $decl x1  $call I.write_line (m, "one")
   $decl x2  $call I.write_line ($call pick ($call eq ($call len ("ab"), 2), $call I.as_writer (n),
                 $call I.as_writer (m)), "two")
-  $decl c12 $call r.expect_eq ("write_line on a stream", $call m.text (), "one\n")
-  $decl c13 $call r.expect_eq ("...and on a writer chosen at run time",
-                $call n.text (), "two\n")
+  $call r.expect_eq ("write_line on a stream", $call m.text (), "one\n")
+  $call r.expect_eq ("...and on a writer chosen at run time",
+      $call n.text (), "two\n")
   $decl x3  $call each ($call ws.cell.cons ($call I.as_writer (m),
                 $call ws.cell.cons ($call I.as_writer (n), ws.nil)), "all")
-  $decl c14 $call r.expect_all ("writers in a list",
-                $array ($call eq ($call m.text (), "one\nall\n"),
-                        $call eq ($call n.text (), "two\nall\n")))
+  $call r.expect_all ("writers in a list",
+      $array ($call eq ($call m.text (), "one\nall\n"),
+              $call eq ($call n.text (), "two\nall\n")))
   $decl fr  $alloc $call I.from_str ("aéé")
-  $decl c15 $call r.expect_eq ("a read is cut where a code point ends",
-                $call text_of ($call fr.read (4)), "aé")
-  $decl c16 $call r.expect_eq ("...and the rest follows",
-                $call text_of ($call fr.read (4)), "é")
-  $decl c17 $call r.expect_eq ("an ended stream reads empty",
-                $call text_of ($call fr.read (4)), "")
+  $call r.expect_eq ("a read is cut where a code point ends",
+      $call text_of ($call fr.read (4)), "aé")
+  $call r.expect_eq ("...and the rest follows",
+      $call text_of ($call fr.read (4)), "é")
+  $call r.expect_eq ("an ended stream reads empty",
+      $call text_of ($call fr.read (4)), "")
   $decl ur  $alloc $call I.from_str (uni)
-  $decl c18 $call r.expect ("read_all", $call eq ($call text_of ($call I.read_all (ur)), uni))
+  $call r.expect ("read_all", $call eq ($call text_of ($call I.read_all (ur)), uni))
   $decl cr  $alloc $call I.from_str (uni)
   $decl co  $alloc $call I.to_text ()
   $decl cp  $call I.copy (cr, co)
-  $decl c19 $call r.expect_all ("copy", $array ($call is_ok (cp), $call eq ($call co.text (), uni)))
+  $call r.expect_all ("copy", $array ($call is_ok (cp), $call eq ($call co.text (), uni)))
   $decl fw  $call write_file (tmp, uni)
   // Five bytes at a time, so code points straddle reads.
   $decl fo  $call I.open_read (tmp, 5)
-  $decl c20 $call r.expect ("a file through a small buffer", $match fo (
-                $case {$prop tag "ok"} $call eq ($call text_of ($call I.read_all (fo.v)), uni),
-                $case fo false))
+  $call r.expect ("a file through a small buffer", $match fo (
+      $case {$prop tag "ok"} $call eq ($call text_of ($call I.read_all (fo.v)), uni),
+      $case fo false))
   $decl bad $alloc $call I.fd_reader (-1)
   $decl br  $call bad.read (16)
-  $decl c21 $call r.expect ("a failed read answers errno",
-                $match br ($case {$prop tag "err"} $call eq (br.e, 9), $case br false))
-  $decl c22 $call r.expect_eq ("describe", $call I.describe (9), "Bad file descriptor")
-  $decl c23 $call r.expect_all ("stdout flushes",
-                $array ($call is_ok ($call I.stdout.flush ()),
-                        $call is_ok ($call ($call I.as_writer (I.stderr)).flush ())))
+  $call r.expect ("a failed read answers errno",
+      $match br ($case {$prop tag "err"} $call eq (br.e, 9), $case br false))
+  $call r.expect_eq ("describe", $call I.describe (9), "Bad file descriptor")
+  $call r.expect_all ("stdout flushes",
+      $array ($call is_ok ($call I.stdout.flush ()),
+              $call is_ok ($call ($call I.as_writer (I.stderr)).flush ())))
   $decl wo  $call I.open_write (tmp2)
-  $decl c24 $call r.expect ("a file written through a stream, and closed", $match wo (
-                $case {$prop tag "ok"} $call C.and ($call is_ok ($call I.write_line (wo.v, "alpha")),
-                    $call C.and ($call is_ok ($call I.write_line (wo.v, "")),
-                    $call C.and ($call is_ok ($call wo.v.write ("gamma\u{d}\nlast")),
-                                 $call is_ok ($call wo.v.close ())))),
-                $case wo false))
+  $call r.expect ("a file written through a stream, and closed", $match wo (
+      $case {$prop tag "ok"} $call C.and ($call is_ok ($call I.write_line (wo.v, "alpha")),
+          $call C.and ($call is_ok ($call I.write_line (wo.v, "")),
+          $call C.and ($call is_ok ($call wo.v.write ("gamma\u{d}\nlast")),
+                       $call is_ok ($call wo.v.close ())))),
+      $case wo false))
   $decl ro  $call I.open_read (tmp2)
   $decl ls2 $match ro (
       $case {$prop tag "ok"} {
@@ -126,16 +126,16 @@ $decl main $func () {
                        $call concat ("|", l5))))))))
       }.ret2,
       $case ro "ERR")
-  $decl c25 $call r.expect_eq ("read_line: lines, an empty one, a kept \\r, a last one, the end",
-                ls2, "alpha||gamma\u{d}|last|END")
+  $call r.expect_eq ("read_line: lines, an empty one, a kept \\r, a last one, the end",
+      ls2, "alpha||gamma\u{d}|last|END")
   $decl sr  $alloc $call I.from_str ("x\ny")
   $decl lr2 $call I.line_reader (sr)
   $decl l21 $call line_of ($call lr2.read_line ())
   $decl l22 $call line_of ($call lr2.read_line ())
-  $decl c26 $call r.expect_all ("...over any reader",
-                $array ($call eq (l21, "x"),
-                        $call eq (l22, "y"),
-                        $call eq ($call line_of ($call lr2.read_line ()), "END")))
+  $call r.expect_all ("...over any reader",
+      $array ($call eq (l21, "x"),
+              $call eq (l22, "y"),
+              $call eq ($call line_of ($call lr2.read_line ()), "END")))
   // Appending: to a file not there yet, then to the end of what one write left.
   $decl tmp3 "/tmp/morphl_std_io_test_append.txt"
   $decl rm0 $call c_unlink ($call $primitives.str_ptr ($call concat (tmp3, "\u{0}")))
@@ -145,26 +145,26 @@ $decl main $func () {
   $decl ap2 $call I.open_append (tmp3)
   $decl w2  $match ap2 ($case {$prop tag "ok"} $do ($call ap2.v.write ("two\u{d}\n")) ($call ap2.v.close ()),
                         $case ap2 C.ok)
-  $decl c28 $call r.expect_eq ("open_append adds to the end",
-                $call C.or_else ($call I.read (tmp3), ""), "one\ntwo\u{d}\n")
+  $call r.expect_eq ("open_append adds to the end",
+      $call C.or_else ($call I.read (tmp3), ""), "one\ntwo\u{d}\n")
   $decl ar  $call I.open_read (tmp3)
-  $decl c29 $call r.expect ("...and line_reader can drop a \\r before the newline", $match ar (
-                $case {$prop tag "ok"} {
-                  $decl lr   $call I.line_reader (ar.v, true)
-                  $decl a1   $call line_of ($call lr.read_line ())
-                  $decl a2   $call line_of ($call lr.read_line ())
-                  $decl ret2 $call C.and ($call eq (a1, "one"), $call eq (a2, "two"))
-                }.ret2,
-                $case ar false))
+  $call r.expect ("...and line_reader can drop a \\r before the newline", $match ar (
+      $case {$prop tag "ok"} {
+        $decl lr   $call I.line_reader (ar.v, true)
+        $decl a1   $call line_of ($call lr.read_line ())
+        $decl a2   $call line_of ($call lr.read_line ())
+        $decl ret2 $call C.and ($call eq (a1, "one"), $call eq (a2, "two"))
+      }.ret2,
+      $case ar false))
   $decl mo  $call I.open_read ("/nonexistent/morphl/file")
-  $decl c27 $call r.expect ("opening a missing file answers its errno",
-                $match mo ($case {$prop tag "err"} $call eq (mo.e, 2), $case mo false))
+  $call r.expect ("opening a missing file answers its errno",
+      $match mo ($case {$prop tag "err"} $call eq (mo.e, 2), $case mo false))
   // A text meets the platform through a view.
   $decl tx  $call S.text ()
   $decl tw  $call tx.line ("from a text")
   $decl wv  $call I.write (tmp, $call S.slice ($call tx.view (), 7, 12))
-  $decl c30 $call r.expect_eq ("a view written to a file",
-                $call C.or_else ($call I.read (tmp), ""), "text\n")
-  $decl c31 $call r.expect ("a to_text's view", $call S.eq ($call co.view (), uni))
+  $call r.expect_eq ("a view written to a file",
+      $call C.or_else ($call I.read (tmp), ""), "text\n")
+  $call r.expect ("a to_text's view", $call S.eq ($call co.view (), uni))
   $decl ret $call r.finish ()
 }.ret
