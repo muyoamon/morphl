@@ -4418,3 +4418,44 @@ from a long absolute path peaks 27 MB higher, since site keys hold the path), 2โ
 root list as well, and those fifteen cost 21 MB of compiling whether or not anything copied.
 It is gone. What the families held is 6 MB; inference's list cells are mostly elsewhere: the
 type language's rebuilt lists, `strs`, the AST.
+
+## Lowering's garbage and its tries' old versions (2026-12-01)
+
+What lowering leaves, attributed like emit's above but with Boehm's reachability: every
+allocation from `lower_ok`'s entry to `verify`'s tagged with its eight return addresses (a
+16-byte tag per object, which inflates the totals; the shares hold), and at `verify`'s entry a
+collection and a walk of what is still reachable. Output byte-identical to the seed's.
+
+Lowering allocates 416 MB, frees 104, and 30 MB is reachable when verify starts: **282 MB is
+garbage**. By the module whose `$alloc` made it: the prelude's list cells 107, `lower` 101,
+`ir` 47 (the type trie's arrays and IR nodes), `$primitives` text 20, `types` 7.
+
+| garbage | made by | what |
+|---|---|---|
+| 35 MB | `mx_branch`, `mx_put`, `mx_leaf` | `lstate.modix`, modules by id |
+| 31 MB | `kids_of` (ir) | the type trie's copied 32-wide arrays |
+| 23 MB | `mod_ent_g` | module entries, rebuilt on each update |
+| 22 MB | `dx_branch`, `dx_leaf`, `dx_add` | a module's members by name (`dix`) |
+| 14 MB | `pt_branch`, `pt_leaf`, `pt_add` | environments' index entries |
+| 8 MB | `mp_branch` | a module's member trie (`mix`) |
+| 8 MB | `keep_key` | key strings |
+
+The tries and module entries are ~133 MB, half of it, and none of it is reachable at verify.
+Their old versions exist for ยง5.5's retries: `put_snap` restores the type trie, `modix`,
+`tyix` and the module list (which holds `dix` and `mix`).
+
+- **97% of lowering's allocation is made while a snapshot is live** (405 of 416 MB): every
+  module member is lowered under its own retry snapshot (`lower_prop_func` and six other
+  sites), so lowering is always under one. A scratch mark cannot model this. What a snapshot
+  needs is the version it took, not everything made after it.
+- **7,692 snapshots are taken and 1,970 restored** (26%): the old versions are used.
+- **A third of the type trie's copies replace a node made since the innermost live snapshot
+  was taken** (13,364 of 40,714 copies, 9.8 of 29.8 MB): no snapshot holds such a node, so it
+  could be written in place, the generation rule step 2 used for inference's index. The other
+  two thirds copy a node a live snapshot does hold.
+
+Method: the snapshot-taking functions (`lower_prop_func`, `lower_prop_value`,
+`lower_prop_thunk`, `lower_lambda`, `spec_build_inst`, `spec_expr_go`, `spec_knot`) save the
+innermost snapshot's epoch on entry and restore it on return (a `cleanup` variable), and
+`take_snap` starts a new epoch; each object's tag records the epoch it was made in, and
+`kids_of` reads the tag of the array it copies.
