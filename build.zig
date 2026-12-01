@@ -30,7 +30,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run morphlc").dependOn(&run.step);
 
     // `zig build test` runs every module's tests. Each module is also testable
-    // directly, e.g. `zig test -Mroot=lib/lexer/lexer.zig ...` — but the
+    // directly, e.g. `zig test -Mroot=stage0/lib/lexer/lexer.zig ...` — but the
     // import wiring makes `zig build test` the path of least friction.
     const test_step = b.step("test", "Run all tests");
     for ([_]*std.Build.Module{ diag, keyword, lexer, ast, parser, interp, main_mod }) |mod| {
@@ -2306,19 +2306,19 @@ fn stage0(b: *std.Build, target: std.Build.ResolvedTarget,
     // Stage 0 front end. Dependencies run one way:
     //   diag ← keyword ← lexer ← ast ← parser ← main
     const diag = b.createModule(.{
-        .root_source_file = b.path("lib/diag/diag.zig"),
+        .root_source_file = b.path("stage0/lib/diag/diag.zig"),
         .target = target,
         .optimize = optimize,
     });
 
     const keyword = b.createModule(.{
-        .root_source_file = b.path("lib/syntax/keyword.zig"),
+        .root_source_file = b.path("stage0/lib/syntax/keyword.zig"),
         .target = target,
         .optimize = optimize,
     });
 
     const lexer = b.createModule(.{
-        .root_source_file = b.path("lib/lexer/lexer.zig"),
+        .root_source_file = b.path("stage0/lib/lexer/lexer.zig"),
         .target = target,
         .optimize = optimize,
     });
@@ -2326,7 +2326,7 @@ fn stage0(b: *std.Build, target: std.Build.ResolvedTarget,
     lexer.addImport("keyword", keyword);
 
     const ast = b.createModule(.{
-        .root_source_file = b.path("lib/ast/ast.zig"),
+        .root_source_file = b.path("stage0/lib/ast/ast.zig"),
         .target = target,
         .optimize = optimize,
     });
@@ -2334,7 +2334,7 @@ fn stage0(b: *std.Build, target: std.Build.ResolvedTarget,
     ast.addImport("keyword", keyword);
 
     const parser = b.createModule(.{
-        .root_source_file = b.path("lib/parser/parser.zig"),
+        .root_source_file = b.path("stage0/lib/parser/parser.zig"),
         .target = target,
         .optimize = optimize,
     });
@@ -2344,7 +2344,7 @@ fn stage0(b: *std.Build, target: std.Build.ResolvedTarget,
     parser.addImport("ast", ast);
 
     const interp = b.createModule(.{
-        .root_source_file = b.path("lib/interp/interp.zig"),
+        .root_source_file = b.path("stage0/lib/interp/interp.zig"),
         .target = target,
         .optimize = optimize,
     });
@@ -2354,7 +2354,7 @@ fn stage0(b: *std.Build, target: std.Build.ResolvedTarget,
     interp.addImport("parser", parser);
 
     const main_mod = b.createModule(.{
-        .root_source_file = b.path("src/main.zig"),
+        .root_source_file = b.path("stage0/main.zig"),
         .target = target,
         .optimize = optimize,
     });

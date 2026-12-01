@@ -1,7 +1,7 @@
 //! morphlc — stage 0 driver.
 //!
 //! Lexes, parses and evaluates (BOOTSTRAP.md §5 steps 1–3). Stage 0 does no
-//! static type checking at all; see lib/interp/interp.zig.
+//! static type checking at all; see stage0/lib/interp/interp.zig.
 //!
 //!   morphlc <file.mpl>            print the parsed AST as S-expressions
 //!   morphlc --tokens <file.mpl>   print the token stream
@@ -269,7 +269,7 @@ fn normalizePath(arena: Allocator, path: []const u8) Allocator.Error![]const u8 
 ///
 /// §4.16 makes the platform library code over `$extern` in a per-target root
 /// block; stage 0 has no `$extern`, so the driver supplies this instead. It
-/// lives here rather than in lib/interp/ so that the evaluator still cannot
+/// lives here rather than in stage0/lib/interp/ so that the evaluator still cannot
 /// reach the filesystem on its own.
 const HostPlatform = struct {
     io: Io,

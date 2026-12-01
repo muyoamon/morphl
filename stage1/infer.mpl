@@ -454,7 +454,7 @@ $decl join_strs $func ($decl xs strs.node, $decl acc strs.node) $match xs (
 // `$import`, and a node carries a line and column but not a file — so without
 // this a diagnostic from a library template is reported against whichever file
 // happened to use it. Stage 0 carries the same field on a `$func` for the same
-// reason (see `Func.file` in lib/interp/value.zig).
+// reason (see `Func.file` in stage0/lib/interp/value.zig).
 // `ctg` is §4.9's compile-time generics: the ones whose value reaches a prop, each
 // with the prop it reaches. Computed at the declaration (`ctg_fix`).
 // `bounds` is each generic's bound in order, unit when it has none (§4.9).

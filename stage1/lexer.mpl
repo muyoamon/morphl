@@ -1,6 +1,6 @@
 // Stage 1's lexer, written in morphl — BOOTSTRAP.md stage 1, step 1.
 //
-// Same job as lib/lexer/lexer.zig, but this one is the lexer that survives:
+// Same job as stage0/lib/lexer/lexer.zig, but this one is the lexer that survives:
 // stage 0's exists only to run this file. Two deliberate differences:
 //
 //   * **Keywords are not resolved here.** Stage 0 looks `$name` up in the
