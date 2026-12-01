@@ -4668,3 +4668,21 @@ Every output unchanged over 302 inputs; round 1 clean under ASan.
 | committed compiler, its own source | 500 MB | 16.91 billion |
 | old compiler, new source (one specialisation fewer to compile) | 498 MB | 16.87 billion |
 | index as an array | **494 MB** | 16.82 billion |
+
+## Emit's type tables as arrays: 494 MB → 493 MB, −0.8% instructions (2026-12-01)
+
+`em_tyix` (the type table by index, `type_at`) and `em_tyhx` (by content, `find_ty`,
+`in_table`) were tries filled in place (`IR.ix_of`, `IR.hx_of`), whose every insert replaced
+its bucket's leaf box. Now `em_tyix` is an array of types and `em_tyhx` an array of 1,021
+buckets of entries, each filled once per program and the previous program's freed; `ix_of`,
+`hx_of` and `hx_find` are gone from `ir.mpl`. Every output unchanged over 302 inputs; round
+1 clean under ASan.
+
+| self-emit | peak | instructions (3 runs) | cycles |
+|---|---|---|---|
+| old compiler, new source | 494 MB | 16.83 billion | 13.76–13.92 billion |
+| tables as arrays | **493 MB** | 16.70 billion | 13.60–13.71 billion |
+
+Less than the ~3 MB the attribution suggested: the leaf boxes were small and short-lived.
+Most of the gain is time, since `type_at` is an index rather than two levels of branches and
+a scan of a bucket.

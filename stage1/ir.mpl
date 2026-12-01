@@ -638,10 +638,10 @@ $decl trie_add $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_t
       }.ret
 
 // `trie_add` for a trie nothing else holds: a branch's children are written in place, and
-// only a path through an empty subtree is built new (by `trie_add`). For a table built once
-// and then read (`ix_of`, `hx_of`) or only ever replaced by its own update (emit's `emitted`,
-// `em_ftags`, `em_dtags`), whose copies were 21 MB of a self-emit's peak; and for lowering's
-// type tables, which `put_snap` rolls back by number instead (`trie_drop`, below).
+// only a path through an empty subtree is built new (by `trie_add`). For a table only ever
+// replaced by its own update (emit's `emitted`, `em_ftags`, `em_dtags`), whose copies were
+// 21 MB of a self-emit's peak; and for lowering's type tables, which `put_snap` rolls back by
+// number instead (`trie_drop`, below).
 $decl trie_put $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_tyent)
   $if ($call not ($call lt (d, trie_depth)))
       ($call trie_leaf ($call tyents.cons (e, $call trie_items (tr)))) ($match tr (
@@ -721,13 +721,6 @@ $decl ix_has $func ($decl tr proto_trie, $decl i 0) ($call ix_scan ($call ix_lea
 $decl ix_get $func ($decl tr proto_trie, $decl i 0) $call ix_ty ($call ix_leaf (tr,
     $call ix_bucket (i)), i)
 
-$decl ix_fill $func ($decl tr proto_trie, $decl xs T.tys.node, $decl i 0) $match xs (
-  $case {$prop tag "cons"} $call ix_fill ($call ix_own (tr, i, $call T.tval (xs.head)),
-      $call T.tys.val (xs.tail), $call add (i, 1)),
-  $case xs tr
-)
-// A whole table, indexed: for emit, which is handed the table complete.
-$decl ix_of $func ($decl xs T.tys.node) $call ix_fill (trie_empty, xs, 0)
 
 // Kept for `lower_dump` and for the one place a bare list is still searched.
 $decl find_ty_at $func ($decl xs T.tys.node, $decl t T.proto_ty, $decl i 0) $match xs (
@@ -739,21 +732,9 @@ $decl find_ty_at $func ($decl xs T.tys.node, $decl t T.proto_ty, $decl i 0) $mat
 
 $decl find_ty $func ($decl ts T.tys.node, $decl t T.proto_ty) $call find_ty_at (ts, t, 0)
 
-// The same table by **content**, as lowering's `tytrie` files it: emit asks `find_ty` at
-// every argument, field and C type it writes, and the scan from the head was 10% of building
-// the language server. `hx_find` answers what `find_ty` does on a hit — the first index
-// holding the type, which interning makes the only one — and a miss falls back to the scan,
-// whose `id` a caller may read.
-// A whole table's worth of entries, so the recursion stays a tail call (§7.7).
-$decl hx_own $func ($decl tr proto_trie, $decl i 0, $decl t T.proto_ty)
-  $call trie_put (tr, $call bucket_of ($call T.hash_of (t)), 0, $call tyent (i, t))
-$decl hx_fill $func ($decl tr proto_trie, $decl xs T.tys.node, $decl i 0) $match xs (
-  $case {$prop tag "cons"}
-    $call hx_fill ($call hx_own (tr, i, $call T.tval (xs.head)), $call T.tys.val (xs.tail),
-        $call add (i, 1)),
-  $case xs tr
-)
-$decl hx_of $func ($decl xs T.tys.node) $call hx_fill (trie_empty, xs, 0)
+// The first index holding `t` among a bucket's entries, which interning makes the only one:
+// emit keeps the table by content in buckets (`em_tyhx`), asked at every argument, field and
+// C type it writes, where the scan from the head was 10% of building the language server.
 $decl hx_scan $func ($decl xs tyents.node, $decl t T.proto_ty, $decl ok P.boolean, $decl best 0)
   $match xs (
     $case {$prop tag "cons"}
@@ -763,10 +744,6 @@ $decl hx_scan $func ($decl xs tyents.node, $decl t T.proto_ty, $decl ok P.boolea
           ($call hx_scan ($call tyents.val (xs.tail), t, ok, best)),
     $case xs ($call found (ok, best))
   )
-$decl hx_find $func ($decl tr proto_trie, $decl ts T.tys.node, $decl t T.proto_ty) {
-  $decl r   $call hx_scan ($call ix_leaf (tr, $call bucket_of ($call T.hash_of (t))), t, false, 0)
-  $decl ret $if r.hit r ($call find_ty (ts, t))
-}.ret
 
 // ------------------------------------------------------------------ printing
 //

@@ -356,4 +356,7 @@ above are the same file, edited.
    trie over `index mod 1021`, filled once per program by path copies (4.7 MB); keyed by
    `0..n-1`, it is an array of entries, the previous program's freed. A self-emit peaks at
    **494 MB against 500**, 2 MB of it the `fents` list specialisation no longer compiled.
+   **Emit's type tables** (2026-12-01): arrays. By index an array of types, by content
+   1,021 buckets in an array, each filled once per program. A self-emit peaks at **493 MB
+   against 494**, with 0.8% fewer instructions.
 

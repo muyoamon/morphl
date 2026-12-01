@@ -572,8 +572,35 @@ $decl fe_fill $func ($decl a fe_empty, $decl fs IR.fns.node, $decl ks strs.node,
 $decl fe_arr $func ($decl a fe_empty) a
 
 $decl em_fnix $mut $alloc $call array (0, proto_fent)
-$decl em_tyix $mut $alloc IR.proto_trie
-$decl em_tyhx $mut $alloc IR.proto_trie
+// The type table by index, and by content in 1,021 buckets of entries, both arrays filled
+// once per program in place: they were tries, whose leaf boxes each insert replaced.
+$decl em_tyix $mut $alloc $call array (0, T.proto_ty)
+$decl em_tyhx $mut $alloc $call array (0, IR.tyents.node)
+$decl ty_empty $call array (0, T.proto_ty)
+$decl hb_empty $call array (0, IR.tyents.node)
+$decl ty_arr $func ($decl a ty_empty) a
+$decl hb_arr $func ($decl a hb_empty) a
+$decl ty_fill $func ($decl a ty_empty, $decl xs T.tys.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $do ($set ($call at (a, i)) ($call T.tval (xs.head)))
+        ($call ty_fill (a, $call T.tys.val (xs.tail), $call add (i, 1))),
+  $case xs a
+)
+$decl hb_put $func ($decl a hb_empty, $decl i 0, $decl t T.proto_ty) {
+  $decl b   $call IR.bucket_of ($call T.hash_of (t))
+  $decl ret $set ($call at (a, b)) ($call IR.tyents.cons ($call IR.tyent (i, t), $call at (a, b)))
+}.ret
+$decl hb_fill $func ($decl a hb_empty, $decl xs T.tys.node, $decl i 0) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call hb_put (a, i, $call T.tval (xs.head)))
+        ($call hb_fill (a, $call T.tys.val (xs.tail), $call add (i, 1))),
+  $case xs a
+)
+// The entries in `t`'s bucket, none before the first `emit_program`.
+$decl hb_at $func ($decl t T.proto_ty)
+  $if ($call lt (0, $call alen (em_tyhx)))
+      ($call IR.tyents.val ($call at (em_tyhx, $call IR.bucket_of ($call T.hash_of (t)))))
+      IR.tyents.nil
 // The unrollings whose struct a `μ` has declared (`f`) or defined (`d`) because the table
 // holds no entry for them (`rec_tag`), by content hash.
 $decl em_ftags $mut $alloc IR.proto_trie
@@ -581,7 +608,10 @@ $decl em_dtags $mut $alloc IR.proto_trie
 // `IR.find_ty` through `em_tyhx`, the table by content, right inside an `emit_program` call
 // as `type_at` is.
 $decl find_ty $func ($decl ts T.tys.node, $decl t T.proto_ty)
-  $call IR.hx_find ($call IR.tval_trie (em_tyhx), ts, t)
+  {
+    $decl r   $call IR.hx_scan ($call hb_at (t), t, false, 0)
+    $decl ret $if r.hit r ($call IR.find_ty (ts, t))
+  }.ret
 $decl em_at   $func ($decl i 0)
   $if ($and $call lt (-1, i) $call lt (i, $call alen (em_fnix)))
       ($call fe_v ($call at (em_fnix, i))) proto_fent
@@ -635,8 +665,9 @@ $decl runtime_c "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#
 // declared `extern` in the runtime and defined exactly once, beside `main`.
 $decl runtime_state "int mpl_argc = 0;\nchar **mpl_argv = 0;\nmpl_fin *mpl_fins = 0;\nint64_t mpl_nfins = 0;\nint64_t mpl_capfins = 0;\nmpl_fun *mpl_exits = 0;\nint64_t mpl_nexits = 0;\nint64_t mpl_capexits = 0;\n"
 
-$decl type_at $func ($decl ts T.tys.node, $decl i 0) $call IR.ix_get ($call IR.tval_trie (em_tyix),
-    i)
+$decl type_at $func ($decl ts T.tys.node, $decl i 0)
+  $if ($and $call lt (-1, i) $call lt (i, $call alen (em_tyix)))
+      ($call T.tval ($call at (em_tyix, i))) T.t_bot
 
 // A struct's name is derived from the type's **content**, not from its position in
 // §9.3's table. The index would do for one whole-program emit — one index per
@@ -921,10 +952,9 @@ $decl rec_tag $func ($decl t T.proto_ty)
                        ($call concat ("mpl_t", $call int_to_str ($call T.hash_of (u)))) ""
       }.ret2)
       ""
-$decl in_bucket $func ($decl tr IR.proto_trie, $decl t T.proto_ty)
-  $call IR.hx_scan ($call IR.ix_leaf (tr, $call IR.bucket_of ($call T.hash_of (t))), t, false, 0)
+$decl in_bucket $func ($decl t T.proto_ty) $call IR.hx_scan ($call hb_at (t), t, false, 0)
 // Whether the table holds `u` as an entry.
-$decl in_table $func ($decl u T.proto_ty) ($call in_bucket ($call IR.tval_trie (em_tyhx), u)).hit
+$decl in_table $func ($decl u T.proto_ty) ($call in_bucket (u)).hit
 
 // Every struct is declared before any is defined, so a field that is a
 // *pointer* to one needs nothing else — §5.5 makes every recursive edge a
@@ -1079,7 +1109,7 @@ $decl emit_struct_at $func ($decl st proto_est, $decl all T.tys.node, $decl i 0)
     // something live turns out to name it.
     $decl d  $if ($call not ($call eq_str (tg, ""))) {
         $decl u    $call T.unroll (t)
-        $decl f    $call in_bucket ($call IR.tval_trie (em_tyhx), u)
+        $decl f    $call in_bucket (u)
         $decl hu   $call T.hash_of (u)
         $decl ret2 $if f.hit ($call emit_struct_at (st, all, f.id))
             ($if ($call IR.ix_has ($call IR.tval_trie (em_dtags), hu)) ()
@@ -6511,10 +6541,15 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl fx $set em_fnix ($call fe_fill ($call array ($call IR.fns.length (fs, 0), proto_fent), fs,
                $call strs.val (st.fnames), 0))
   $decl fr $call P.raw_free ($call P.array_ptr (fo))
-  $decl tx $set em_tyix ($call IR.ix_of (ts))
+  $decl tyo $call ty_arr (em_tyix)
+  $decl hbo $call hb_arr (em_tyhx)
+  $decl tx $set em_tyix ($call ty_fill ($call array ($call T.tys.length (ts, 0), T.proto_ty), ts,
+               0))
   $decl tn $do ($set em_hnum ($call array ($call T.tys.length (ts, 0), "")))
                ($set em_tname ($call array ($call T.tys.length (ts, 0), "")))
-  $decl hx $set em_tyhx ($call IR.hx_of (ts))
+  $decl hx $set em_tyhx ($call hb_fill ($call array (1021, IR.tyents.node), ts, 0))
+  $decl tyf $do ($call P.raw_free ($call P.array_ptr (tyo)))
+                ($call P.raw_free ($call P.array_ptr (hbo)))
   $decl rx $do ($set em_ftags IR.trie_empty) ($set em_dtags IR.trie_empty)
   $decl ex $do ($set em_envin IR.ints.nil) ($set em_envout IR.ints.nil)
   $decl tk $set st.thunks ($call thunk_ids (fs, 0, IR.ints.nil))
