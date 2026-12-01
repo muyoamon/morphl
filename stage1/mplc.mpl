@@ -140,7 +140,10 @@ $decl compile_main $func () {
   $decl lb  $call C.bad_levels (wlevel)
   $decl g0  $if ($call eq_str (lb, "")) "" ($call D.fail ($call concat ("mplc: ", lb)))
   $decl dg  $call C.set_lines (debug)
-  $decl ckd $call C.check ($call C.parse (src, path, roots))
+  $decl pr  $call C.parse (src, path, roots)
+  $decl ckd $call C.check (pr)
+  // Read by nothing after `check` (RECLAIM.md step 2), as the modules' syntax `check` freed.
+  $decl fa  $call Pa.free_items ($call Pa.nodes.val (pr.ast))
   $decl cd  $call Pa.diags.val (ckd.diagnostics)
   $decl nc  $call Pa.diags.length (cd, 0)
   $decl g1  $if ($call lt (0, nc)) ($call D.fail ($call D.first_msg (cd, "check", nc, path))) ""

@@ -31,6 +31,8 @@ $decl int_to_str $primitives.int_to_str
 $decl read_file  $primitives.read_file
 $decl list_dir   $primitives.list_dir
 $decl array      $primitives.array
+$decl box_ptr    $primitives.box_ptr
+$decl raw_free   $primitives.raw_free
 
 $decl not P.not
 
@@ -79,12 +81,14 @@ $decl ixents $specialize P.list proto_ixent
 // A node carries the generation that made it (`g`): `ix_make`'s fill writes the nodes its own
 // generation made in place, and copies the path to anything older, which an earlier index
 // entry still reads. A generation below 0 is no one's, so `ix_put`'s trie always copies.
+// A leaf's `n` is how many cells at the head of its list its generation consed; the rest
+// are the older leaf's it was copied from (`ix_release`).
 $decl ixtrie $union (
-  { $prop tag "leaf"   $decl g 0  $decl items $mut $alloc ixents.node },
+  { $prop tag "leaf"   $decl g 0  $decl items $mut $alloc ixents.node  $decl n 0 },
   { $prop tag "branch" $decl g 0  $decl lo $mut $alloc ixtrie  $decl hi $mut $alloc ixtrie }
 )
-$decl ix_leaf   $func ($decl xs ixents.node, $decl gn -1) {
-  $prop tag "leaf" $decl g gn  $decl items $mut $alloc xs
+$decl ix_leaf   $func ($decl xs ixents.node, $decl gn -1, $decl k 0) {
+  $prop tag "leaf" $decl g gn  $decl items $mut $alloc xs  $decl n k
 }
 $decl ix_branch $func ($decl l ixtrie, $decl h ixtrie, $decl gn -1) {
   $prop tag "branch" $decl g gn  $decl lo $mut $alloc l  $decl hi $mut $alloc h
@@ -107,7 +111,7 @@ $decl ix_add $func ($decl tr ixtrie, $decl k 0, $decl d 0, $decl e proto_ixent, 
   $if ($call ix_own (tr, gn)) ($call ix_in (tr, k, d, e, gn)) ($call ix_copy (tr, k, d, e, gn))
 $decl ix_copy $func ($decl tr ixtrie, $decl k 0, $decl d 0, $decl e proto_ixent, $decl gn -1)
   $if ($call not ($call lt (d, 10)))
-      ($call ix_leaf ($call ixents.cons (e, $call ix_items (tr)), gn)) {
+      ($call ix_leaf ($call ixents.cons (e, $call ix_items (tr)), gn, 1)) {
     $decl lo  $call ix_kid (tr, false)
     $decl hi  $call ix_kid (tr, true)
     $decl ret $if ($call eq_int ($call mod (k, 2), 0))
@@ -118,7 +122,7 @@ $decl ix_in $func ($decl tr ixtrie, $decl k 0, $decl d 0, $decl e proto_ixent, $
     $match tr (
   $case {$prop tag "leaf"} {
     $decl w   $set tr.items ($call ixents.cons (e, $call ixents.val (tr.items)))
-    $decl ret $call ix_val (tr)
+    $decl ret { $prop tag "leaf" $decl g tr.g  $decl items tr.items  $decl n $call add (tr.n, 1) }
   }.ret,
   $case {$prop tag "branch"} {
     $decl nk  $call div (k, 2)
@@ -258,6 +262,53 @@ $decl ix_due $func ($decl e env.node, $decl k 0) $match e (
   $case e false
 )
 $decl ix_after $func ($decl e env.node) $if ($call ix_due (e, 32)) ($call ix_seg (e, e, env.nil)) e
+
+// What a typing's index entries made, given back when it ends (RECLAIM.md step 2): every
+// record from `base` on, which only that typing's environments named. A record owns the
+// nodes of its own generation and every box they hold, and a leaf of its own the first `n`
+// cells of its list; anything older is an earlier record's, kept. Ids only grow, so a
+// bucket's records from `base` on are its list's head. `root_env`'s, made before any typing,
+// stay: every later typing starts from it.
+$fwd ix_drop_at
+$decl ix_drop_cells $func ($decl xs ixents.node, $decl k 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lt (0, k)) ($call ix_drop_at ($call ixents.val (xs.tail), $call box_ptr (xs.tail),
+        $call sub (k, 1))) (),
+  $case xs ()
+)
+$decl ix_drop_at $func ($decl xs ixents.node, $decl a 0, $decl k 0)
+  $do ($call raw_free (a)) ($call ix_drop_cells (xs, k))
+$fwd ix_drop
+$decl ix_drop $func ($decl tr ixtrie, $decl gn 0) $if ($call not ($call eq_int (tr.g, gn))) ()
+  ($match tr (
+    $case {$prop tag "leaf"}
+      $do ($call ix_drop_cells ($call ixents.val (tr.items), tr.n))
+          ($call raw_free ($call box_ptr (tr.items))),
+    $case {$prop tag "branch"}
+      $do ($do ($call ix_drop ($call ix_val (tr.lo), gn)) ($call raw_free ($call box_ptr (tr.lo))))
+          ($do ($call ix_drop ($call ix_val (tr.hi), gn)) ($call raw_free ($call box_ptr (tr.hi))))
+  ))
+$fwd xt_drop
+$decl xt_drop_at $func ($decl xs ixrecs.node, $decl a 0, $decl base 0)
+  $do ($call raw_free (a)) ($call xt_drop (xs, base))
+$decl xt_drop $func ($decl xs ixrecs.node, $decl base 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lt (xs.head.id, base)) xs
+        ($do ($do ($call ix_drop ($call ix_val (xs.head.tr), xs.head.id))
+                  ($call raw_free ($call box_ptr (xs.head.tr))))
+             ($call xt_drop_at ($call ixrecs.val (xs.tail), $call box_ptr (xs.tail), base))),
+  $case xs xs
+)
+$fwd xt_prune
+$decl xt_prune $func ($decl tr ixtab_t, $decl base 0) $match tr (
+  $case {$prop tag "branch"}
+    $call xt_branch ($call xt_prune ($call xt_val (tr.lo), base),
+                     $call xt_prune ($call xt_val (tr.hi), base)),
+  $case tr ($call xt_leaf ($call xt_drop ($call xt_items (tr), base)))
+)
+$decl ix_release $func ($decl base 0)
+  $if ($call lt (base, $call ival (ixnext)))
+      ($do ($set ixtab ($call xt_prune ($call xt_val (ixtab), base))) ()) ()
 
 // §3.4: a short call takes its omitted defaults from the callee's definition, so it needs
 // a callee that names one (`names_def`). A binding that does — a `$func` literal's name,
@@ -7407,6 +7458,7 @@ $decl stamp_file $func ($decl xs Pa.diags.node, $decl path "", $decl acc Pa.diag
 // interface is stored there for its source and imports is read, not typed.
 $decl infer_file_c $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl dir "") {
+  $decl ix0    $call ival (ixnext)
   $decl cx     $call ctx ()
   $decl rooted $set cx.base base
   $decl libs   $set cx.roots roots
@@ -7415,6 +7467,7 @@ $decl infer_file_c $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl ba
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
   $decl ret    $call result (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.val (cx.ualloc), $call Pa.srcs.val (cx.msrcs))
+  $decl fr     $call ix_release (ix0)
 }.ret
 
 $decl infer_file $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
@@ -7429,6 +7482,7 @@ $decl iresult $func ($decl t T.proto_ty, $decl ds Pa.diags.node, $decl us strs.n
   { $decl ty t  $decl errs ds  $decl uses us }
 $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl line 0, $decl dir "") {
+  $decl ix0    $call ival (ixnext)
   $decl cx     $call ctx ()
   $decl cached $set cx.cdir dir
   $decl rooted $set cx.base base
@@ -7441,6 +7495,7 @@ $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $dec
   $decl dry    $call dry_tmpls (cx)
   $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.reverse ($call strs.val (cx.uses), strs.nil))
+  $decl fr     $call ix_release (ix0)
 }.ret
 
 // Every name read or bound in the file `path`, as `infer_file_index` records them but with
@@ -7448,6 +7503,7 @@ $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $dec
 // where rendering each type cost more than the check.
 $decl infer_file_uses $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl dir "") {
+  $decl ix0    $call ival (ixnext)
   $decl cx     $call ctx ()
   $decl cached $set cx.cdir dir
   $decl rooted $set cx.base base
@@ -7460,12 +7516,14 @@ $decl infer_file_uses $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl
   $decl dry    $call dry_tmpls (cx)
   $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.reverse ($call strs.val (cx.uses), strs.nil))
+  $decl fr     $call ix_release (ix0)
 }.ret
 
 // `infer_file` with the cursor standing as `sent` (lsp/README.md): the names that could take
 // its place, each `<name>\t<kind>\t<type>`, starting with `pre`, nearest binding first.
 $decl infer_file_complete $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl sent "", $decl pre "", $decl dir "") {
+  $decl ix0    $call ival (ixnext)
   $decl cx     $call ctx ()
   $decl cached $set cx.cdir dir
   $decl rooted $set cx.base base
@@ -7479,6 +7537,7 @@ $decl infer_file_complete $func ($decl items Pa.nodes.node, $decl e0 env.node, $
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
   $decl dry    $call dry_tmpls (cx)
   $decl ret    $call strs.reverse ($call strs.val (cx.comps), strs.nil)
+  $decl fr     $call ix_release (ix0)
 }.ret
 
 // `base` is the directory `$import` resolves from; it defaults to the working

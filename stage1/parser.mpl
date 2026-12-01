@@ -19,6 +19,8 @@ $decl P $import "prelude"
 $decl concat     $primitives.concat
 $decl int_to_str $primitives.int_to_str
 $decl read_file  $primitives.read_file
+$decl box_ptr    $primitives.box_ptr
+$decl raw_free   $primitives.raw_free
 
 $decl not  P.not
 $decl and  P.and
@@ -131,6 +133,50 @@ $decl n_proji $func ($decl tgt proto_node, $decl i 0, $decl l 0, $decl c 0)
 
 $decl n_form $func ($decl kw "", $decl ops nodes.node, $decl l 0, $decl c 0)
   { $prop tag "form" $decl line l  $decl col c  $decl keyword kw  $decl operands $alloc ops }
+
+// A tree is what `free_items` can give back: every box reached once (RECLAIM.md step 2). So
+// syntax that places one node in several spots — `$derive`'s arms over a union's members —
+// places a copy (`copy_node`) at each. A node's strings are slices of the source, not its.
+$fwd copy_node
+$decl copy_list $func ($decl xs nodes.node, $decl acc nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $call copy_list (xs.tail, $call nodes.cons ($call copy_node (xs.head), acc)),
+  $case xs ($call nodes.rev_free (acc, nodes.nil))
+)
+$decl copy_node $func ($decl n proto_node) $match n (
+  $case {$prop tag "form"}
+    $call n_form (n.keyword, $call copy_list ($call nodes.val (n.operands), nodes.nil),
+        n.line, n.col),
+  $case {$prop tag "group"}
+    $call n_group ($call copy_list ($call nodes.val (n.items), nodes.nil), n.line, n.col),
+  $case {$prop tag "block"}
+    $call n_block ($call copy_list ($call nodes.val (n.items), nodes.nil), n.line, n.col),
+  $case {$prop tag "proj_name"}  $call n_projn ($call copy_node (n.target), n.field, n.line, n.col),
+  $case {$prop tag "proj_index"} $call n_proji ($call copy_node (n.target), n.index, n.line, n.col),
+  $case n n
+)
+$fwd free_node
+$fwd free_items
+$decl free_cell $func ($decl h proto_node, $decl rest nodes.node, $decl a 0)
+  $do ($call free_node (h)) ($do ($call raw_free (a)) ($call free_items (rest)))
+$decl free_items $func ($decl xs nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $call free_cell (xs.head, $call nodes.val (xs.tail), $call box_ptr (xs.tail)),
+  $case xs ()
+)
+$decl free_boxed $func ($decl xs nodes.node, $decl a 0)
+  $do ($call raw_free (a)) ($call free_items (xs))
+$decl free_node $func ($decl n proto_node) $match n (
+  $case {$prop tag "form"}
+    $call free_boxed ($call nodes.val (n.operands), $call box_ptr (n.operands)),
+  $case {$prop tag "group"} $call free_boxed ($call nodes.val (n.items), $call box_ptr (n.items)),
+  $case {$prop tag "block"} $call free_boxed ($call nodes.val (n.items), $call box_ptr (n.items)),
+  $case {$prop tag "proj_name"}
+    $do ($call free_node (n.target)) ($call raw_free ($call box_ptr (n.target))),
+  $case {$prop tag "proj_index"}
+    $do ($call free_node (n.target)) ($call raw_free ($call box_ptr (n.target))),
+  $case n ()
+)
 
 // ------------------------------------------------------- the §2.2 arity table
 //
@@ -817,8 +863,9 @@ $decl g_arms $func ($decl xs nodes.node, $decl x P.proto_span) $match xs (
         ($call n_group (xs, x.line, x.col)),
   $case xs $call n_unit (x.line, x.col)
 )
+// The pattern is a copy: one member's is placed in several arms (`free_node`).
 $decl g_case  $func ($decl p proto_node, $decl b proto_node, $decl x P.proto_span)
-  $call g_form ("case", $call g_two (p, b), x)
+  $call g_form ("case", $call g_two ($call copy_node (p), b), x)
 $decl g_match $func ($decl s "", $decl arms nodes.node, $decl x P.proto_span)
   $call g_form ("match", $call g_two ($call g_name (s, x), $call g_arms (arms, x)), x)
 $decl g_bool  $func ($decl v P.boolean, $decl x P.proto_span) $call n_bool (v, x.line, x.col)
@@ -1294,6 +1341,17 @@ $decl parse $func ($decl src "") {
 $decl src_ent $func ($decl p "", $decl xs nodes.node) { $decl path p  $decl exprs $alloc xs }
 $decl proto_src $call src_ent ("", nodes.nil)
 $decl srcs $specialize P.list proto_src
+// Every module's items given back, with the list (RECLAIM.md step 2): what `check` does once
+// lowering, the last reader, is done.
+$fwd free_srcs
+$decl free_src $func ($decl e proto_src, $decl rest srcs.node, $decl a 0)
+  $do ($call free_boxed ($call nodes.val (e.exprs), $call box_ptr (e.exprs)))
+      ($do ($call raw_free (a)) ($call free_srcs (rest)))
+$decl free_srcs $func ($decl xs srcs.node) $match xs (
+  $case {$prop tag "cons"}
+    $call free_src (xs.head, $call srcs.val (xs.tail), $call box_ptr (xs.tail)),
+  $case xs ()
+)
 $decl parsed_at $func ($decl xs srcs.node, $decl p "") $match xs (
   $case {$prop tag "cons"} $if ($call eq_str (xs.head.path, p)) xs ($call parsed_at (xs.tail, p)),
   $case xs srcs.nil

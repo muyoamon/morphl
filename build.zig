@@ -179,6 +179,9 @@ pub fn build(b: *std.Build) void {
         // A constructor with a `$try` can fail: what was registered before it runs in the
         // constructor, and the caller releases the block only if it was built.
         .{ .src = "stage1/fixtures/ctor_try.mpl", .want = "75117143131269116 19u " },
+        // A constructed block's deferral is its place's: a copy read out of it (identity,
+        // value parameter, record field) runs none, so a counted handle counts once.
+        .{ .src = "stage1/fixtures/ctor_copy.mpl", .want = " in:111d0 end:0" },
         // SPEC §5.3a: `$alloc` of a constructing call allocates the built block, and its
         // deferrals are the allocator's — run by `$free`, never by the frame — so one
         // constructor serves both lifetimes; fallible, it answers `<&^T, none>`, and `$try`

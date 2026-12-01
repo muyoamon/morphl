@@ -4304,3 +4304,33 @@ Its output is the seed byte for byte, with and without `-g`, and its C for every
 the language server is the default build's. Without the zeroing flag the same build peaks at
 373 MB, since stale stack bytes copied into `nil` nodes keep old lists reachable; collecting at
 the three phase boundaries alone, instead of throughout, peaks at 456 MB (RECLAIM.md).
+
+## What is held but dead, freed by ownership: a self-emit's peak 669 MB → 622 MB, −7% (2026-11-30)
+
+RECLAIM.md's step 2: inference's index tries and the syntax, which a self-emit holds to the
+end and emit never reads. Each is freed by a rule the structure states — who made a node —
+rather than by asking what is reachable, which is what makes an explicit free safe here.
+
+| self-emit, 3 runs each | peak | time |
+|---|---|---|
+| before | 669 MB | 4.04–4.52s |
+| the index tries, at the end of each typing (`I.ix_release`) | 647 MB | 3.86–4.13s |
+| and the syntax, after lowering (`Pa.free_srcs`, `Pa.free_items`) | **621–622 MB** | 4.16–4.61s |
+| the collected build (`-Dgc=true`), before → after | 304 → **293–295 MB** | 4.96–5.34s |
+
+- **The index** is persistent: a record's trie shares every node it did not change with the
+  record it was filled from, and a leaf's list its tail with the older leaf's. A node already
+  carries its generation (`g`, e8c76a9); a leaf now also says how many of its list's cells its
+  generation consed (`n`), so a record frees exactly its own. Only the records a typing made
+  go: `root_env`'s are made before any typing and every later one starts from it.
+- **The syntax** was not a tree, and that was the one thing to check before freeing it: a
+  scan of every box reached from each parse found five reached 6–7 times, all in
+  `tests/std/derive_test.mpl`, where `$derive` over a union placed each member's pattern in
+  several arms by value. `g_case` copies its pattern now; the scan finds none reached twice
+  across `stage1/`, `std/`, `lsp/`, the fixtures and `tests/std`. Nothing `check` hands on
+  holds a node (`types`, `ir` and `emit` name none, and no global does).
+
+The emitted C of every fixture, the language server, `tests/std` and the self-emit with and
+without `-g` is unchanged, and round 1 of each regeneration ran clean under ASan. The index
+part alone took less than its 28 MB (−22), and the syntax more than the 30 MB counted as
+"held" at emit's entry (−25), since freeing it before verify and emit lets them reuse it.

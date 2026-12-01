@@ -407,13 +407,16 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
   $decl ret   $call checked (prog, st.errs)
 }.ret
 
+// The modules' syntax inference parsed is read by lowering last, and nothing it hands on holds
+// any, so it is given back here (RECLAIM.md step 2); the entry file's is its caller's.
 $decl check_ok $func ($decl items Pa.nodes.node, $decl base "", $decl path "",
                       $decl roots I.strs.node, $decl dir "") {
   $decl r   $call infer_ok (items, base, path, roots, dir)
+  $decl ms  $call Pa.srcs.val (r.srcs)
   $decl ret $if ($call Pa.diags.is_nil ($call Pa.diags.val (r.diagnostics)))
-      ($call lower_ok (items, r.ty, base, path, $call I.strs.val (r.ualloc), roots,
-          $call Pa.srcs.val (r.srcs)))
+      ($call lower_ok (items, r.ty, base, path, $call I.strs.val (r.ualloc), roots, ms))
       ($call checked (empty_program, $call Pa.diags.val (r.diagnostics)))
+  $decl fr  $call Pa.free_srcs (ms)
 }.ret
 
 $decl check $func ($decl p proto_parsed)

@@ -143,6 +143,28 @@ Steps, each its own commit:
    that warning is off in this build alone.
 2. Explicit frees for what is held but dead: the AST once `check` has answered, `ixtab`'s
    tries once inference ends. These help the default build too.
+   **Done** (2026-11-30): a self-emit peaks at 622 MB against 668 (669 → 647 for the index,
+   → 622 for the syntax). Each is freed by an ownership rule the structure states, not by
+   asking what is reachable:
+   - **The index** (`I.ix_release`, at the end of every `infer_file_*`): a record owns the
+     trie nodes of its own generation (`g`), every box they hold, and a leaf's first `n` list
+     cells (`n` is new: the rest are the older leaf's it was copied from). Only records from
+     the typing's first id on go; `root_env`'s, made before any typing, are every later
+     typing's. A bucket's records from that id on are its list's head, since ids only grow.
+   - **The syntax** (`Pa.free_srcs` in `check_ok` for the modules inference parsed,
+     `Pa.free_items` in `mplc` for the entry file's): sound because nothing lowering hands on
+     holds a node — `types`, `ir` and `emit` name none — and because **the AST is a tree**.
+     It was not: `$derive` over a union placed each member's pattern in several arms by
+     value, sharing its boxes (`tests/std/derive_test.mpl`, five boxes reached 6–7 times).
+     `g_case` copies its pattern now (`Pa.copy_node`). A scan of every box reached from each
+     parse of `stage1/`, `std/`, `lsp/`, the fixtures and `tests/std` finds none reached
+     twice. **A new syntax generator must not place one node twice**; `free_node` would free
+     its boxes twice.
+   - `mplc build`'s `check_rec` keeps its lowering state for the records and frees nothing.
+
+   A counted handle was considered for shared structures and is sound as a library under
+   §7.6 unchanged: a constructed block's deferral belongs to its place, and a copy read out
+   of it runs none (`stage1/fixtures/ctor_copy.mpl`). Neither structure here needed one.
 3. An atomic allocation for text in the runtime (`mpl_alloc_text`, under the shim
    `GC_MALLOC_ATOMIC`, otherwise `malloc`): a runtime change, so every program's C changes and
    it is a regeneration.
