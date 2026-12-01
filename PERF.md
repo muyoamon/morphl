@@ -4640,3 +4640,17 @@ it (`sole_text` still collects them to join). Every output unchanged over 302 in
 |---|---|---|
 | old compiler, new source | 512 MB | 17.05 billion |
 | set in place, pieces printed | **507 MB** | 16.99 billion |
+
+## Emit's name tables as bucket arrays written in place: 507 MB → 500 MB (2026-12-01)
+
+The declaration map (`build_map`), the `$extern` symbols (`xsyms_of`) and the runtime's
+names were each a `dtrie` of ten levels, built by path copies and flattened once complete
+into an array of its 1,021 buckets (`flat_of`): 10.4 MB of emit's garbage. Each is built by
+one walk and only read after, so it is now that array from the start, a bucket written in
+place per name (`nm_new`, `nm_add`). Every output unchanged over 302 inputs; round 1 clean
+under ASan.
+
+| self-emit | peak | instructions (3 runs) |
+|---|---|---|
+| old compiler, new source | 507 MB | 16.97 billion |
+| tables in place | **500–501 MB** | 16.91 billion |

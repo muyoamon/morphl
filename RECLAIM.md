@@ -347,4 +347,9 @@ above are the same file, edited.
    every piece in a list (7.5 MB at the peak, PERF.md "Emit's share of the peak"). The set is
    an array of buckets of key slices, freed after, and pieces are printed as they are found.
    A self-emit peaks at **507 MB against 512**.
+   **Emit's name tables** (2026-12-01): bucket arrays from the start. The declaration map,
+   the `$extern` symbols and the runtime's names were tries built by path copies and
+   flattened once complete (10.4 MB of emit's garbage); each is built by one walk and read
+   after, so it is the flat array of 1,021 buckets written in place (`nm_add`). A self-emit
+   peaks at **500 MB against 507**.
 
