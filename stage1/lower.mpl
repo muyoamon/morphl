@@ -7698,22 +7698,26 @@ $decl is_func_src $func ($decl src mprops.node) $match src (
 $decl not_lowered $func ($decl m proto_mod, $decl y "")
   $call mdones.is_nil ($call find_mdone_m (m, y))
 
-// One module's walk: its members' names and sources by position, Tarjan's arrays, and
-// `ctr` holding the next index, the next component and the stack's height.
+// One module's walk: its members' names, sources and the names each source mentions
+// (`fnms`, `Pa.free_names`, found once: the walk and `sg_ext` both read them) by position,
+// Tarjan's arrays, and `ctr` holding the next index, the next component and the stack's
+// height. All of it but `comp` is given back once the components are found (`sg_free`).
 $decl sgraph $func ($decl nm $call array (0, ""), $decl ss $call array (0, mprops.node),
                     $decl ix $call array (0, 0), $decl lo $call array (0, 0),
                     $decl on $call array (0, 0), $decl cp $call array (0, 0),
-                    $decl sk $call array (0, 0), $decl ct $call array (0, 0), $decl mx mptrie)
+                    $decl sk $call array (0, 0), $decl ct $call array (0, 0), $decl mx mptrie,
+                    $decl fn $call array (0, Pa.pstrs.node))
   { $decl names nm  $decl srcs ss  $decl idx ix  $decl low lo  $decl onst on  $decl comp cp
-    $decl stk sk  $decl ctr ct  $decl mix mx }
+    $decl stk sk  $decl ctr ct  $decl mix mx  $decl fnms fn }
 $decl proto_sgraph $call sgraph ($call array (0, ""), $call array (0, mprops.node),
     $call array (0, 0), $call array (0, 0), $call array (0, 0), $call array (0, 0),
-    $call array (0, 0), $call array (0, 0), mp_nil)
+    $call array (0, 0), $call array (0, 0), mp_nil, $call array (0, Pa.pstrs.node))
 $decl sg_fill $func ($decl g proto_sgraph, $decl xs mprops.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
     $do ($set ($call at (g.names, i)) xs.head.name)
         ($do ($set ($call at (g.srcs, i)) xs)
-             ($call sg_fill (g, $call mprops.val (xs.tail), $call add (i, 1)))),
+             ($do ($set ($call at (g.fnms, i)) ($call Pa.free_names (xs.head.node, Pa.pstrs.nil)))
+                  ($call sg_fill (g, $call mprops.val (xs.tail), $call add (i, 1))))),
   $case xs g
 )
 $decl sg_new $func ($decl m proto_mod) {
@@ -7721,16 +7725,26 @@ $decl sg_new $func ($decl m proto_mod) {
   $decl n   $call mprops.length (ps, 0)
   $decl g   $call sgraph ($call array (n, ""), $call array (n, mprops.node),
                 $call array (n, -1), $call array (n, 0), $call array (n, 0), $call array (n, -1),
-                $call array (n, 0), $call array (3, 0), $call mp_val (m.mix))
+                $call array (n, 0), $call array (3, 0), $call mp_val (m.mix),
+                $call array (n, Pa.pstrs.node))
   $decl ret $call sg_fill (g, ps, 0)
 }.ret
 // The names member `v`'s source mentions.
-$decl sg_names $func ($decl g proto_sgraph, $decl v 0) {
-  $decl src $call mprops.val ($call at (g.srcs, v))
-  $decl ret $match src (
-      $case {$prop tag "cons"} ($call Pa.free_names (src.head.node, Pa.pstrs.nil)),
-      $case src Pa.pstrs.nil
-    )
+$decl sg_names $func ($decl g proto_sgraph, $decl v 0) $call Pa.pstrs.val ($call at (g.fnms, v))
+$decl sg_free_fnms $func ($decl g proto_sgraph, $decl i 0)
+  $if ($call lt (i, $call alen (g.fnms)))
+      ($do ($call Pa.pstrs.free ($call at (g.fnms, i))) ($call sg_free_fnms (g, $call add (i, 1))))
+      0
+$decl sg_free $func ($decl g proto_sgraph) {
+  $decl a   $call sg_free_fnms (g, 0)
+  $decl b   $do ($call P.raw_free ($call P.array_ptr (g.fnms)))
+                ($do ($call P.raw_free ($call P.array_ptr (g.names)))
+                     ($call P.raw_free ($call P.array_ptr (g.srcs))))
+  $decl c   $do ($call P.raw_free ($call P.array_ptr (g.idx)))
+                ($do ($call P.raw_free ($call P.array_ptr (g.low)))
+                     ($call P.raw_free ($call P.array_ptr (g.onst))))
+  $decl ret $do ($call P.raw_free ($call P.array_ptr (g.stk)))
+                ($call P.raw_free ($call P.array_ptr (g.ctr)))
 }.ret
 $decl sg_pos $func ($decl g proto_sgraph, $decl f "") ($call mp_find (g.mix, f)).pos
 $decl imin $func ($decl a 0, $decl b 0) $if ($call lt (a, b)) a b
@@ -7831,6 +7845,7 @@ $decl mod_sccs $func ($decl m proto_mod) {
         $decl nc   $call P.ival ($call at (g.ctr, 1))
         $decl x    $call sg_ext (g, $call array (nc, strs.node), 0)
         $decl e    $call sent (k, g.comp, x, $call array (nc, 0))
+        $decl fr   $call sg_free (g)
         $decl put  $set ($call at (mod_scc_memo, b))
                        ($call sents.cons (e, $call sents.val ($call at (mod_scc_memo, b))))
         $decl ret2 e

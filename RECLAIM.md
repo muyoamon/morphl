@@ -359,4 +359,7 @@ above are the same file, edited.
    **Emit's type tables** (2026-12-01): arrays. By index an array of types, by content
    1,021 buckets in an array, each filled once per program. A self-emit peaks at **493 MB
    against 494**, with 0.8% fewer instructions.
+   **A module's dependency graph** (2026-12-01): its members' free names found once
+   (`fnms`), where `mod_sccs` asked twice, and the graph freed once its components are found
+   (`sg_free`). A self-emit peaks at **488 MB against 493**.
 

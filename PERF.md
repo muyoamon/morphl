@@ -4686,3 +4686,17 @@ buckets of entries, each filled once per program and the previous program's free
 Less than the ~3 MB the attribution suggested: the leaf boxes were small and short-lived.
 Most of the gain is time, since `type_at` is an index rather than two levels of branches and
 a scan of a bucket.
+
+## A module's member names found once, its graph given back: 493 MB → 488 MB (2026-12-01)
+
+`mod_sccs` finds each imported module's components once, but asked `Pa.free_names` of every
+member twice in doing so, once in Tarjan's walk (`sg_visit`) and once for each component's
+outside names (`sg_ext`), and left both lists and the walk's arrays behind: 3.2 MB of
+lowering's garbage. The names are now found once per member into the graph (`fnms`), and
+everything of the graph but `comp`, which the memo keeps, is freed when the components are
+found (`sg_free`). Every output unchanged over 302 inputs; round 1 clean under ASan.
+
+| self-emit | peak | instructions (3 runs) |
+|---|---|---|
+| old compiler, new source | 492–493 MB | 16.70 billion |
+| names once, graph freed | **488–489 MB** | 16.65 billion |
