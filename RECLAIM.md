@@ -342,4 +342,9 @@ above are the same file, edited.
    (`slots_push`, answering its count) and putting it back is moving it down. Only a
    finished function's list is built (`take_slots`), since `IR.fn` keeps it. A self-emit
    peaks at **512 MB against 516**, with 0.25% fewer instructions.
+   **Printing's de-duplication** (2026-12-01): a set written in place. A self-emit peaks as
+   it prints, and `print_text` built a `dtrie` of the block keys seen by path copies and kept
+   every piece in a list (7.5 MB at the peak, PERF.md "Emit's share of the peak"). The set is
+   an array of buckets of key slices, freed after, and pieces are printed as they are found.
+   A self-emit peaks at **507 MB against 512**.
 

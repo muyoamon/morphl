@@ -259,6 +259,29 @@ $decl block_end $func ($decl s "", $decl n 0, $decl i 0)
                  $call has_at (s, i, guard_end)) ($call add (i, $call len (guard_end)))
            ($call block_end (s, n, $call add (i, 1))))
       n
+// The block keys seen so far: a set written in place, `seen_nb` buckets of the keys, which
+// are slices of the outputs and so copy nothing. It was a `dtrie` built by path copies, 7.5 MB
+// of a self-emit at the moment of its peak (PERF.md, 2026-12-01).
+$decl seen_nb 16381
+$decl seen_proto $call array (0, E.strs.node)
+$decl seen_new $func () $call array (seen_nb, E.strs.node)
+$decl seen_in $func ($decl xs E.strs.node, $decl k "") $match xs (
+  $case {$prop tag "cons"} $if ($call eq_str (xs.head, k)) true ($call seen_in (xs.tail, k)),
+  $case xs false
+)
+// Whether `k` was seen already; it is from now on.
+$decl seen_add $func ($decl a seen_proto, $decl k "") {
+  $decl b   $call mod ($call T.key_hash (k), seen_nb)
+  $decl ret $call seen_in ($call at (a, b), k)
+  $decl s   $if ret () ($do ($set ($call at (a, b)) ($call E.strs.cons (k, $call at (a, b)))) ())
+}.ret
+$decl seen_free $func ($decl a seen_proto, $decl i 0)
+  $if ($call lt (i, seen_nb))
+      ($do ($call E.strs.free ($call at (a, i))) ($call seen_free (a, $call add (i, 1))))
+      ($do ($call P.raw_free ($call P.array_ptr (a))) ())
+// A piece of the text, printed now (`pr`) or kept, newest first.
+$decl put_piece $func ($decl pr P.boolean, $decl p "", $decl acc E.strs.node)
+  $if pr ($do ($call print (p)) acc) ($call E.strs.cons (p, acc))
 // Text `s` from `i` on, the pieces kept newest first onto `acc`, a piece starting at `from`.
 // Every recursive call is a tail call: one inside a `$decl` block held a frame per guarded
 // block, and the compiler's own output has ~24,000 of them, at the edge of an 8 MB stack.
@@ -268,46 +291,48 @@ $fwd dedup_go
 // Each output in turn, `more` the ones after it, with what was seen carried across: the
 // outputs joined first were a copy of the program's whole text, made only to be read here.
 // Every output ends a line and every block, so reading them one by one reads the same.
-$decl dedup_blk $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
-                       $decl acc E.strs.node, $decl key "", $decl be 0, $decl more IR.ofiles.node)
-  $if ($call lt (-1, ($call E.nm_get (seen, key)).idx))
-      ($call dedup_go (s, n, be, be, seen, $call E.strs.cons ($call slice (s, from, i), acc), more))
-      ($call dedup_go (s, n, be, from, $call E.nm_add (seen, key, 0), acc, more))
-$decl dedup_at $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
-                      $decl acc E.strs.node, $decl le 0, $decl more IR.ofiles.node)
+$decl dedup_blk $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen seen_proto,
+                       $decl acc E.strs.node, $decl key "", $decl be 0, $decl more IR.ofiles.node,
+                       $decl pr P.boolean)
+  $if ($call seen_add (seen, key))
+      ($call dedup_go (s, n, be, be, seen, $call put_piece (pr, $call slice (s, from, i), acc),
+           more, pr))
+      ($call dedup_go (s, n, be, from, seen, acc, more, pr))
+$decl dedup_at $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen seen_proto,
+                      $decl acc E.strs.node, $decl le 0, $decl more IR.ofiles.node,
+                      $decl pr P.boolean)
   $call dedup_blk (s, n, i, from, seen, acc,
-      $call slice (s, $call add (i, $call len (guard_open)), le), $call block_end (s, n, le), more)
-$decl dedup_next $func ($decl more IR.ofiles.node, $decl seen E.dtrie, $decl acc E.strs.node)
-    $match more (
+      $call slice (s, $call add (i, $call len (guard_open)), le), $call block_end (s, n, le), more,
+      pr)
+$decl dedup_next $func ($decl more IR.ofiles.node, $decl seen seen_proto, $decl acc E.strs.node,
+                        $decl pr P.boolean) $match more (
   $case {$prop tag "cons"}
     $call dedup_go (more.head.text, $call len (more.head.text), 0, 0, seen, acc,
-        $call IR.ofiles.val (more.tail)),
+        $call IR.ofiles.val (more.tail), pr),
   $case more acc
 )
-$decl dedup_go $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen E.dtrie,
-                      $decl acc E.strs.node, $decl more IR.ofiles.node)
+$decl dedup_go $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen seen_proto,
+                      $decl acc E.strs.node, $decl more IR.ofiles.node, $decl pr P.boolean)
   $if ($call lt (i, n))
       ($if ($and $and $call eq_int ($call byte (s, i), 35) $call at_line (s, i)
                  $call has_at (s, i, guard_open))
-           ($call dedup_at (s, n, i, from, seen, acc, $call line_end (s, n, i), more))
-           ($call dedup_go (s, n, $call add (i, 1), from, seen, acc, more)))
-      ($call dedup_next (more, seen, $call E.strs.cons ($call slice (s, from, n), acc)))
+           ($call dedup_at (s, n, i, from, seen, acc, $call line_end (s, n, i), more, pr))
+           ($call dedup_go (s, n, $call add (i, 1), from, seen, acc, more, pr)))
+      ($call dedup_next (more, seen, $call put_piece (pr, $call slice (s, from, n), acc), pr))
 $decl sole_text $func ($decl e proto_emitted) {
-  $decl ps  $call dedup_next ($call IR.ofiles.val (e.files), E.dt_nil, E.strs.nil)
+  $decl sn  $call seen_new ()
+  $decl ps  $call dedup_next ($call IR.ofiles.val (e.files), sn, E.strs.nil, false)
   $decl ret $call P.join_chunks (ps)
   $decl fr  $call E.strs.free (ps)
+  $decl fs  $call seen_free (sn, 0)
 }.ret
-// `sole_text` printed as it is read, piece by piece: joining it first made one more copy of
-// the program's C at the moment the compiler holds the most (a self-emit's peak is its end).
-$decl print_pieces $func ($decl xs E.strs.node) $match xs (
-  $case {$prop tag "cons"} $do ($call print (xs.head)) ($call print_pieces (xs.tail)),
-  $case xs ()
-)
+// `sole_text` printed as it is read, piece by piece (`pr`): joining it first made one more
+// copy of the program's C at the moment the compiler holds the most (a self-emit's peak is
+// its end), and so did keeping the pieces to print after.
 $decl print_text $func ($decl e proto_emitted) {
-  $decl ps  $call E.strs.rev_free ($call dedup_next ($call IR.ofiles.val (e.files), E.dt_nil,
-                E.strs.nil), E.strs.nil)
-  $decl p   $call print_pieces (ps)
-  $decl ret $call E.strs.free (ps)
+  $decl sn  $call seen_new ()
+  $decl ps  $call dedup_next ($call IR.ofiles.val (e.files), sn, E.strs.nil, true)
+  $decl ret $call seen_free (sn, 0)
 }.ret
 
 $decl artifact $func ($decl p "", $decl d Pa.diags.node)

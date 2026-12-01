@@ -4626,3 +4626,17 @@ trie's path copies 10.4 (`dt_branch` 8.4, `dt_leaf`, `dt_add`); list cells 17.4
 path copies 4.7 (`ft_branch`, `ft_leaf`). `print_text`'s own 7.5 MB, which lands on the
 peak itself, is its de-duplication: another `dtrie` of the block keys seen, built by path
 copies over every output, and the list of pieces.
+
+## Printing's de-duplication as a set written in place: 512 MB → 507 MB (2026-12-01)
+
+`print_text` dropped the declaration blocks repeated across outputs with a `dtrie` of the
+block keys seen, built by path copies, and kept every piece in a list to print after; both
+landed on the peak. The set is now 16,381 buckets in an array, the keys slices of the
+outputs, written in place and freed after, and `print_text` prints each piece as it finds
+it (`sole_text` still collects them to join). Every output unchanged over 302 inputs; round
+1 clean under ASan.
+
+| self-emit | peak | instructions (3 runs) |
+|---|---|---|
+| old compiler, new source | 512 MB | 17.05 billion |
+| set in place, pieces printed | **507 MB** | 16.99 billion |
