@@ -159,13 +159,91 @@ Steps, each its own commit:
    A counted handle was considered for shared structures and is sound as a library under
    §7.6 unchanged: a constructed block's deferral belongs to its place, and a copy read out
    of it runs none (`stage1/fixtures/ctor_copy.mpl`). Neither structure here needed one.
-3. The next ownership frees, by the leak tables (PERF.md, "The leak, by kind and by phase"):
-   inference leaves ~226 MB and lowering ~228 MB at a self-emit's end, mostly list cells and
-   persistent tries' path copies. Each wants the rule its structure states, found and checked
-   as step 2's were (a scan that no box is reached twice, ASan, byte-identical output).
+3. **Lists that carry their allocator** (designed 2026-11-30, below). List cells are 234 MB of
+   the 524 MB leak, and no allocator written in a phase can reach them: `cons`'s `$alloc` is
+   written in the prelude, so it is the root's wherever it is called (§7.6). Emit's leak, traced
+   by allocating code (PERF.md, "What emit leaves, by scope"), is the same finding at small
+   scale: of 59 MB, 14 MB is prelude list cells and 29 MB `$primitives` text; emit's own
+   `$alloc`s are 14.
 
 Dropped: an atomic text allocation in the runtime (it changed every program's C for the
 collector's benefit alone) and making the collected build the default.
 
 What stays open: the language server's children (`--check`, `--index`) are the compiler too,
 and an ownership free in the shared code (inference, the parser) is theirs as well.
+
+## Lists that carry their allocator (design)
+
+**The idea.** §7.6 resolves `allocator` where `$alloc` is *written*. So a list template
+written after `$decl allocator scratch` draws every cell from `scratch`, whoever conses, and
+a list template written before it draws from the root. The allocator belongs to the
+*container's definition*, and which allocator a list uses is a matter of which template its
+`$specialize` names. Nothing in the language changes, and every piece already compiles.
+
+**What is added to the prelude.**
+
+- `scratch`: a bump arena in 64 KB chunks taken from the root. `alloc` rounds up to 16 bytes
+  and opens a new chunk when the current one is full. `free` does nothing. A `mark ()`
+  answers the current position, and `release (m)` gives back every chunk opened since `m`,
+  with `raw_free`. Marks nest, so lifetimes that nest (a phase, a module inside it, a
+  function inside that) are each one mark. The arena's own state is top-level cells,
+  allocated before `$decl allocator scratch` and so from the root.
+- `slist`: `list`'s template, written after that `$decl`. Its `rev_free` and `free` give
+  nothing back, since `release` does.
+- **A prop that keeps the two apart**: every cons cell carries `$prop heap "root"` or
+  `$prop heap "scratch"`. §5.1 makes a block with an extra prop a subtype, so a prop on the
+  scratch side alone would let a scratch list pass where a root list is expected. The same
+  prop with different values makes the two types unrelated. Props have no layout, so the
+  prop costs nothing at run time, but it is in the type, so every list struct's
+  content-derived name changes once.
+
+**What makes it safe, and what does not.**
+
+- *The checker* refuses a scratch list wherever a root list is expected. The probe below
+  passed one to `ints.length` and got `argument 1 is mu.<{…heap=s"scratch"…}>, expected
+  mu.<{…heap=s"root"…}>`. A root structure such as a type node, an interface or the IR
+  cannot hold a scratch list by accident. Moving one family to `slist` makes the checker
+  list every place it crosses into something long-lived, and each crossing either copies
+  (`P.keep`, a scratch list rebuilt from the root) or keeps that family on `list`.
+- *Releasing* is the author's responsibility, as §7.6 says of every allocator. What a
+  release can strand is a scratch-typed value reachable from something that outlives the
+  mark: a global, or a result handed across the boundary. Both are visible in their types,
+  so the audit is over the types of globals and boundary results, not over code paths.
+- *ASan* sees a read after `release`, since the chunks are freed rather than reused: the
+  probe's read after `reset` is a `heap-use-after-free`. The full suite's ASan steps and a
+  regeneration's round 1 under ASan are the dynamic check, as for step 2.
+
+**Not only lists.** Any `$alloc` written after `$decl allocator P.scratch` is scratch:
+inference's `ix_*` nodes, lowering's `mx`/`dx`/`pt`/`mp` path copies (60 MB), emit's `dt_*`
+(11 MB). The persistent tries are the 147 MB class, and a trie whose versions all die at
+one mark can be scratch without the generation bookkeeping step 2 needed for the index.
+
+**Where marks go.** Only measurement and the checker can say what is safe, but the obvious
+first candidates are:
+
+- inference's environment and working lists, marked at `infer_ok`'s start and released
+  before lowering;
+- lowering's per-function state;
+- emit's per-output chunk lists and name tries.
+
+`root_env`, the type language, `types.mpl`'s class tables, interfaces, the IR and the lowering
+records (`mplc build`'s `check_rec`) stay on the root.
+
+**The probe** (not committed) is the prelude's `list` and `slist`
+templates, an arena and `reset`, all in one file. It conses 100,000 scratch cells, resets
+and conses again, and is clean under ASan and UBSan. The mixing and use-after-reset cases
+above are the same file, edited.
+
+**Steps**, each its own commit and regeneration:
+
+1. **The prelude only.** Add `scratch`, `slist`, `P.keep` and the `heap` prop on `list`,
+   with nothing using them. Every list struct is renamed, and nothing else in the emitted
+   C may change. Add a fixture for mark/release nesting and an ASan fixture for a read
+   after release.
+2. **One family in inference.** Move the environment entries (`infer.bind`, 24 MB) and the
+   lists they use to `slist`, mark at `infer_ok`'s start and release at its end. Resolve
+   each crossing the checker reports. Measure the peak, and check the output is
+   byte-identical, ASan is clean and the full suite passes.
+3. **Widen by measurement**: inference's remaining families and tries, then lowering's and
+   emit's scopes, each change measured.
+

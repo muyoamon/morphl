@@ -4335,3 +4335,52 @@ The emitted C of every fixture, the language server, `tests/std` and the self-em
 without `-g` is unchanged, and round 1 of each regeneration ran clean under ASan. The index
 part alone took less than its 28 MB (−22), and the syntax more than the 30 MB counted as
 "held" at emit's entry (−25), since freeing it before verify and emit lets them reuse it.
+
+## What emit leaves, by scope: 72 MB, nearly all garbage, little of it per output (2026-11-30)
+
+Measured before deciding where an emit-scoped allocator would go (RECLAIM.md). The committed C,
+compiled over Boehm's collector with collection off except at a report — a full collection at
+the entry of `emit_program`, each `emit_mod_one` and `cut_file`, and at exit — counting bytes
+allocated, bytes the compiler `free`s itself, and what is live. Its output is the seed's.
+
+| self-emit, cumulative | allocated | freed | leaked | live |
+|---|---|---|---|---|
+| `lower_ok` entry | 540 MB | 258 MB | 282 MB | 202 MB |
+| `verify` entry | 876 MB | 368 MB | 508 MB | 207 MB |
+| `emit_program` entry | 970 MB | 461 MB | 509 MB | 207 MB |
+| exit | 1,274 MB | 693 MB | **581 MB** | 208 MB |
+
+Emit allocates 304 MB and already frees 232 of it (its chunks and `st.out`). It leaks
+**72 MB, and 1 MB of that is live at the end**: all of it is garbage. By where it is made:
+
+| scope | allocated | leaked |
+|---|---|---|
+| the header (`emit_program` up to the first module) | 22 MB | 15 MB |
+| the 13 imported modules' outputs, 36 parts | 203 MB | 28 MB (~0.8 MB a part) |
+| the entry file's output and what follows | 79 MB | 29 MB |
+
+So the peak (the end) carries 72 MB of emit's garbage. An allocator released at emit's end
+saves nothing, since the end *is* the peak; one reset per output would leave roughly the
+largest scope's own, so the module outputs' 28 MB is what per-output scoping reaches, and the
+header and the tail need scopes of their own. Verify allocates 94 MB and leaks 1.4. The
+phases before are the larger part: parse and inference leak ~265 MB, lowering ~226 MB.
+
+**Where it is allocated** (the same run, every allocation made after `emit_program`'s entry
+tagged with its eight return addresses, `-O1 -fno-inline` with frame pointers, minus what is
+freed; 59 MB at requested sizes, the 72 above at the allocator's). By what makes the bytes,
+which decides what an `allocator` written in `emit.mpl` could reach — none but the fourth row:
+
+| made by | MB | what |
+|---|---|---|
+| `$primitives.concat_all` | 20.4 | each output's text: `with_decls` joining its declarations and body (14.3), and `cut_out`'s join of the body before that (5.9), a copy `with_decls` then copies again |
+| `$primitives.concat` | 8.5 | pieces of C: names, literals, lines |
+| prelude's `$alloc` (list cells) | 14.2 | `c_bytes` 1.9, `rev_free` 1.6, `reverse`, the chunk lists (`ch_down`, `ch_keyed`, `ch_up`), `ints_onto`, `refs`, … |
+| emit's `$alloc` | 13.7 | its tries' path copies — `dt_*` (`names_k`, `dedup_next`, `nm_add`) ~11, `ft_*` (`em_fnix`) ~3.7 — and `own_fwd`, its records |
+| ir's `$alloc` | 1.9 | `IR.ix_of`/`hx_of`'s tries |
+
+Half is text, which no allocator makes (§7.6: `$primitives`' bytes are owned by no storage),
+and a quarter is list cells whose `$alloc` is written in the prelude, so the root's wherever
+they are consed. An emit-scoped `allocator` reaches 13.7 MB of 59 — and the largest of that
+is persistent tries built once and never rolled back, which filling in place (as inference's
+index was, e8c76a9) removes without any allocator. The text is the larger lever: the body is
+joined twice, and the output, printed only at the end, is part of the peak.
