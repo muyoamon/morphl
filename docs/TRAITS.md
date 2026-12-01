@@ -158,7 +158,7 @@ Measured before writing this:
   bug. **Fixed:** a receiver is captured as the target's own storage, member defaults see
   the block as inference's do, and a call to a closure literal is direct rather than
   through §6a's trampoline, which would have run it after the caller's frame was gone
-  (`stage1/fixtures/recv_ref.mpl`).
+  (`tests/fixtures/recv_ref.mpl`).
 
 ## SPEC changes
 
@@ -212,9 +212,9 @@ program meaning "another implementation" writes `$traitsof` there.
 1. **Fix the shim's receiver copy** (above). **Done.**
 2. **Drop `Self`**: `$traitsof` as written, conformance as member subtyping, the object-safety
    rule gone, `tt03`/`tt05` updated. Nothing in the compiler's own source changes. **Done**
-   (`stage1/fixtures/trait_written.mpl`; `types_test`'s `trs05` now pins both directions).
+   (`tests/fixtures/trait_written.mpl`; `types_test`'s `trs05` now pins both directions).
 3. **Self-referencing traits by §5.5** (design point 7), with the `size : [] -> !` case as its
-   regression test. **Done** (`stage1/fixtures/self_trait.mpl`, `infer_test`'s `tt03c`–`tt03e`):
+   regression test. **Done** (`tests/fixtures/self_trait.mpl`, `infer_test`'s `tt03c`–`tt03e`):
    - **By the block's name.** While a block with a receiver name is typed, `$traitsof` of the
      name is a placeholder; a projection off it reads the block's members so far; when the
      block is done the placeholder is closed into `μ. trait_of (block)` and substituted back
@@ -235,7 +235,7 @@ program meaning "another implementation" writes `$traitsof` there.
      types from inference, as it takes `ualloc`'s sites, would remove it.
 4. **Bounds (P2) in this syntax**, F-bounds included — then `std/core`'s `eq_proto` and
    `ord_proto`, and `STDLIB.md`'s capability traits (`sized`, `seq`, `indexed`, `builder`)
-   built on them. **Done** for the language (`stage1/fixtures/bounds.mpl`, `infer_test`'s
+   built on them. **Done** for the language (`tests/fixtures/bounds.mpl`, `infer_test`'s
    `t67f`–`t67j`): a generic is a name or `$decl name bound` in all three parsers; inference
    checks `type(arg) <: type(bound)` at every specialisation, explicit or by application,
    with the generics bound to the arguments; a failed bound is reported and the body is not

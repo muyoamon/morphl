@@ -21,7 +21,7 @@ lacks for writing one. The plan is at the end.
 
 Before this, both passes resolved every `$import` — a module's own included — from the
 **entry's** directory (`cx.base`, `st.base`), so a module could not name a sibling unless it
-sat beside the entry, and the language server imports the compiler through a `-L stage1`
+sat beside the entry, and the language server imports the compiler through a `-L src`
 root for exactly this reason. (Lowering's module records carry a `base` of their own, which
 nothing resolved with.)
 
@@ -50,7 +50,7 @@ the deepest of the entry's directory and the roots that holds it, without `.mpl`
 C identifier cannot hold made `_` — `rel_dir/rel_a.mpl` is `rel_dir_rel_a`; one under none of
 them keeps its basename. The name is in its functions' C names, its output, `path_of` and every
 compile-time identity either pass mints, so it is a function of the path and the resolver alone,
-never of the importer: the compiler's own modules, under `stage1`, keep their names. Two
+never of the importer: the compiler's own modules, under `src`, keep their names. Two
 files given one name (`sn_a/util.mpl`, `sn_a_util.mpl`) are refused by lowering, naming both.
 `same_name.mpl` (521431, also `test-split`) and `name_clash.mpl` (`test-reject`) are the tests.
 
@@ -128,7 +128,7 @@ $decl main $func () {
   $decl rel $call p.flag ("release")                           // mplc build -Drelease
   $decl r   $call p.roots ($array ("std"))                     // every target's
   $decl lsp $call p.exe ("morphl-lsp", "lsp/morphl_lsp.mpl")
-  $decl l1  $call lsp.roots ($array ("stage1"))                 // this target's
+  $decl l1  $call lsp.roots ($array ("src"))                 // this target's
   $decl l2  $call lsp.cc ($array ($if rel "-O2" "-O1"))
   $decl t   $call p.tests ("std", "_test.mpl")                 // each std/*_test.mpl, exit 0
   $decl w   $call p.warning ("group-first-item", B.off)
@@ -173,7 +173,7 @@ warning levels, where it reads `initializationOptions` today.
 3. For `test`, build each test target and run it; exit status 0 is a pass, as `std/test`
    already arranges.
 
-**Implemented** (step 5b), in `stage1/drive.mpl`, which `mplc` hands `build` and `test` to:
+**Implemented** (step 5b), in `src/drive.mpl`, which `mplc` hands `build` and `test` to:
 
 - The root is the working directory or the nearest above it holding `build.mpl`; every path the
   project names is from there. `-L dir` is a library root for the build program and every
@@ -193,7 +193,7 @@ warning levels, where it reads `initializationOptions` today.
   not `std/json`: that would put `std` in the compiler's closure and a `-L` into every build
   of it, the self-emit guard and `tools/regen.sh` included.
 
-`zig build test-build` (part of `test`) runs it over `stage1/fixtures/proj`: a build, its
+`zig build test-build` (part of `test`) runs it over `tests/fixtures/proj`: a build, its
 program's output, a second build that compiles nothing of the build program, a `-D` target,
 a passing test and a failing run, an unknown name, and a command target.
 
@@ -201,7 +201,7 @@ a passing test and a failing run, an unknown name, and a command target.
 `std` and the language server move to `build.mpl` once B5 works.
 
 **Done** (step 7): the repository's `build.mpl` has the language server, `morphl-lsp` from
-`lsp/morphl_lsp.mpl` with `stage1/` as a root, and a test per `std/*_test.mpl`, all with the
+`lsp/morphl_lsp.mpl` with `src/` as a root, and a test per `std/*_test.mpl`, all with the
 project root `.`; `-Dasan` adds `-fsanitize=address,undefined` to every target through the
 project's own `cc` (`std/build`'s `p.cc`, the JSON's `"cc"`, before a target's). `zig build`
 runs `mplc build morphl-lsp`, `mplc test` and `mplc test -Dasan` in that order, since they share
@@ -348,7 +348,7 @@ the passes it names; "a pass runs in the *build*" stays true of the build as a w
 - The driver is `.morphl/passes-<h>.mpl`: `$import "drive"`, one `$import` per pass, a `pipe`
   folding `D.step` over them, and `main` calling `D.pass_main (pipe)`. It is compiled through
   the **target's** resolver, which therefore has to reach `drive` and the compiler (a pass
-  imports `ir` anyway): `stage1/` as a root. `h` hashes the driver's text, every file it
+  imports `ir` anyway): `src/` as a root. `h` hashes the driver's text, every file it
   imports transitively (`closure_hash`, reading each file's top-level `$import`s as §9's
   cache does) and the running compiler's binary, so a hit parses the closure and emits
   nothing. Its objects go through B7's cache like any target's, so a changed pass recompiles
@@ -360,7 +360,7 @@ the passes it names; "a pass runs in the *build*" stays true of the build as a w
   …`); either way `verify` runs once on what the passes left before `emit` (`verify after the
   passes: …`), since emit must not be handed a tree a pass broke. A failure is the driver's
   panic and then the build's.
-- `stage1/fold.mpl` exports `run`. `test-build`'s `-Dpasses` targets run `fold` and the
+- `src/fold.mpl` exports `run`. `test-build`'s `-Dpasses` targets run `fold` and the
   fixture's `passes/mark` (it says on stderr that it ran) and then `passes/twice`, which
   repeats every function and is stopped by the final `verify`. A cold build of the first
   compiles the whole compiler's objects, ~57s; again, 0.3s; the second, sharing them, ~5s.
@@ -455,7 +455,7 @@ only `std/build` and `mplc build` call does not, until `mplc.mpl` calls it.
 ## Plan
 
 1. **Resolver** (B1): SPEC §4.14; one value in `parsed`, both passes; `mplc -I`. Fixes the
-   two-pass disagreement, and the language server's `-L stage1` becomes unnecessary.
+   two-pass disagreement, and the language server's `-L src` becomes unnecessary.
 2. **`$array`** (B2): land the keyword with nothing using it, regenerate, then the uses.
 3. **Builtins**: list a directory, make one.
 4. **Warning codes** (B6).

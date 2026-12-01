@@ -15,7 +15,7 @@ for the decisions that shape it.
 |---|---|---|
 | P | which compiler gaps come first | bounds (P2) with `map`; P7 and P8 for D3a |
 | D1 | where it lives and how it is named | a `std/` directory, `$import "std/list"` |
-| D2 | its relation to `stage1/prelude.mpl` | separate: the prelude stays the compiler's subset library |
+| D2 | its relation to `src/prelude.mpl` | separate: the prelude stays the compiler's subset library |
 | D3 | how generic code says what it needs of `T` | bounds for structure, trait objects for runtime behaviour |
 | D3a | containers that differ by element type | an `$overload` of templates over a shared base, derived with a new `$override` |
 | D4 | equality and formatting of blocks | a trait, written per type, generated at build time later |
@@ -33,7 +33,7 @@ saturating and bitwise forms, `eq`, `to_int`/`to_str`/`to_float`, the `Str` prim
 read_file write_file args run`), the FFI group (`str_ptr str_from_ptr array_ptr box_ptr
 unbox raw_alloc raw_free`), `allocator`, `panic`, and the `err`/`none` shapes.
 
-**`stage1/prelude.mpl`**, 116 lines inside BOOTSTRAP §1's subset: `boolean`, `not`, `and`,
+**`src/prelude.mpl`**, 116 lines inside BOOTSTRAP §1's subset: `boolean`, `not`, `and`,
 `or`, the value readers `ival`/`sval`/`bval`, a `list` template with `cons`, `length`,
 `reverse`, `nth` and `is_nil`, and the compiler's span and path helpers. It exists because
 stage 0 must run the compiler, and it is everything the compiler needed — no `map`, no
@@ -58,7 +58,7 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   entry and their functions — and checks the call against the result. An inferred generic
   has a type and no value, so reading one as a value (a defaulted argument, or `T` in the
   body) is reported. Stage 0 still refuses it: BOOTSTRAP §1.1 keeps it out of the subset,
-  so the library's tests are compiled-only anyway (P5). `stage1/fixtures/apply.mpl`.
+  so the library's tests are compiled-only anyway (P5). `tests/fixtures/apply.mpl`.
 - **P2. Template bounds (§4.9).** **Done** (TRAITS.md, step 4): `$template ($decl K bound)`,
   checked at every specialisation; a bound is a trait to mean conformance, and an F-bound —
   `$decl K $traitsof ($specialize ord_proto K)` — says "another value of my own type".
@@ -76,7 +76,7 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   Direct and through a specialised template alike. It blocks every `eq`, `compare` and `ord`
   in D4, so it comes first. **Fixed:** a member's parameter defaults are typed with the
   declaring name bound to the block, its body with it bound to the receiver
-  (`stage1/fixtures/self_param.mpl`, 4111).
+  (`tests/fixtures/self_param.mpl`, 4111).
 - **P9. Lowering a template whose body is a `$func`.** **Done**, as the block
   `{ $prop $fn <body> }` with the function read back off it — so it is lifted once per
   memo key and named and placed like `P.list`'s members.
@@ -86,12 +86,12 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   its environment. Writing the test found a second bug: lowering's own `free_names` lacked
   `$alloc`'s implicit read of `allocator`, so a closure allocating from a local arena
   captured nothing and read the enclosing frame's slot from its own. A literal nested in the
-  body does not see the name yet. `stage1/fixtures/local_rec*.mpl`.
+  body does not see the name yet. `tests/fixtures/local_rec*.mpl`.
 - **P3. Arrays of any type.** **Done.** `array`, `at`, `alen` and `array_ptr` are bound at
   markers and each call is typed from its arguments (`infer_ffi`, `lower_ffi`), as `box_ptr`
   and `unbox` are; an array's elements are held to A0. The backend and stage 0 never
   assumed `Str` and needed nothing. `args` and `run` stay `[Str]`.
-  `stage1/fixtures/arrays_any.mpl`, in both stages.
+  `tests/fixtures/arrays_any.mpl`, in both stages.
 - **P4. A search root for `$import`.** **Done.** A name resolves against the entry file's
   directory, as before, then against each library root in order (`Pa.resolve_import`,
   shared by both passes, since the resolved path is a module's identity). `mplc` takes any
@@ -99,7 +99,7 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   root**: a compiled `mplc` cannot find its own location, since §8's `args` drops the
   program name — so `test-std` passes `-L .`, and `std/` modules import one another as
   `"std/core"`. Stage 0's loader has no roots, which costs nothing while the library is
-  compiled-only (P5). `stage1/fixtures/libroot.mpl`, in `test-link`.
+  compiled-only (P5). `tests/fixtures/libroot.mpl`, in `test-link`.
 - **P5. Stage 0 cannot run it.** The library will use `Float`, overloads, the FFI and
   allocators, all outside BOOTSTRAP §1's subset. So its tests are compiled-only, like
   `arena.mpl`'s — which costs the stage-0/compiled differential for library code. Accepted,
@@ -119,7 +119,7 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   specialisation context, file and span, so a site inside a template body chooses per
   instance. Lowering registers an overload with a template among its candidates as an
   `$over` template record listing the candidates, and follows the recorded path through
-  nested overloads. `stage1/fixtures/overload_tmpl.mpl` (12341381821107105, compiled only:
+  nested overloads. `tests/fixtures/overload_tmpl.mpl` (12341381821107105, compiled only:
   stage 0 has no types to check a bound against) and `overload_tmpl_none.mpl` in
   `test-reject`. Not done: §4.8's lint for a template candidate whose bounds an earlier
   one's cover. A choice inside an instance whose argument inference closes into a `μ` only
@@ -139,7 +139,7 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   lines down so nothing either pass keys by position can collide with the override's; a
   diagnostic on such a line, from either pass, is mapped back and names the base's file
   (`override_diag.mpl` in `test-reject`).
-  `stage1/fixtures/override.mpl` (with D3a's overload in its module, compiled only, and in
+  `tests/fixtures/override.mpl` (with D3a's overload in its module, compiled only, and in
   `test-split`) and `override_bad.mpl` in `test-reject`. Stage 0 refuses the form. Not
   done: overriding a template that `$override` made.
 
@@ -156,7 +156,7 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   pays for it. A deferred read that still resolves
   to a receiver member is now a diagnostic rather than a crash (`resolve_one`).
   Generic functions were never affected — a generic is lowered at specialisation, after
-  the literal. `stage1/fixtures/recv_param.mpl` (3294), in both stages.
+  the literal. `tests/fixtures/recv_param.mpl` (3294), in both stages.
 
 - **P12. A wrapper's member taking another wrapper left every member unsolved — a checker
   bug.** **Done.** `append ($decl ys w)` — §4.10's "another value of its own type" — inside
@@ -170,7 +170,7 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   handed the mid-knot one's unrolling, placeholders and all. An unrolling still holding a
   placeholder anywhere (`occurs_all (t, -1)`) is no longer stored there; it goes in
   `vntable`, which answers only when `same_full` (props' types too) agrees (PERF.md,
-  2026-11-26). Neither half is about templates. `stage1/fixtures/wrap_self.mpl` (6205), in both stages.
+  2026-11-26). Neither half is about templates. `tests/fixtures/wrap_self.mpl` (6205), in both stages.
 - **P13. Joining the receiver with another value of its type loses the members.**
   `$prop me $func ($decl o w, $decl f true) $if f w o` checks, but `$call ($call x.me (x,
   true)).get ()` is refused — "cannot project '.get' from `&const {v:Int,get=…,me=…}`" —
@@ -208,7 +208,7 @@ $decl area_of $template (T ($traitsof shape)) $func ($decl x T) $call x.area ()
   `$impl` site must make every value, since each site's props are their own identities and
   so their own type: a `wrap (r)` over the raw union, with `ok`/`err` built on it. A
   template body holding `$decl`s is an instance, whose generics are slots a prop function
-  would capture, so such a body is props-only. `stage1/fixtures/with_union.mpl` (91147, both
+  would capture, so such a body is props-only. `tests/fixtures/with_union.mpl` (91147, both
   stages) is the shape `std/result` took (D7).
 
 ## D1. Location and naming
@@ -248,7 +248,7 @@ language's own namespace mechanism, not a convention layered on it.
 
 ## D2. The prelude stays separate
 
-`stage1/prelude.mpl` serves the compiler, which stage 0 must run, so it is fixed to
+`src/prelude.mpl` serves the compiler, which stage 0 must run, so it is fixed to
 BOOTSTRAP §1's subset. `std/` is for programs the compiler compiles, and should use the
 whole language. Merging them would either hold `std/` to the subset or stop stage 0 running
 the compiler. They stay separate until the bootstrap is retired, which is not this work.
@@ -496,7 +496,7 @@ and under ASan like `test-asan`. **Done**, and three things came out of writing 
 - **A scalar trait member needed a compiler fix.** `name` is a `Str` prop, and a trait
   object's table held only functions, so inference accepted `t.name` and `verify` refused
   the tree. A scalar member now gets a zero-argument function in the table and a read
-  through the object calls it (`lower.mpl`'s `scalar_fn`; `stage1/fixtures/tscalar.mpl`).
+  through the object calls it (`lower.mpl`'s `scalar_fn`; `tests/fixtures/tscalar.mpl`).
 - **Tests are handed over one at a time, not as a list.** A top-level block is storage of
   the outermost frame, and §5.3a keeps a trait object over frame storage out of `$alloc`ed
   storage such as a list's cells — the rule working as written. So `T.check (r, t)` takes

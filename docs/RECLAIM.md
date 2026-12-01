@@ -1,6 +1,6 @@
 # Reclaiming the compiler's garbage
 
-A self-emit (`mplc stage1/mplc.mpl`) peaks at **668 MB** at its very end, and about 80% of that
+A self-emit (`mplc src/mplc.mpl`) peaks at **668 MB** at its very end, and about 80% of that
 is garbage nothing frees. This is the design for giving it back. It started as an arena per
 phase whose survivors are copied out; the measurements below say a non-moving collection does
 what the arena was for without what makes copying hard. What is proposed is neither: the
@@ -151,14 +151,14 @@ Steps, each its own commit:
      It was not: `$derive` over a union placed each member's pattern in several arms by
      value, sharing its boxes (`tests/std/derive_test.mpl`, five boxes reached 6–7 times).
      `g_case` copies its pattern now (`Pa.copy_node`). A scan of every box reached from each
-     parse of `stage1/`, `std/`, `lsp/`, the fixtures and `tests/std` finds none reached
+     parse of `src/`, `std/`, `lsp/`, the fixtures and `tests/std` finds none reached
      twice. **A new syntax generator must not place one node twice**; `free_node` would free
      its boxes twice.
    - `mplc build`'s `check_rec` keeps its lowering state for the records and frees nothing.
 
    A counted handle was considered for shared structures and is sound as a library under
    §7.6 unchanged: a constructed block's deferral belongs to its place, and a copy read out
-   of it runs none (`stage1/fixtures/ctor_copy.mpl`). Neither structure here needed one.
+   of it runs none (`tests/fixtures/ctor_copy.mpl`). Neither structure here needed one.
 3. **Lists that carry their allocator** (designed 2026-11-30, below). List cells are 234 MB of
    the 524 MB leak, and no allocator written in a phase can reach them: `cons`'s `$alloc` is
    written in the prelude, so it is the root's wherever it is called (§7.6). Emit's leak, traced
@@ -249,7 +249,7 @@ above are the same file, edited.
    builds and which grew from 25 members to 41 (+36 KB of C). A self-emit now peaks at
    630 MB against 622, and the old compiler peaks at 630 MB on the new source too, so the
    8 MB is the larger input, not the change in the compiler.
-   `stage1/fixtures/scratch_list.mpl` (2400000) nests marks, keeps a list past its mark
+   `tests/fixtures/scratch_list.mpl` (2400000) nests marks, keeps a list past its mark
    and makes 1.8 million cells under the 20 MB cap, where it runs out of memory if
    `release` gives nothing back. The read after release is not a fixture: an ASan
    failure is not an answer `test-asan` can check. It was shown by the probe instead.
@@ -283,7 +283,7 @@ above are the same file, edited.
      instance instantiated a root list too. Without it the same source costs 1 MB more.
      `keep` is gone; a copy is written where it is needed (`I.root_list`'s `keep_env`).
    - **Measure from the repository with a relative path.** The same compiler on the
-     same source peaked at 603 MB from `stage1/mplc.mpl` and 630 MB from a long absolute
+     same source peaked at 603 MB from `src/mplc.mpl` and 630 MB from a long absolute
      path, since site keys hold the file's name.
    - **Most of inference's 126 MB of list cells is not here.** It is the type language's
      rebuilt lists (`remap_tys`, `shty_tys`, `with_goal`, `props_insert`), key strings'

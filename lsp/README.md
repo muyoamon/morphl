@@ -43,11 +43,11 @@ the search roots. The roots are the workspace's root folder and, in order, each 
 `initializationOptions.roots`, a path relative to that folder or absolute:
 
 ```json
-{ "roots": ["stage1"] }
+{ "roots": ["src"] }
 ```
 
 With the morphl repository as the workspace, `std/…` imports resolve from the root;
-`stage1` is needed only for a file that imports the compiler as `"compiler"`, as
+`src` is needed only for a file that imports the compiler as `"compiler"`, as
 `lsp/morphl_lsp.mpl` does.
 
 An error raised in another file — an imported module, or a `$template`'s body checked
@@ -88,7 +88,7 @@ vim.api.nvim_create_autocmd("FileType", {
       name = "morphl-lsp",
       cmd = { "/path/to/morphl/zig-out/bin/morphl-lsp" },
       root_dir = vim.fs.root(ev.buf, { ".git" }),
-      init_options = { roots = { "stage1" } },
+      init_options = { roots = { "src" } },
     })
   end,
 })
@@ -99,7 +99,7 @@ vim.api.nvim_create_autocmd("FileType", {
 ```toml
 [language-server.morphl-lsp]
 command = "/path/to/morphl/zig-out/bin/morphl-lsp"
-config = { roots = ["stage1"] }
+config = { roots = ["src"] }
 
 [[language]]
 name = "morphl"
@@ -196,7 +196,7 @@ cache hit, so each costs about its own file's inference.
 **The children share §9's interface cache**, in `$XDG_RUNTIME_DIR/morphl-lsp-cache`: a module
 whose source and imports have not changed since a check stored it is read rather than typed.
 A check of `lsp/morphl_lsp.mpl`, which imports the compiler, takes 0.45s warm against 2.0s
-cold; of `stage1/lower.mpl`, whose own 11,700 lines are most of the work, 0.61s against 0.87s
+cold; of `src/lower.mpl`, whose own 11,700 lines are most of the work, 0.61s against 0.87s
 (2026-11-21). Warm, what is left is typing the document itself: of an index of one line of
 `lower.mpl`, inference is 86%, parsing 10% and reading the imports' interfaces under 1%, and
 starting the child about 0.01s.
@@ -215,7 +215,7 @@ against the document's text, and widens a diagnostic's start to the token there.
 writes what it found on that one line: each name read or bound there, its column and
 length, its type, and its definition's file, line and column. Only the line asked about,
 because rendering every name's type in a large file costs more than checking it (all of
-`stage1/lower.mpl` is an 18 MB index and 6.8s; one line of it 0.68s, against 0.61s for the
+`src/lower.mpl` is an 18 MB index and 6.8s; one line of it 0.68s, against 0.61s for the
 check), and only in a child, because the server would keep what it parsed of the answer.
 The definition comes from hidden environment entries a binder leaves while the index is
 on, `$s:<name>@<file>\t<line>\t<col>`, so it follows inference's own scoping — source
@@ -265,7 +265,7 @@ after are one definition's, the `$decl`'s. Only uses the buffer spells there are
 (`spelt_at`): `$derive`'s members name their block and parameters at columns of the
 `$derive` (DERIVE.md), which a reader's references and highlights must not list. Hover and
 definition likewise take only an entry the document spells where it is: each use ends with its
-name (`note_lc`), which the server compares with the text there (`spelt`). 3.7s for `intern` in `stage1/lower.mpl`, 274 of
+name (`note_lc`), which the server compares with the text there (`spelt`). 3.7s for `intern` in `src/lower.mpl`, 274 of
 them. **Document highlight** is the same child's answer without the URIs: the definition,
 where it is in the document, marked as written (kind 3), and every other use as text (1), since
 a use does not say whether it reads or writes. **Workspace symbols** are one child for the
@@ -304,7 +304,7 @@ error saying why not:
 
 A `$template`'s body is typed only where it is specialised (SPEC §10.7), so for the index
 each template the file writes is typed once more after the file (`dry_tmpls` in
-`stage1/infer.mpl`), each generic at its bound or a marker hovers show by its name (`T`), its
+`src/infer.mpl`), each generic at its bound or a marker hovers show by its name (`T`), its
 diagnostics dropped: a library's templates, which the library itself never specialises, resolve
 like any other code — hover, definition, completion, a bound's members after `.`, references
 and rename — and a generic is a definition to rename. A body specialised in the file is

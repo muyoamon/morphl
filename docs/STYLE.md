@@ -1,7 +1,7 @@
 # Formatting morphl source
 
 SPEC §2.1: "Newlines are whitespace. The language does not dictate formatting." This file is the
-codebase's convention for `.mpl` source — `stage1/` and its fixtures — not a rule of the language.
+codebase's convention for `.mpl` source — `src/` and its fixtures — not a rule of the language.
 Where it is silent, match the surrounding code.
 
 ## Whitespace

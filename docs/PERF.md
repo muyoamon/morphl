@@ -12,7 +12,7 @@ reproduce them.
 
 ```
 # always under the cap; never raise it, never run detached
-(ulimit -v 3000000; MORPHL_STATS=1 ./zig-out/bin/morphlc --run stage1/emit_c.mpl stage1/<f>.mpl >/dev/null)
+(ulimit -v 3000000; MORPHL_STATS=1 ./zig-out/bin/morphlc --run src/emit_c.mpl src/<f>.mpl >/dev/null)
 ```
 
 | variable | what it adds |
@@ -61,7 +61,7 @@ Three things make it worth the two lines it cost:
 It costs one compare per allocation when off, and nothing measurable when on
 (the `half` run below took 3548s against 3595s without it). To force a quick
 test of the OOM path, *lower* the cap rather than finding a bigger input:
-`(ulimit -v 200000; MORPHL_PROGRESS=16 … lower_dump.mpl stage1/front.mpl)` dies
+`(ulimit -v 200000; MORPHL_PROGRESS=16 … lower_dump.mpl src/front.mpl)` dies
 in 25 seconds.
 
 **One trap, found the hard way: `Io.File.stderr().writer()` is positional.** It
@@ -138,7 +138,7 @@ goes — without changing a single answer.
 ## `mplc` — and what stage 2 is worth in practice
 
 §8's `at`, `alen`, `array` and `args` had no C backend, so no driver could be
-emitted at all. With them in, `stage1/mplc.mpl` is a real command-line compiler.
+emitted at all. With them in, `src/mplc.mpl` is a real command-line compiler.
 
 **It was built without stage 0 in the loop**, which is the point. The existing
 stage 2 was compiled from the *old* backend and cannot emit `args` — but it
@@ -157,9 +157,9 @@ What it is worth on real inputs:
 
 | input | `mplc` | stage 0 | output |
 |---|---|---|---|
-| `stage1/lexer.mpl` | **<1s** | — | 3,370 lines, md5 `4eb88bb4…` — **identical** |
-| `stage1/types.mpl` | **1s** | **15s** | 9,387 lines — **identical** |
-| `stage1/selfc.mpl` | 162s | ~5400s | 64,551 lines, and the C builds a working compiler |
+| `src/lexer.mpl` | **<1s** | — | 3,370 lines, md5 `4eb88bb4…` — **identical** |
+| `src/types.mpl` | **1s** | **15s** | 9,387 lines — **identical** |
+| `src/selfc.mpl` | 162s | ~5400s | 64,551 lines, and the C builds a working compiler |
 
 The last row is the strongest check in the set. `mplc` emitting the compiler's
 own driver differs from what the *old* backend emitted for the same source by
@@ -267,7 +267,7 @@ could not.
 
 ## Stage 3 is blocked, and the blocker is §7.5's layout meeting BOOTSTRAP §3
 
-The reusable stage-2 compiler exists: `stage1/selfc.mpl` reads its target from
+The reusable stage-2 compiler exists: `src/selfc.mpl` reads its target from
 the file `./target`, so one binary emits C for any input without `args` (which
 has no backend). Stage 0 emitted it in 85m30s / 2.65 GB as 63,843 lines, and
 `cc -O2` produced a **708 KB** binary — against 2.07 MB at `-O0`. Verified under
@@ -322,14 +322,14 @@ Neither is needed for stage 2, which is met. Both are needed for stage 3.
 
 ## Stage 2's gate is met: byte-for-byte
 
-`stage1/self_emit.mpl` is §9's pipeline through `emit`, and `main` returns the
+`src/self_emit.mpl` is §9's pipeline through `emit`, and `main` returns the
 emitted C and nothing else — so stdout *is* the artifact and can be diffed.
 
 | | |
 |---|---|
 | emit the driver | **87m42s, 2.65 GB**, 63,744 lines of C |
 | `cc -O0 -Werror` | 0 errors, **2,065,320-byte binary** |
-| stage 2 emits `stage1/lexer.mpl` | **3,365 lines / 71,854 bytes, in ~1s** |
+| stage 2 emits `src/lexer.mpl` | **3,365 lines / 71,854 bytes, in ~1s** |
 | against stage 0's output | **byte-for-byte identical** |
 | stage 2's own C, fed to `cc` | 0 errors |
 
@@ -353,7 +353,7 @@ gated on 7-to-90-minute runs; that constraint is about to disappear.
 
 ## Stage 2 runs, and the interpreter was worth 23x
 
-`stage1/self.mpl` is §9's pipeline — `parse` -> `check` -> `verify` — as a program
+`src/self.mpl` is §9's pipeline — `parse` -> `check` -> `verify` — as a program
 with **no `args`**: the input path is a string literal, so nothing in it needs
 `args`/`at`/`alen`, none of which has a C backend. §8's `read_file` *is* emitted,
 so the file is read at run time like any other.
@@ -365,7 +365,7 @@ so the file is read at run time like any other.
 | emit diagnostics | **3** — the three §6a groups whose members differ in signature. "No `main`" is gone: this driver has one |
 | `cc -O0 -Werror` | **0 errors** |
 | binary | **2,069,544 bytes** |
-| answer on `stage1/lexer.mpl` | **91** functions lowered, 0 check errors, 0 verify errors |
+| answer on `src/lexer.mpl` | **91** functions lowered, 0 check errors, 0 verify errors |
 | stage 0's answer | **91** |
 
 So a natively compiled morphl compiler read 369 lines of real morphl off disk,
@@ -632,7 +632,7 @@ Four things this says that a final profile could not:
 
 1. **A `zig build --prefix out<N>` snapshot captures stage 0 only.** Stage-1
    sources are read at *run time*, so two such binaries run whatever is in
-   `stage1/` now. Comparing them to A/B a stage-1 change compares a program with
+   `src/` now. Comparing them to A/B a stage-1 change compares a program with
    itself. To A/B stage 1: fix the binary, edit the `.mpl`, run, restore.
 2. **A capped run's block count is a constant, not a measurement** — every OOM
    reports whatever fits in the ~2.1 GB left for blocks. The only signal a
@@ -718,7 +718,7 @@ carries the 23-member `proto_expr` union, so its *types* are expensive even
 though its lines are few. **§4.9's monomorphisation is the cost**, and the way
 to make a smaller experiment is to cut type surface, not files.
 
-## Whole compiler (`emit_c.mpl stage1/compiler.mpl`)
+## Whole compiler (`emit_c.mpl src/compiler.mpl`)
 
 | tree | result |
 |---|---|
@@ -737,7 +737,7 @@ arena bytes, so the headroom is much smaller than 1.57-vs-3 suggests.
 
 ## Memory composition
 
-`emit_c.mpl stage1/types.mpl`, after subtracting the ~15 MB fixed startup (which
+`emit_c.mpl src/types.mpl`, after subtracting the ~15 MB fixed startup (which
 appears as `(top level)` in the function dimension and as `slots` + `other` in
 the bucket dimension — the same bytes counted two ways):
 
@@ -871,7 +871,7 @@ compiler — the case that matters — shows nothing, because it is memory-bound
 `--call-graph=dwarf` perf copies 4 KB of stack per sample; whether that distorts
 these shares was not established.
 
-## The front end compiles and runs (`stage1/front.mpl`)
+## The front end compiles and runs (`src/front.mpl`)
 
 §9.1's pipeline stopped at `infer` — parse + infer, no `lower`, no `ir` — as a
 program, with its input embedded so the answer depends on nothing outside. It
@@ -903,7 +903,7 @@ like any others. Only compiling and running the output found it.
 
 ## The differential shrinks the loop, and that is the lesson
 
-Two miscompiles were found by compiling `stage1/front.mpl` (parse + infer) to C
+Two miscompiles were found by compiling `src/front.mpl` (parse + infer) to C
 and running it against stage 0. The **first** attempt cost 7–10 minutes an
 emit, which is a terrible debugging loop and tempts you into guessing.
 
@@ -1089,7 +1089,7 @@ Two measurement notes came out of the work.
 diagnostics only appear on a whole-compiler emit, which costs stage 0 about ninety
 minutes; `mplc` does it in three, but `mplc` prints *only* C, because §8 gives
 `print` (stdout) and `panic` (stderr, then abort) and nothing between — a warning
-would corrupt the artifact. `stage1/emit_diag.mpl` is the same pipeline with the
+would corrupt the artifact. `src/emit_diag.mpl` is the same pipeline with the
 diagnostics on stdout and the C discarded, and it turns a ninety-minute question
 into a one-second one. Worth building early for anything that reads a diagnostic
 at scale.
@@ -1128,7 +1128,7 @@ The instructive part is the instrument. Nothing in the project could see it:
   outputs and all — was built on top of it without noticing.
 
 What found it was compiling a driver that had never been compiled before, and it
-presented as a **segfault on a one-line input**. `stage1/fixtures/init_order.mpl`
+presented as a **segfault on a one-line input**. `tests/fixtures/init_order.mpl`
 turns that into arithmetic: 106 correct, 101 if the ordering regresses. Making it
 arithmetic needed care — the module member has to be a non-`$func` `$decl`,
 because a `$func` member is a plain C function and needs no initialisation, so
@@ -1340,7 +1340,7 @@ that meant something other than what it looked like.
    question.
 2. **The fix in the input rather than the compiler.** The first attempt to test this
    change measured nothing, because the binary doing the lowering was compiled from
-   the old source while the change sat in `stage1/lower.mpl` — the *input*. Stage-1
+   the old source while the change sat in `src/lower.mpl` — the *input*. Stage-1
    sources are read at run time, which makes stage-0 A/Bs trivial and stage-2 A/Bs
    treacherous, because a stage-2 binary freezes stage 1 at the moment it was built.
    To test a backend change, build a binary *from* the changed source and run that.
@@ -1351,7 +1351,7 @@ that meant something other than what it looked like.
    `types` — emitted after the swap had been reverted — was identical. Nothing in
    the check could have caught it, because it never looked at what source it read.
 
-The differential now fingerprints `stage1/lower.mpl` with `md5sum` before and after
+The differential now fingerprints `src/lower.mpl` with `md5sum` before and after
 and refuses to call the result valid if it moved. Worth doing for any comparison
 that reads stage-1 source: it is the only thing that distinguishes "the two
 implementations disagree" from "they were not given the same program".
@@ -1480,7 +1480,7 @@ This is the first profile of the *compiled* compiler by time rather than by
 allocation, and it is cheap — one 160s run against stage 0's ninety minutes — so
 it should be the first instrument reached for from now on.
 
-`mplc stage1/mplc.mpl`, 694,928 samples:
+`mplc src/mplc.mpl`, 694,928 samples:
 
 | symbol | before | after |
 |---|---|---|
@@ -1802,7 +1802,7 @@ that crosses one.
 
 ## Where a compile's time goes, and what that says about caching it
 
-The one number that orders the incremental-compilation work, on `stage1/types.mpl` through
+The one number that orders the incremental-compilation work, on `src/types.mpl` through
 stage 0:
 
 | driver | phases | time |
@@ -1983,7 +1983,7 @@ position and carries a comment saying why; this one now is too.
 
 `infer.mpl` can load a module's interface from disk instead of inferring it. Off by
 default (`cx.cdir` empty), because §9 makes the build a program and whether to cache is
-the build's decision; `stage1/cached_check.mpl` is the build that turns it on.
+the build's decision; `src/cached_check.mpl` is the build that turns it on.
 
 | whole closure (stage 0) | time | vs uncached | hits/misses |
 |---|---|---|---|
@@ -2435,7 +2435,7 @@ and the first lookup dereferenced NULL. That is not an instrumentation bug. A fo
 module reproduces it — `$fwd f  $decl a 5  $decl b $call add (a, 1)  $decl f $func () b`
 answered 1 where stage 0 says 6 — and the compiler's own C had three members out of order.
 Fixed by ordering a module's initialiser by rank (`emit_mod_init`);
-`stage1/fixtures/init_fwd.mpl` is the regression test. The measurement was rerun with the
+`tests/fixtures/init_fwd.mpl` is the regression test. The measurement was rerun with the
 recorder's state moved above its first use.
 
 ### What recursive interning would save: ~3.2x, because 70% of the time confirms equal types
@@ -2639,7 +2639,7 @@ a cost that should not exist.
 
 ### Where the compiled compiler's memory goes, and `put_mod`: −27%
 
-Measured on a self-emit by instrumenting the *emitted* C (no change to `stage1/`): every
+Measured on a self-emit by instrumenting the *emitted* C (no change to `src/`): every
 `mpl_alloc((int64_t)sizeof(T))` site counts its bytes under `T`, `mpl_alloc` allocates
 through Boehm's `GC_MALLOC`, and each phase entry collects and reports what is still
 reachable. The output is byte-identical to an uninstrumented run, so this is the real
@@ -2759,7 +2759,7 @@ repeated work.
 ### Retries nested: a member re-lowered 2^depth times — −68%
 
 By 1684f97 a self-emit allocated **3,264 MB, against the 1,516 MB above**, and needed more
-than 4 GB of address space, so a 4 GB-capped `mplc stage1/compiler.mpl` died in emit's
+than 4 GB of address space, so a 4 GB-capped `mplc src/compiler.mpl` died in emit's
 output join. Measured at eleven commits with each commit's own compiler, it was no single
 change: lowering grew with every feature, far faster than the source.
 
@@ -2797,7 +2797,7 @@ ancestor sees it because the depth is propagated upward.
 | lowering allocates | 2,522 MB | **300 MB** (−88%) |
 | total allocated | 3,264 MB | **1,042 MB** (−68%) |
 | time (mean of 3, interleaved) | 21.3 s | **6.5 s** (3.3x) |
-| `mplc stage1/compiler.mpl` | dies under 4 GB | runs under 2 GB |
+| `mplc src/compiler.mpl` | dies under 4 GB | runs under 2 GB |
 
 The output is the same program: the same 2,296 functions, 2,292 of them identical modulo
 counter-numbered names (`next_rank` counted every rolled-back lambda, so the numbers shrink)
@@ -2906,7 +2906,7 @@ MB now) are from different trees and do not compare. The receiver fixtures `pv` 
 
 ## Where a self-emit's memory goes, by kind (2026-11-05)
 
-Measured on the compiled compiler emitting itself (`mplc stage1/mplc.mpl`, output
+Measured on the compiled compiler emitting itself (`mplc src/mplc.mpl`, output
 byte-identical to `bootstrap/mplc.c`), with every `mpl_alloc` call site counted and the
 runtime's string builders and `P.list`'s `cons` made `noinline` so each records its caller
 (and `cons` its caller's caller, under `-fno-omit-frame-pointer`). Reporting only; the
@@ -3189,7 +3189,7 @@ module whose interface is stored for its source and its imports' interfaces is r
 keys its typing gave lowering are replayed (BUILD.md, B7). 6.6–6.8s with nothing changed, a
 comment added to `lsp/morphl_lsp.mpl`, or one added to `std/json.mpl` (its interface hash
 does not move, so its importers hit). The emitted C was compared byte for byte with the cache
-off, cold and warm, for `lsp/morphl_lsp.mpl` and `stage1/mplc.mpl` — the second warm from
+off, cold and warm, for `lsp/morphl_lsp.mpl` and `src/mplc.mpl` — the second warm from
 interfaces the first stored, in a different load order.
 
 What is left of a rebuild: lowering (3.6s, whole-program, super-additive) and emit (1.7s).
@@ -3281,7 +3281,7 @@ one step changed cycles and not instructions:
 | `check_unique` by a trie | **8.27G (−23%)** |
 
 Cycles 8.77G → 6.18G (−30%), task-clock 2.37s → 1.77s. The emitted C is byte-identical
-(`lsp/morphl_lsp.mpl`, `stage1/mplc.mpl`, old compiler against new on the same sources).
+(`lsp/morphl_lsp.mpl`, `src/mplc.mpl`, old compiler against new on the same sources).
 
 - **`solve_early` solved the whole file's system every time.** `s.res` keeps every equation
   the file's top level has solved, so each `$fwd` group completed re-solved all of them —
@@ -3464,7 +3464,7 @@ lowering them, so it must intern their types into the table itself. If that cost
 lowering the module did, step 3 would buy nothing. A scratch driver (not committed) checked
 `lsp/morphl_lsp.mpl`, wrote types with `tyio` (one writer, so `R` back-references span the
 whole file), and a second run read them back and `L.intern`ed each into a fresh `lstate`,
-the way a hit would. Compiled, roots `stage1` and `.`, no interface cache, best of three:
+the way a hit would. Compiled, roots `src` and `.`, no interface cache, best of three:
 
 | run | time |
 |---|---|
@@ -3524,7 +3524,7 @@ setup, which is whole-program work redone for every module the cache already has
 INCREMENTAL.md 3c's third piece lowers a program a second time with every load read from its
 record (`L.lc_replay`). This is what that second lowering costs, measured before `mplc build`
 uses it. A scratch copy of `lcheck.mpl` (not committed) stops after a chosen phase, so phases
-are the differences between wall times. Compiled `-O2`, roots `stage1` and `.`, no interface
+are the differences between wall times. Compiled `-O2`, roots `src` and `.`, no interface
 cache, every module a hit:
 
 | stop after | server | `mplc.mpl` |
@@ -3652,7 +3652,7 @@ for a `μ` identical to it.
 |---|---|---|
 | `tests/std/derive_test` | 4 GB, 7.2s | **875 MB, 2.1s** |
 | the language server (`zig build lsp`) | 2.0 GB, 6.3s | 1.9 GB, 6.2s |
-| a self-emit (`mplc stage1/mplc.mpl`) | 1.3 GB, 4.3s | 1.3 GB, 4.5s (noise) |
+| a self-emit (`mplc src/mplc.mpl`) | 1.3 GB, 4.3s | 1.3 GB, 4.5s (noise) |
 | `zig build test`, default parallelism | killed at 9 GB, sometimes | passes, peak 7.6 GB |
 
 Peaks are a systemd scope's (`MemoryMax=7G`), as `journalctl` reports them on exit. Part of
@@ -3669,7 +3669,7 @@ and `free (xs)` (`4084458`): each cell is released as it is read, through `raw_f
 use below is a list its function built itself, from `nil`. `list_rev_free.mpl` is the fixture,
 under a 20 MB cap that `reverse` overflows.
 
-Peak RSS of `mplc stage1/mplc.mpl` (`getrusage`'s `ru_maxrss`), the committed binary and the
+Peak RSS of `mplc src/mplc.mpl` (`getrusage`'s `ru_maxrss`), the committed binary and the
 changed one interleaved, both compiling the same source and emitting identical C. The
 before-figures drift by a megabyte or two between rows because each row's source moved:
 
@@ -3817,7 +3817,7 @@ node. Against the pilot's source the time went 6.4s → 5.0s, so importing `std/
 ~1.0s rather than 2.1s, and still ~410 MB of peak: the memory side of that closure cost is not
 `marks_of`, and is the next thing to find before the compiler moves to `std`. (The pilot also
 needs every build of the compiler to name a root: `std/str` imports `"std/core"`, which
-`mplc stage1/mplc.mpl` alone does not resolve.)
+`mplc src/mplc.mpl` alone does not resolve.)
 
 ## What `std/str` costs in the compiler's closure: one fix, and where to hold a text (2026-11-29)
 
@@ -4328,7 +4328,7 @@ rather than by asking what is reachable, which is what makes an explicit free sa
   scan of every box reached from each parse found five reached 6–7 times, all in
   `tests/std/derive_test.mpl`, where `$derive` over a union placed each member's pattern in
   several arms by value. `g_case` copies its pattern now; the scan finds none reached twice
-  across `stage1/`, `std/`, `lsp/`, the fixtures and `tests/std`. Nothing `check` hands on
+  across `src/`, `std/`, `lsp/`, the fixtures and `tests/std`. Nothing `check` hands on
   holds a node (`types`, `ir` and `emit` name none, and no global does).
 
 The emitted C of every fixture, the language server, `tests/std` and the self-emit with and
@@ -4403,7 +4403,7 @@ they were not attributed separately. Bump allocation costs nothing measurable: t
 ## Inference's other lists from the scratch arena: 604 MB → 598 MB, and what `slist.keep` cost (2026-12-01)
 
 Fifteen more inference list families, the ones only a typing holds, moved to `P.slist`
-(RECLAIM.md step 3). Measured from the repository (`stage1/mplc.mpl`, relative: the same run
+(RECLAIM.md step 3). Measured from the repository (`src/mplc.mpl`, relative: the same run
 from a long absolute path peaks 27 MB higher, since site keys hold the path), 2–3 runs each:
 
 | compiler, source | peak | time |

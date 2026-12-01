@@ -16,7 +16,7 @@ child prints — a file written, read back and unlinked per request.
 
 Nothing here needs the compiler. SPEC §4.16 makes `$extern` the door to the platform, and every
 piece below is library code over it, as `std/io`'s streams are. Like the rest of `std/`
-(STDLIB.md, D8) it is compiled-only: stage 0 refuses `$extern`, and nothing in `stage1/` will
+(STDLIB.md, D8) it is compiled-only: stage 0 refuses `$extern`, and nothing in `src/` will
 import it, so no regeneration is involved.
 
 ## Modules

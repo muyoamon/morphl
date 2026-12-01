@@ -153,13 +153,13 @@ for example `$decl ieq eq` outside the block.
 | part | change |
 |---|---|
 | SPEC | `$derive` in §2.2's arity table and a section of its own beside §4.10; §11's item replaced by the union and constructor follow-ups |
-| `stage1/parser.mpl` | the keyword (arity 1) and the expansion, at block parsing |
+| `src/parser.mpl` | the keyword (arity 1) and the expansion, at block parsing |
 | stage 0 | the keyword in its table, refused when evaluated, as `$extern` is (BOOTSTRAP §1.2) |
 | `std/fmt` | `value`, the writers' overload `show` needs, with `quoted` for `Str` (in) |
 | the language server | nothing: hover on `p.eq` gives the derived member's type (definition does not answer a member reached through a value, derived or not) |
 
 A keyword is two ordinary regenerations (CLAUDE.md): the support lands with nothing using it,
-then the tests that use it. Nothing in `stage1/` will use `$derive`, so stage 0 never runs one.
+then the tests that use it. Nothing in `src/` will use `$derive`, so stage 0 never runs one.
 
 ## Tests
 

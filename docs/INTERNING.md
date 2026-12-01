@@ -237,7 +237,7 @@ descent and bucket scan, not comparison.
 `T.set_paranoid (true)` makes `same` compute both answers, the class comparison and the
 structural reference (`same_ref`), count where they part, and return the reference. A merge
 therefore cannot cascade into further merges, and the counts stay honest. Off, it costs one
-cell read per comparison, which measures as nothing. `stage1/paranoid.mpl` compiles a file
+cell read per comparison, which measures as nothing. `src/paranoid.mpl` compiles a file
 with it on and stops non-zero on any merge, and `zig build test-paranoid` runs it over the
 whole compiler. It is part of `zig build test` and takes about 80s.
 

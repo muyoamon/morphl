@@ -668,7 +668,7 @@ constraint again.
 An instrumented copy of the compiler — reporting-only probes at each `$new` and `$set` whose
 value contains a place (A0), at each emitted tail call (does an argument contain a place),
 and at each `new` node of frame kind — was run over all 116 files in
-`stage1/` and `stage1/fixtures/`: every module, driver, test suite and fixture. Imported modules
+`src/` and `tests/fixtures/`: every module, driver, test suite and fixture. Imported modules
 are checked once per importer, so sites are counted unique.
 
 | question | result |
@@ -685,7 +685,7 @@ types alone cannot distinguish and R2's provenance does.
 
 So A0 and A4 change nothing that exists: every current program keeps its meaning, and no tail
 call in it passes a place. What they buy is for programs not yet written. The instrumentation lives in
-the scratchpad only (`instr.py` applied to a copy of `stage1/`); nothing was committed.
+the scratchpad only (`instr.py` applied to a copy of `src/`); nothing was committed.
 
 ## Plan
 

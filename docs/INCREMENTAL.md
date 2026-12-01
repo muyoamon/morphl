@@ -11,7 +11,7 @@ anything edited pays the whole pipeline for the whole closure:
 | edited build, medians of five | time |
 |---|---|
 | a comment in `lsp/morphl_lsp.mpl` (the entry) | 2.55s |
-| a comment in `stage1/types.mpl` (imported by most modules) | 2.71s |
+| a comment in `src/types.mpl` (imported by most modules) | 2.71s |
 | a stub entry importing the same ten modules, `main` answering `""` | 2.32s |
 
 The stub is the point: **~90% of an edited language-server build is lowering and
@@ -123,7 +123,7 @@ specialisation sharing it, as §4.9 needs.
 
 #### 3a: the checking build (done)
 
-`zig build test-lcheck` (`stage1/lcheck.mpl`; `lstate.lcheck`, `L.lc_leave`). With the flag
+`zig build test-lcheck` (`src/lcheck.mpl`; `lstate.lcheck`, `L.lc_leave`). With the flag
 set, `load_items` renders each module's record as text once the module is loaded: its record
 type, then each member's kind, lowered type, module and template (by path and key, never an
 id), and for a global its function's name, `mod`, `nmod`, rank, `pub`, `thunk`, signature,

@@ -285,7 +285,7 @@ on a hand-written case first (both shapes flagged, a plain value not).
 
 | over | `$new` in real code | hits | of which already errors |
 |---|---|---|---|
-| `stage1/` modules and drivers (`mplc.mpl`, the whole closure) | 0 | 0 | — |
+| `src/` modules and drivers (`mplc.mpl`, the whole closure) | 0 | 0 | — |
 | `std/`, every module and test | 0 | 0 | — |
 | the 10 fixtures using `$new` | 45 | 4 | 4 — all `places.mpl`, the reject fixture |
 | the test suites' embedded programs (`infer`, `lower`, `emit`, `ir`, `parser`) | — | 4 | 4 — `infer_test`'s `a11`, `st05`, `bw02`, `bw05` |
@@ -313,7 +313,7 @@ none of the code above has that shape. The probe was not committed.
 
 ## Compiler changes
 
-**Stage 0** (`lib/`): the two keywords in `keyword.zig`; `$defer` as a block item with a
+**Stage 0** (`stage0/`): the two keywords in `keyword.zig`; `$defer` as a block item with a
 per-scope deferral list run on every exit, `$try`'s unwinding included; `$new` blocks'
 deferrals run at the owner's scope exit, which stage 0 can approximate by the place's
 activation and must not run early; `$free` calling `defer_at`-registered functions then
@@ -359,14 +359,14 @@ activation and must not run early; `$free` calling `defer_at`-registered functio
      effects fold *around* a block, so they would run before its slots. A `$try` carries
      every pending deferral in a new `pre` list on its IR node, which emit runs inside the
      branch that returns.
-   - `stage1/fixtures/defer.mpl` (132456876798, each step a digit, so the answer is the
+   - `tests/fixtures/defer.mpl` (132456876798, each step a digit, so the answer is the
      order), in both stages and the differential set.
 
    **It found an older `$try` bug.** A `$try` returning a member nothing else in the program
    interns — a file whose only `none` is the one `$try` returns — made emit's lookup miss,
    and its fallback injected type 0 instead: a warning, and C returning an uninitialised
    result, which `-Werror` refuses. Lowering now interns the member and a miss is an emit
-   error. `stage1/fixtures/try_member.mpl` (3); the committed compiler fails it.
+   error. `tests/fixtures/try_member.mpl` (3); the committed compiler fails it.
 3. **Owners**, in the checker, with the measured migration, and **`$new` blocks'
    deferrals** — **the first half done**:
    - **The owner rule, for every place.** A value projected out of a discarded block (`{ …
@@ -381,11 +381,11 @@ activation and must not run early; `$free` calling `defer_at`-registered functio
      declaring block's list (`runDeferring`); stage 1's `lower_block` leaves them on the
      stack (`keepat`). "A scope" is a block projected on the spot, a function body read
      through `.r`, or a block written as an item (`cx.inscope`).
-     `stage1/fixtures/defer_new.mpl` (2136549), both stages and the differential set.
+     `tests/fixtures/defer_new.mpl` (2136549), both stages and the differential set.
    - **Refused until their owners are**: an ephemeral `$new` block with a deferral, one
      whose ownership passes through a call (that needs the parameter-to-result summary),
      `$if`/`$match` arms (example 10's per-site flag), a field of a record kept as a value
-     (example 9), and `$alloc` (step 4). `stage1/fixtures/owner_bad.mpl` in `test-reject`,
+     (example 9), and `$alloc` (step 4). `tests/fixtures/owner_bad.mpl` in `test-reject`,
      beside the owner rule.
 
    **The second half, done:**
@@ -507,7 +507,7 @@ activation and must not run early; `$free` calling `defer_at`-registered functio
      takes one argument, an `$alloc` block's deferral naming a local, a parameter freed
      through another allocator than the root's, and storage whose provenance is unknown —
      a capture, a non-root result.
-     `stage1/fixtures/free_bad.mpl` in `test-reject`.
+     `tests/fixtures/free_bad.mpl` in `test-reject`.
    - **The checker refuses the routing too**, where it used to accept whatever lowering
      then refused. Inference has no slots, so an `allocator` binding is named by where it
      sits in the environment, counted from the far end (`alloc_at`; -1 for the root's) —
@@ -519,7 +519,7 @@ activation and must not run early; `$free` calling `defer_at`-registered functio
      callee guarantees it and is one lowering can ask — a global, or a module's member
      named `M.f` or from inside the module (`root_callee`, mirroring `call_root`): a local
      function's type is lowering's own and carries no facts.
-     `stage1/fixtures/free_route.mpl` in `test-reject`.
+     `tests/fixtures/free_route.mpl` in `test-reject`.
 
 5. **An ephemeral place dies where it is consumed** — **done.**
    - **What found it.** Storage with deferrals written in a function body that is not a
