@@ -4289,16 +4289,17 @@ committed C.
 
 ## The collected build: a self-emit 668 MB → 304 MB, −55%, ~25% slower (2026-11-30)
 
-RECLAIM.md's step 1. `zig build stage2 -Dgc=true` compiles the committed C with
-`bootstrap/gc_shim.h` `-include`d — `malloc`, `calloc`, `realloc` and `free` become Boehm's
+RECLAIM.md's step 1, since demoted to a stopgap tool outside the build (`tools/gc_mplc.sh`;
+it was `zig build stage2 -Dgc=true`). It compiles the committed C with
+`tools/gc_shim.h` `-include`d — `malloc`, `calloc`, `realloc` and `free` become Boehm's
 `GC_MALLOC`, `GC_REALLOC` and `GC_FREE`, `GC_INIT` runs from a constructor — plus
-`-ftrivial-auto-var-init=zero`, and links `-lgc`. The emitted C is unchanged and the default
-build does not mention the collector.
+`-ftrivial-auto-var-init=zero`, and links `-lgc`. The emitted C is unchanged. Its peak is the
+yardstick for ownership frees: roughly what a self-emit needs.
 
 | self-emit, 3 runs each | peak | time |
 |---|---|---|
 | `mplc` | 668 MB | 4.28–4.45s |
-| `mplc`, `-Dgc=true` | **303–304 MB** | 5.26–5.32s |
+| `mplc`, collected | **303–304 MB** | 5.26–5.32s |
 
 Its output is the seed byte for byte, with and without `-g`, and its C for every fixture and
 the language server is the default build's. Without the zeroing flag the same build peaks at
@@ -4316,7 +4317,7 @@ rather than by asking what is reachable, which is what makes an explicit free sa
 | before | 669 MB | 4.04–4.52s |
 | the index tries, at the end of each typing (`I.ix_release`) | 647 MB | 3.86–4.13s |
 | and the syntax, after lowering (`Pa.free_srcs`, `Pa.free_items`) | **621–622 MB** | 4.16–4.61s |
-| the collected build (`-Dgc=true`), before → after | 304 → **293–295 MB** | 4.96–5.34s |
+| the collected `mplc`, before → after | 304 → **293–295 MB** | 4.96–5.34s |
 
 - **The index** is persistent: a record's trie shares every node it did not change with the
   record it was filled from, and a leaf's list its tail with the older leaf's. A node already

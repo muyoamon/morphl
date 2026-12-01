@@ -3,10 +3,12 @@
 A self-emit (`mplc stage1/mplc.mpl`) peaks at **668 MB** at its very end, and about 80% of that
 is garbage nothing frees. This is the design for giving it back. It started as an arena per
 phase whose survivors are copied out; the measurements below say a non-moving collection does
-what the arena was for without what makes copying hard, so that is what is proposed.
+what the arena was for without what makes copying hard. What is proposed is neither: the
+compiler frees what it owns, by rules its structures state, and the collector is kept only as
+a stopgap tool and as the yardstick for how much there is to free.
 
 Nothing here changes the language. §7.6 is unchanged for every program: storage nothing
-`$free`s is never freed. What changes is how one program — the compiler — is *built*.
+`$free`s is never freed.
 
 ## What the problem is (measured, PERF.md 2026-11-30)
 
@@ -99,50 +101,42 @@ Two things matter to it:
   follows; without the flag the default setting peaks at 373 MB, not 304, and the boundary
   setting at 501 MB, not 456. It needs gcc 12+ or clang 16+.
 - **Strings hold no pointers**, so allocating them atomically (`GC_malloc_atomic`) would spare
-  the scan and any false retention through text bytes. The shim below cannot tell a string from
+  the scan and any false retention through text bytes. The shim cannot tell a string from
   a record; the runtime can.
 
 ## Proposal
 
-**Build `mplc` collected, as an option, without changing the emitted C.** A header,
-`bootstrap/gc_shim.h`, maps `malloc`/`realloc`/`calloc`/`free` to Boehm's
-`GC_MALLOC`/`GC_REALLOC`/`GC_FREE` and runs `GC_INIT` before `main` (a constructor). `zig build
-stage2 -Dgc=true` compiles the seed with `-include bootstrap/gc_shim.h
--ftrivial-auto-var-init=zero -lgc`; without `-Dgc` nothing changes, so plain `cc
-bootstrap/mplc.c` still works and stays the default until the option has earned its place.
+**Free by ownership; the collector is a stopgap, not a feature.** A collector answers "what is
+reachable", which the compiler's structures can answer more cheaply and exactly for themselves:
+each one says who made a node (a trie's generation, a list's own cells, a tree's one parent),
+and freeing by that rule is what step 2 did. The language's contract is §7.6's: storage
+nothing `$free`s is never freed, and `$defer` runs where it is written. A build that collects
+behind the program's back is a different contract, and making it the compiler's default would
+make the compiler the one program that does not live by its own rules. So:
 
-Why this is sound for this program in particular, all checked against the seed:
-- **Every `free` in the runtime is of the runtime's own allocation** (`mpl_alloc`, `realloc`
-  of its own tables): nothing frees memory libc allocated, which `GC_FREE` could not take.
-- **`$free` and `raw_free` stay explicit frees**, now `GC_FREE`, which accepts what
-  `GC_MALLOC` made: the compiler's own frees still free at once.
-- **Every pointer is visible to a conservative scan.** An address held as an `Int`
-  (`box_ptr`, `str_ptr`, `array_ptr`) is the address's value, which the scan finds; the
-  compiler has no `$extern`, and stage 1 hands libc no pointer libc keeps.
-- **A finaliser is not a concern**: the root's `defer_at` table (`mpl_fins`) holds addresses
-  as `Int`, so a registered block stays alive until `raw_free` runs its deferrals — kept, as
-  without the collector.
-- **Single-threaded**, and `run` spawns processes, not threads.
+- **The collected `mplc` is a tool, not a build option** (`tools/gc_mplc.sh`, `tools/gc_shim.h`):
+  for a run that does not fit in memory otherwise, until the frees make it pointless. It is
+  not built by `zig build`, nothing tests against it, and the runtime changes nothing for it.
+- **The measurements above stay as the yardstick.** 304 MB is roughly what a self-emit
+  actually needs; the gap between that and the default build is what ownership frees have
+  left to take.
 
-The risk worth naming is the one a conservative collector always has: a pointer it cannot see
-— disguised arithmetic on an address, or one stored only in memory the collector does not scan.
-Neither exists in the seed today; a new runtime helper that keeps an address somewhere the
-collector cannot see (an `mmap`'d table, say) would break it silently. So:
-
-- the collected build runs the same checks as the default one: the self-emit byte-identical,
-  `zig build test` with `mplc` built `-Dgc=true`, and the fixtures;
-- `GC_DEBUG`'s build is the analogue of the ASan run.
+How the shim works and why it is sound for this program, checked against the seed: it maps
+`malloc`/`realloc`/`calloc`/`free` to Boehm's `GC_MALLOC`/`GC_REALLOC`/`GC_FREE`, runs
+`GC_INIT` from a constructor, and the seed is compiled with `-ftrivial-auto-var-init=zero
+-lgc`. Every `free` in the runtime is of the runtime's own allocation; `$free` and `raw_free`
+stay explicit frees; an address held as an `Int` is the address's value, which a conservative
+scan finds; the compiler has no `$extern` and runs one thread. A runtime helper that kept an
+address where the collector does not look would break it silently — one more reason it is a
+tool and not the build.
 
 Steps, each its own commit:
-1. `gc_shim.h` and `-Dgc` in `build.zig`; `test-stage2` run with it. Default off.
-   **Done** (2026-11-30): `zig build stage2 -Dgc=true` builds it, and every step then uses it,
-   so `zig build test -Dgc=true` is the whole suite over the collected compiler. It
-   reproduces the seed byte for byte, with and without `-g`, and every fixture's and the
-   language server's C; a self-emit peaks at 304 MB against 668 MB, in 5.3s against 4.3s.
-   With the flag, gcc reports one `-Wmaybe-uninitialized` about a local it has zeroed, so
-   that warning is off in this build alone.
+1. The collected build. **Done, then demoted** (2026-11-30): it reproduced the seed byte for
+   byte, with and without `-g`, and every fixture's and the language server's C; a self-emit
+   peaked at 304 MB against 668 MB, in 5.3s against 4.3s. It was `zig build stage2 -Dgc=true`
+   and is now `tools/gc_mplc.sh`, outside the build.
 2. Explicit frees for what is held but dead: the AST once `check` has answered, `ixtab`'s
-   tries once inference ends. These help the default build too.
+   tries once inference ends.
    **Done** (2026-11-30): a self-emit peaks at 622 MB against 668 (669 → 647 for the index,
    → 622 for the syntax). Each is freed by an ownership rule the structure states, not by
    asking what is reachable:
@@ -165,13 +159,13 @@ Steps, each its own commit:
    A counted handle was considered for shared structures and is sound as a library under
    §7.6 unchanged: a constructed block's deferral belongs to its place, and a copy read out
    of it runs none (`stage1/fixtures/ctor_copy.mpl`). Neither structure here needed one.
-3. An atomic allocation for text in the runtime (`mpl_alloc_text`, under the shim
-   `GC_MALLOC_ATOMIC`, otherwise `malloc`): a runtime change, so every program's C changes and
-   it is a regeneration.
-4. Then decide the default from the measurements: if `libgc` may be assumed where `mplc` is
-   built, the collected build becomes the default and the per-site frees stop being the only
-   lever.
+3. The next ownership frees, by the leak tables (PERF.md, "The leak, by kind and by phase"):
+   inference leaves ~226 MB and lowering ~228 MB at a self-emit's end, mostly list cells and
+   persistent tries' path copies. Each wants the rule its structure states, found and checked
+   as step 2's were (a scan that no box is reached twice, ASan, byte-identical output).
 
-What stays open: the default build is unchanged by all of this, so per-site work (PERF.md's
-leak tables) still pays there; and the language server's children (`--check`, `--index`)
-are the compiler too, and would want the same build if their memory matters.
+Dropped: an atomic text allocation in the runtime (it changed every program's C for the
+collector's benefit alone) and making the collected build the default.
+
+What stays open: the language server's children (`--check`, `--index`) are the compiler too,
+and an ownership free in the shared code (inference, the parser) is theirs as well.

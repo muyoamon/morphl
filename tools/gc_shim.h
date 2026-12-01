@@ -1,14 +1,13 @@
-/* The collected build of `mplc` (RECLAIM.md): `zig build stage2 -Dgc=true` compiles
-   `mplc.c` with this header `-include`d, so every allocation the emitted C makes is
-   Boehm's and garbage nothing frees is collected. The emitted C is unchanged; without
-   `-Dgc` none of this is compiled.
+/* A collected `mplc`, a stopgap (RECLAIM.md): `tools/gc_mplc.sh` compiles `mplc.c` with
+   this header `-include`d, so every allocation the emitted C makes is Boehm's and garbage
+   nothing frees is collected. The emitted C is unchanged, and the build never uses it.
 
    Sound for the compiler because every `free` in its runtime is of the runtime's own
    allocation (`GC_FREE` takes only what `GC_MALLOC` made), an address held as an `Int`
    (`box_ptr`, `str_ptr`, `array_ptr`) is still its value where a conservative scan finds
    it, the compiler declares no `$extern`, and it runs one thread. A new runtime helper
    that keeps an address where the collector does not look - memory from `mmap`, say -
-   breaks that silently; the collected build runs the test suite for that reason.
+   breaks that silently, which is one reason it is not the build's.
 
    The headers `mplc.c` includes come first, so their declarations of `malloc` and the
    rest are read before the macros exist; including them again there does nothing. */

@@ -79,24 +79,10 @@ pub fn build(b: *std.Build) void {
     // runs. Correct C for the construct, so it is silenced rather than worked
     // around — same judgement as `-Wno-unused-function` for the fixtures.
     const mplc_cc = b.addSystemCommand(&.{
-        "cc", "-O2", "-Wall", "-Wno-unused-function", "-Wno-unused-but-set-variable",
+        "cc", "-O2", "-Wall", "-Wno-unused-function", "-Wno-unused-but-set-variable", "-o",
     });
-    // `-Dgc=true`: the collected build (RECLAIM.md), the same C over Boehm's allocator,
-    // which every step below then uses. Zeroed locals keep stale pointers out of the
-    // conservative scan: a `nil` node's unused bytes are copied from stack temporaries.
-    // With them gcc reports one `-Wmaybe-uninitialized` it does not report without, about
-    // a local the flag has zeroed, so that warning is off in this build alone.
-    const gc = b.option(bool, "gc", "Build mplc over Boehm's collector (needs libgc)") orelse false;
-    if (gc) {
-        mplc_cc.addArgs(&.{
-            "-ftrivial-auto-var-init=zero", "-Wno-maybe-uninitialized", "-include",
-        });
-        mplc_cc.addFileArg(b.path("bootstrap/gc_shim.h"));
-    }
-    mplc_cc.addArg("-o");
     const mplc_bin = mplc_cc.addOutputFileArg("mplc");
     mplc_cc.addFileArg(b.path("bootstrap/mplc.c"));
-    if (gc) mplc_cc.addArg("-lgc");
     stage2_step.dependOn(&b.addInstallBinFile(mplc_bin, "mplc").step);
 
     // Stage 1's drivers, compiled (BOOTSTRAP §0.2). Stage 0 stopped being able to load the
