@@ -7,7 +7,7 @@
 //     $decl r   $call p.roots ($array ("std"))                        // every target's
 //     $decl s   $if ($call p.flag ("asan")) ($call p.cc ($array "-fsanitize=address")) ()
 //     $decl lsp $call p.exe ("morphl-lsp", "lsp/morphl_lsp.mpl")
-//     $decl l1  $call lsp.roots ($array ("stage1"))                    // this target's
+//     $decl l1  $call lsp.roots ($array ("src"))                    // this target's
 //     $decl l2  $call lsp.cc ($array ($if rel "-O2" "-O1"))
 //     $decl t   $call p.tests ("std", "_test.mpl")                     // each std/*_test.mpl
 //     $decl w   $call p.warning ("group-first-item", B.off)

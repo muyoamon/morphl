@@ -725,7 +725,7 @@ test "the root block is complete per BOOTSTRAP 2" {
 // things.
 //
 // They are two hand-written lists of the same set — one here as values, one in
-// `stage1/infer.mpl` as types — and nothing but this test keeps them in step.
+// `src/infer.mpl` as types — and nothing but this test keeps them in step.
 // Four names (`array`, `at`, `alen`, `args`) were missing from stage 1's for
 // long enough that every driver reported unknown names against itself, which
 // is what a missing entry looks like: stage-1 source calls something the
@@ -753,11 +753,11 @@ test "the two root blocks name the same things" {
 
     const src = std.Io.Dir.cwd().readFileAlloc(
         tio,
-        "stage1/infer.mpl",
+        "src/infer.mpl",
         std.testing.allocator,
         .limited(1 << 22),
     ) catch |e| {
-        std.debug.print("cannot read stage1/infer.mpl ({s}); the test needs the build root as cwd\n", .{@errorName(e)});
+        std.debug.print("cannot read src/infer.mpl ({s}); the test needs the build root as cwd\n", .{@errorName(e)});
         return e;
     };
     defer std.testing.allocator.free(src);
@@ -803,7 +803,7 @@ test "the two stages agree on $primitives' members" {
     const tio = threaded.io();
     const src = try std.Io.Dir.cwd().readFileAlloc(
         tio,
-        "stage1/infer.mpl",
+        "src/infer.mpl",
         std.testing.allocator,
         .limited(1 << 22),
     );

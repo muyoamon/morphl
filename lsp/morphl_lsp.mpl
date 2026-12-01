@@ -1,6 +1,6 @@
 // morphl-lsp: a language server for morphl over stdio (LSP 3.17), reporting diagnostics.
 //
-//   mplc lsp/morphl_lsp.mpl -L . -L stage1 -o zig-out/bin/morphl-lsp      (`zig build lsp`)
+//   mplc lsp/morphl_lsp.mpl -L . -L src -o zig-out/bin/morphl-lsp      (`zig build lsp`)
 //
 // The editor opens a document and the server checks it as it changes — parse and inference,
 // §9.1's `parse` and `infer`, on the editor's text rather than the file's — and publishes what

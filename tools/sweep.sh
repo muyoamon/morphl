@@ -4,7 +4,7 @@
 #
 #   tools/sweep.sh [--lift] [--bugs] [file.mpl...]
 #
-# With no files it sweeps stage1/fixtures/*.mpl. --lift also sweeps each one with its top level
+# With no files it sweeps tests/fixtures/*.mpl. --lift also sweeps each one with its top level
 # moved into a function body (tools/lift.py), which is where most of what this has found lived: a
 # name that is a global at the top level is a frame slot there. --bugs prints only the classes that
 # are compiler bugs. Classes, first match wins:
@@ -37,7 +37,7 @@
 # It tests the *installed* mplc, which is the committed backend until tools/regen.sh has run
 # (CLAUDE.md): sweep after regenerating, not before. A library — mplc warns there is no `main` —
 # is only compiled. The checker is typecheck.mpl compiled by that mplc, rebuilt when mplc or
-# stage1/ changes. Everything runs under a memory bound (CLAUDE.md: stage 0 never frees, and a
+# src/ changes. Everything runs under a memory bound (CLAUDE.md: stage 0 never frees, and a
 # compiled program does not either).
 cd "$(dirname "$0")/.." || exit 1
 lift=0; bugs=0; files=()
@@ -49,7 +49,7 @@ for a in "$@"; do
     *) files+=("$a") ;;
   esac
 done
-[ ${#files[@]} -eq 0 ] && files=(stage1/fixtures/*.mpl)
+[ ${#files[@]} -eq 0 ] && files=(tests/fixtures/*.mpl)
 [ -x zig-out/bin/mplc ] && [ -x zig-out/bin/morphlc ] ||
   { echo "sweep: needs zig-out/bin/mplc and morphlc (zig build && zig build stage2)"; exit 2; }
 
@@ -58,17 +58,17 @@ mkdir -p "$W/run" || exit 2
 # Written into the source tree (the checker's driver, the lifted copies): removed however the
 # script ends.
 lifted=()
-trap 'rm -f stage1/.sweep_tc.mpl "${lifted[@]}"' EXIT
+trap 'rm -f src/.sweep_tc.mpl "${lifted[@]}"' EXIT
 
 # The checker, compiled. typecheck.mpl does its work at the top level, which a compiled program
 # runs from mpl_init, so it needs a `main` to link and does nothing in it.
-key=$(cat zig-out/bin/mplc stage1/*.mpl | md5sum | cut -c1-16)
+key=$(cat zig-out/bin/mplc src/*.mpl | md5sum | cut -c1-16)
 tc=$W/tc-$key
 if [ ! -x "$tc" ]; then
   # Beside typecheck.mpl, so its `$import`s resolve.
-  { cat stage1/typecheck.mpl; printf '\n$decl main $func () 0\n'; } > stage1/.sweep_tc.mpl
-  ( ulimit -v 8000000; ./zig-out/bin/mplc stage1/.sweep_tc.mpl > "$W/tc.c" ) 2>"$W/tc.err"
-  st=$?; rm -f stage1/.sweep_tc.mpl
+  { cat src/typecheck.mpl; printf '\n$decl main $func () 0\n'; } > src/.sweep_tc.mpl
+  ( ulimit -v 8000000; ./zig-out/bin/mplc src/.sweep_tc.mpl > "$W/tc.c" ) 2>"$W/tc.err"
+  st=$?; rm -f src/.sweep_tc.mpl
   [ $st -eq 0 ] || { echo "sweep: mplc cannot compile the checker:"; head -3 "$W/tc.err"; exit 2; }
   cc -O1 -w -o "$tc" "$W/tc.c" || { echo "sweep: cc cannot compile the checker"; exit 2; }
 fi
@@ -169,13 +169,13 @@ declare -A rules=(
 # The fixtures with an answer, which something has to be able to run.
 declare -A wants
 while read -r w; do wants[$w]=1; done < <(
-  grep -o 'stage1/fixtures/[A-Za-z0-9_]*\.mpl", \.want' build.zig | sed 's/", \.want$//')
+  grep -o 'tests/fixtures/[A-Za-z0-9_]*\.mpl", \.want' build.zig | sed 's/", \.want$//')
 declare -A count
 nbug=0
 for f in "${files[@]}"; do
   b=$W/run/$(printf '%s' "$f" | tr '/.' '__')
   rm -f "$b".c "$b".o "$b".bin "$b".ccerr
-  # A fixture's own flags — `// mplc-args: -L stage1/fixtures/lib` — go to all three, as
+  # A fixture's own flags — `// mplc-args: -L tests/fixtures/lib` — go to all three, as
   # `mplc` takes them: after the file, and before it for stage 0, whose later arguments are
   # the program's.
   read -ra xa <<< "$(sed -n 's|^// mplc-args: *||p' "$f" | head -1)"

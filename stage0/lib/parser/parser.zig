@@ -267,7 +267,7 @@ const Parser = struct {
     /// `$and a b` and `$or a b` (§2.2) are written as the `$if`s they mean, so nothing after
     /// the parser knows them: `$if a ($if b true false) false` and `$if a true ($if b true
     /// false)`. `b` is a condition of its own, which is what makes both operands `Bool` and
-    /// the result `Bool`. `stage1/parser.mpl`'s `short_circuit` writes the same tree.
+    /// the result `Bool`. `src/parser.mpl`'s `short_circuit` writes the same tree.
     fn shortCircuit(self: *Parser, keyword: Keyword, span: Span, ops: []Node) Error!Node {
         const b = ops[1];
         const inner = try self.arena.alloc(Node, 3);

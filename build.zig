@@ -37,7 +37,7 @@ pub fn build(b: *std.Build) void {
         const t = b.addTest(.{ .root_module = mod });
         const mod_run = b.addRunArtifact(t);
         // From the build root, so a test may read a source file by path — the
-        // root-block agreement test reads `stage1/infer.mpl`.
+        // root-block agreement test reads `src/infer.mpl`.
         mod_run.setCwd(b.path("."));
         test_step.dependOn(&mod_run.step);
     }
@@ -56,7 +56,7 @@ pub fn build(b: *std.Build) void {
     });
     const style_run = b.addRunArtifact(style_exe);
     style_run.setCwd(b.path("."));
-    style_run.addArgs(&.{ "stage1", "stage1/fixtures", "std", "tests", "lsp" });
+    style_run.addArgs(&.{ "src", "tests/fixtures", "std", "tests", "lsp" });
     style_run.has_side_effects = true;
     const style_step = b.step("test-style", "Check stage 1's morphl source against STYLE.md");
     style_step.dependOn(&style_run.step);
@@ -87,16 +87,16 @@ pub fn build(b: *std.Build) void {
 
     // Stage 1's drivers, compiled (BOOTSTRAP §0.2). Stage 0 stopped being able to load the
     // compiler's source at the first feature graduated past the bootstrap subset, so every
-    // step that ran a driver under it runs one of these: the *current* `stage1/` compiled by
+    // step that ran a driver under it runs one of these: the *current* `src/` compiled by
     // the committed `mplc`, which is what stage 0 interpreting it used to mean.
-    const drv_emit_c = compiledDriver(b, mplc_bin, "stage1/emit_c.mpl");
-    const drv_opt_c = compiledDriver(b, mplc_bin, "stage1/opt_c.mpl");
-    const drv_typecheck = compiledDriver(b, mplc_bin, "stage1/typecheck.mpl");
-    const drv_lower_dump = compiledDriver(b, mplc_bin, "stage1/lower_dump.mpl");
-    const drv_emit_one = compiledDriver(b, mplc_bin, "stage1/emit_one.mpl");
-    const drv_iface_dump = compiledDriver(b, mplc_bin, "stage1/iface_dump.mpl");
+    const drv_emit_c = compiledDriver(b, mplc_bin, "src/emit_c.mpl");
+    const drv_opt_c = compiledDriver(b, mplc_bin, "src/opt_c.mpl");
+    const drv_typecheck = compiledDriver(b, mplc_bin, "src/typecheck.mpl");
+    const drv_lower_dump = compiledDriver(b, mplc_bin, "src/lower_dump.mpl");
+    const drv_emit_one = compiledDriver(b, mplc_bin, "src/emit_one.mpl");
+    const drv_iface_dump = compiledDriver(b, mplc_bin, "src/iface_dump.mpl");
 
-    const s2_step = b.step("test-stage2", "mplc against the current stage1/, and the committed C against itself");
+    const s2_step = b.step("test-stage2", "mplc against the current src/, and the committed C against itself");
 
     const emit_step = b.step("test-emit", "Compile each fixture to C, build it, run it");
     const run0_step = b.step("test-run0", "Run each fixture under stage 0 and check it answers as compiled");
@@ -112,376 +112,376 @@ pub fn build(b: *std.Build) void {
     // `stage0 = false` marks a fixture outside stage 0's subset (BOOTSTRAP.md §1.2) other
     // than through `$extern`.
     for ([_]struct { src: []const u8, want: []const u8, host: ?[]const u8 = null, stage0: bool = true }{
-        .{ .src = "stage1/fixtures/fact.mpl", .want = "3628800\n" },
-        .{ .src = "stage1/fixtures/blocks.mpl", .want = "16\n" },
-        .{ .src = "stage1/fixtures/strings.mpl", .want = "hello, world! 9 a\n" },
-        .{ .src = "stage1/fixtures/storage.mpl", .want = "154\n" },
-        .{ .src = "stage1/fixtures/match.mpl", .want = "25\n" },
+        .{ .src = "tests/fixtures/fact.mpl", .want = "3628800\n" },
+        .{ .src = "tests/fixtures/blocks.mpl", .want = "16\n" },
+        .{ .src = "tests/fixtures/strings.mpl", .want = "hello, world! 9 a\n" },
+        .{ .src = "tests/fixtures/storage.mpl", .want = "154\n" },
+        .{ .src = "tests/fixtures/match.mpl", .want = "25\n" },
         // §4.7's catch-all on a name bound to storage, which stage 0 alone never matched:
         // it dereferenced the scrutinee and not a name pattern. 2122121.
-        .{ .src = "stage1/fixtures/match_storage.mpl", .want = "2122121\n" },
-        .{ .src = "stage1/fixtures/closures.mpl", .want = "42\n" },
-        .{ .src = "stage1/fixtures/try.mpl", .want = "5\n" },
-        .{ .src = "stage1/fixtures/local_try.mpl", .want = "563786\n" },
-        .{ .src = "stage1/fixtures/mutual.mpl", .want = "1\n" },
-        .{ .src = "stage1/fixtures/mutual_sig.mpl", .want = "9\n" },
-        .{ .src = "stage1/fixtures/unions.mpl", .want = "91\n" },
-        .{ .src = "stage1/fixtures/props.mpl", .want = "169\n" },
-        .{ .src = "stage1/fixtures/template.mpl", .want = "43\n" },
-        .{ .src = "stage1/fixtures/import.mpl", .want = "57\n" },
-        .{ .src = "stage1/fixtures/list.mpl", .want = "20\n" },
-        .{ .src = "stage1/fixtures/group.mpl", .want = "49\n" },
-        .{ .src = "stage1/fixtures/coerce.mpl", .want = "321\n" },
-        .{ .src = "stage1/fixtures/scope.mpl", .want = "17\n" },
-        .{ .src = "stage1/fixtures/alloc.mpl", .want = "41\n" },
-        .{ .src = "stage1/fixtures/option.mpl", .want = "33\n" },
-        .{ .src = "stage1/fixtures/mutual_import.mpl", .want = "5\n" },
-        .{ .src = "stage1/fixtures/mu_group.mpl", .want = "2143\n" },
-        .{ .src = "stage1/fixtures/ref_join.mpl", .want = "387101242\n" },
-        .{ .src = "stage1/fixtures/match_scrut.mpl", .want = "6\n" },
-        .{ .src = "stage1/fixtures/short_circuit.mpl", .want = "123451\n" },
+        .{ .src = "tests/fixtures/match_storage.mpl", .want = "2122121\n" },
+        .{ .src = "tests/fixtures/closures.mpl", .want = "42\n" },
+        .{ .src = "tests/fixtures/try.mpl", .want = "5\n" },
+        .{ .src = "tests/fixtures/local_try.mpl", .want = "563786\n" },
+        .{ .src = "tests/fixtures/mutual.mpl", .want = "1\n" },
+        .{ .src = "tests/fixtures/mutual_sig.mpl", .want = "9\n" },
+        .{ .src = "tests/fixtures/unions.mpl", .want = "91\n" },
+        .{ .src = "tests/fixtures/props.mpl", .want = "169\n" },
+        .{ .src = "tests/fixtures/template.mpl", .want = "43\n" },
+        .{ .src = "tests/fixtures/import.mpl", .want = "57\n" },
+        .{ .src = "tests/fixtures/list.mpl", .want = "20\n" },
+        .{ .src = "tests/fixtures/group.mpl", .want = "49\n" },
+        .{ .src = "tests/fixtures/coerce.mpl", .want = "321\n" },
+        .{ .src = "tests/fixtures/scope.mpl", .want = "17\n" },
+        .{ .src = "tests/fixtures/alloc.mpl", .want = "41\n" },
+        .{ .src = "tests/fixtures/option.mpl", .want = "33\n" },
+        .{ .src = "tests/fixtures/mutual_import.mpl", .want = "5\n" },
+        .{ .src = "tests/fixtures/mu_group.mpl", .want = "2143\n" },
+        .{ .src = "tests/fixtures/ref_join.mpl", .want = "387101242\n" },
+        .{ .src = "tests/fixtures/match_scrut.mpl", .want = "6\n" },
+        .{ .src = "tests/fixtures/short_circuit.mpl", .want = "123451\n" },
         // An intrinsic's option whose payload nothing reads: its members were never
         // interned, and the union came out as two `int64_t`s that `cc` refused.
-        .{ .src = "stage1/fixtures/opt_unread.mpl", .want = "86322\n" },
+        .{ .src = "tests/fixtures/opt_unread.mpl", .want = "86322\n" },
         // A value template as an inline constructor: its `$new`'s deferral belongs to the
         // `$decl` that binds the instance, as a `$new` written there would.
-        .{ .src = "stage1/fixtures/tmpl_own.mpl", .want = "213654987321112 hits=1" },
+        .{ .src = "tests/fixtures/tmpl_own.mpl", .want = "213654987321112 hits=1" },
         // A constructor's deferral reads its template's `$prop` (§4.15a), specialised inside
         // a function: refused before props were marked compile-time (`is_prop`).
-        .{ .src = "stage1/fixtures/defer_prop.mpl", .want = "162\n" },
+        .{ .src = "tests/fixtures/defer_prop.mpl", .want = "162\n" },
         // BUILD.md's B1: `./` and `../` from the importing file, a logical name from the
         // entry's directory, and the two spellings of one file one module.
-        .{ .src = "stage1/fixtures/rel_import.mpl", .want = "47\n" },
+        .{ .src = "tests/fixtures/rel_import.mpl", .want = "47\n" },
         // BUILD.md's B1: two modules with one basename in different directories, two names.
-        .{ .src = "stage1/fixtures/same_name.mpl", .want = "521431\n" },
+        .{ .src = "tests/fixtures/same_name.mpl", .want = "521431\n" },
         // BUILD.md's B2: `$array (e, …)`, typed at its first item and evaluated left to right,
         // made of the root's `array` and `at` whatever the scope calls them.
-        .{ .src = "stage1/fixtures/array_lit.mpl", .want = "615136353911\n" },
+        .{ .src = "tests/fixtures/array_lit.mpl", .want = "615136353911\n" },
         // SPEC §5.3a, STORAGE.md R3: a function whose body is a `$new` constructs into its
         // caller, so the call is that `$new` and the caller's `$decl` owns it. `tmpl_own`'s
         // cases as functions, and forwarding, an alias, `$mut`, an arm, a call that may hand
         // it back, a local constructor, another module's, and top-level owners.
-        .{ .src = "stage1/fixtures/ctor.mpl", .want = "t 213654987032111254332112478 5 hits=1e u " },
+        .{ .src = "tests/fixtures/ctor.mpl", .want = "t 213654987032111254332112478 5 hits=1e u " },
         // A constructor with a `$try` can fail: what was registered before it runs in the
         // constructor, and the caller releases the block only if it was built.
-        .{ .src = "stage1/fixtures/ctor_try.mpl", .want = "75117143131269116 19u " },
+        .{ .src = "tests/fixtures/ctor_try.mpl", .want = "75117143131269116 19u " },
         // A constructed block's deferral is its place's: a copy read out of it (identity,
         // value parameter, record field) runs none, so a counted handle counts once.
-        .{ .src = "stage1/fixtures/ctor_copy.mpl", .want = " in:111d0 end:0" },
+        .{ .src = "tests/fixtures/ctor_copy.mpl", .want = " in:111d0 end:0" },
         // SPEC §5.3a: `$alloc` of a constructing call allocates the built block, and its
         // deferrals are the allocator's — run by `$free`, never by the frame — so one
         // constructor serves both lifetimes; fallible, it answers `<&^T, none>`, and `$try`
         // leaves the reference `$free` takes. Compiled only: stage 0 releases nothing.
-        .{ .src = "stage1/fixtures/ctor_alloc.mpl", .want = "3254671710", .stage0 = false },
-        .{ .src = "stage1/fixtures/bytes.mpl", .want = "12006629424", .stage0 = false },
+        .{ .src = "tests/fixtures/ctor_alloc.mpl", .want = "3254671710", .stage0 = false },
+        .{ .src = "tests/fixtures/bytes.mpl", .want = "12006629424", .stage0 = false },
         // TEXT.md step 7: the `[T]` over raw memory, sized by `size_of`.
-        .{ .src = "stage1/fixtures/array_view.mpl", .want = "213024\n", .stage0 = false },
+        .{ .src = "tests/fixtures/array_view.mpl", .want = "213024\n", .stage0 = false },
         // §7.6: the root allocator conforms to a trait of its members, `M.any`'s among them.
-        .{ .src = "stage1/fixtures/root_alloc.mpl", .want = "4251\n", .stage0 = false },
-        .{ .src = "stage1/fixtures/ctor_recv.mpl", .want = "6652128997744", .stage0 = false },
+        .{ .src = "tests/fixtures/root_alloc.mpl", .want = "4251\n", .stage0 = false },
+        .{ .src = "tests/fixtures/ctor_recv.mpl", .want = "6652128997744", .stage0 = false },
         // §4.10: an `$overload` member whose candidates name the receiver, the chosen one a
         // closure over it called where it stands; and one of a constructor's block.
-        .{ .src = "stage1/fixtures/over_recv.mpl", .want = "93506211\n" },
-        .{ .src = "stage1/fixtures/over_recv_ctor.mpl", .want = "2145\n", .stage0 = false },
+        .{ .src = "tests/fixtures/over_recv.mpl", .want = "93506211\n" },
+        .{ .src = "tests/fixtures/over_recv_ctor.mpl", .want = "2145\n", .stage0 = false },
         // SPEC §5.3a's A0: storage holds no place that may end before it — so a frame `$new`
         // may hold places made before it, `$set` a lent place into a cell made here, and a
         // constructor keep a place its caller lent. Each aliases.
-        .{ .src = "stage1/fixtures/a0_age.mpl", .want = "111048" },
+        .{ .src = "tests/fixtures/a0_age.mpl", .want = "111048" },
         // SPEC §5.3a, composition: a constructor's own storage built in place in its caller's
         // region — direct, nested, forwarded, through a value, local and short — and, compiled
         // only since stage 0 has no `$free`, allocated with the block as one object.
-        .{ .src = "stage1/fixtures/compose.mpl", .want = "73584638\n" },
-        .{ .src = "stage1/fixtures/compose_alloc.mpl", .want = "901524\n", .stage0 = false },
+        .{ .src = "tests/fixtures/compose.mpl", .want = "73584638\n" },
+        .{ .src = "tests/fixtures/compose_alloc.mpl", .want = "901524\n", .stage0 = false },
         // DEFER.md step 5: an ephemeral place is released where it is consumed — before a
         // body's tail call, and mid-item — and a loop holding one stays in constant space.
-        .{ .src = "stage1/fixtures/release.mpl", .want = "123456789101323 200000" },
+        .{ .src = "tests/fixtures/release.mpl", .want = "123456789101323 200000" },
         // SPEC §5.4: an argument to a parameter typed as a union with a storage member is
         // not read through, so a fallible constructor's `<&T, none>` passes as it is.
-        .{ .src = "stage1/fixtures/ref_arg.mpl", .want = "1762 9" },
+        .{ .src = "tests/fixtures/ref_arg.mpl", .want = "1762 9" },
         // Arms that each call one constructor: the function forwards to it.
-        .{ .src = "stage1/fixtures/ctor_arms.mpl", .want = "u1u2g3g5g62qpq 12356270" },
+        .{ .src = "tests/fixtures/ctor_arms.mpl", .want = "u1u2g3g5g62qpq 12356270" },
         // A constructor as a value: a call through one answers its `drop` beside the block.
-        .{ .src = "stage1/fixtures/ctor_value.mpl", .want = "wawbkbuaubwawtptoawdawb 12344567068119" },
+        .{ .src = "tests/fixtures/ctor_value.mpl", .want = "wawbkbuaubwawtptoawdawb 12344567068119" },
         // A top-level item calling a constructor through a value is the program's to own: its
         // deferral runs after `main`, the entry's newest first, then its module's.
-        .{ .src = "stage1/fixtures/ctor_top.mpl", .want = "e init main 11\na3 a2 b1 c5\n" },
+        .{ .src = "tests/fixtures/ctor_top.mpl", .want = "e init main 11\na3 a2 b1 c5\n" },
         // A block's local constructor as a value: its shim is a closure capturing it.
-        .{ .src = "stage1/fixtures/ctor_local.mpl", .want = "wawbkcpwpzuptqt 57739470" },
+        .{ .src = "tests/fixtures/ctor_local.mpl", .want = "wawbkcpwpzuptqt 57739470" },
         // Arms that call one constructor through different names forward to it.
-        .{ .src = "stage1/fixtures/ctor_alias.mpl", .want = "uauaxafagaga 2 31" },
+        .{ .src = "tests/fixtures/ctor_alias.mpl", .want = "uauaxafagaga 2 31" },
         // A `$new` with a deferral in a parameter default, a type-only position: its
         // deferral was left on the enclosing frame and named captures it did not have.
-        .{ .src = "stage1/fixtures/default_defer.mpl", .want = "421\n" },
-        .{ .src = "stage1/fixtures/effect_drop.mpl", .want = "7041\n" },
-        .{ .src = "stage1/fixtures/prop_union.mpl", .want = "9\n" },
+        .{ .src = "tests/fixtures/default_defer.mpl", .want = "421\n" },
+        .{ .src = "tests/fixtures/effect_drop.mpl", .want = "7041\n" },
+        .{ .src = "tests/fixtures/prop_union.mpl", .want = "9\n" },
         // Props' quiet first pass leaves nothing of places behind for the real one (§5.3a).
-        .{ .src = "stage1/fixtures/prop_places.mpl", .want = "73\n" },
-        .{ .src = "stage1/fixtures/quiet_notes.mpl", .want = "14\n" },
+        .{ .src = "tests/fixtures/prop_places.mpl", .want = "73\n" },
+        .{ .src = "tests/fixtures/quiet_notes.mpl", .want = "14\n" },
         // §3.3's top-level `$prop`s. All four shapes §1.1 allows, because each takes a
         // different route through `lower_prop_*`: a scalar is read off the type, a
         // prop-only block and a `$func` keep their source, and a `$template` is what
         // `$specialize` consumes. 58, and before the fix this did not lower at all.
-        .{ .src = "stage1/fixtures/topprop.mpl", .want = "58\n" },
+        .{ .src = "tests/fixtures/topprop.mpl", .want = "58\n" },
         // An **empty** module is a valid empty block (§3.3, §2.1), not an error. Both
         // passes flattened §8's `read_file` option to a string, so a file that could not
         // be read and a file that is empty were one case. 9.
-        .{ .src = "stage1/fixtures/empty_import.mpl", .want = "9\n" },
-        .{ .src = "stage1/fixtures/effect.mpl", .want = "46\n" },
-        .{ .src = "stage1/fixtures/init_order.mpl", .want = "106\n" },
-        .{ .src = "stage1/fixtures/alias.mpl", .want = "42\n" },
-        .{ .src = "stage1/fixtures/tramp.mpl", .want = "21\n" },
-        .{ .src = "stage1/fixtures/tramp_shim.mpl", .want = "7864\n" },
-        .{ .src = "stage1/fixtures/tramp_up.mpl", .want = "536922\n" },
-        .{ .src = "stage1/fixtures/extern.mpl", .want = "185\n",
-           .host = "stage1/fixtures/extern_host.c" },
-        .{ .src = "stage1/fixtures/arrays.mpl", .want = "12\n" },
+        .{ .src = "tests/fixtures/empty_import.mpl", .want = "9\n" },
+        .{ .src = "tests/fixtures/effect.mpl", .want = "46\n" },
+        .{ .src = "tests/fixtures/init_order.mpl", .want = "106\n" },
+        .{ .src = "tests/fixtures/alias.mpl", .want = "42\n" },
+        .{ .src = "tests/fixtures/tramp.mpl", .want = "21\n" },
+        .{ .src = "tests/fixtures/tramp_shim.mpl", .want = "7864\n" },
+        .{ .src = "tests/fixtures/tramp_up.mpl", .want = "536922\n" },
+        .{ .src = "tests/fixtures/extern.mpl", .want = "185\n",
+           .host = "tests/fixtures/extern_host.c" },
+        .{ .src = "tests/fixtures/arrays.mpl", .want = "12\n" },
         // §8's arrays at any element type — `Int`, a record, `Bool`, an array — each call
         // typed from its own arguments (STDLIB.md, P3). 5012.
-        .{ .src = "stage1/fixtures/arrays_any.mpl", .want = "5012\n" },
-        .{ .src = "stage1/fixtures/write.mpl", .want = "161\n" },
+        .{ .src = "tests/fixtures/arrays_any.mpl", .want = "5012\n" },
+        .{ .src = "tests/fixtures/write.mpl", .want = "161\n" },
         // BOOTSTRAP §2's `make_dir` and `$primitives.list_dir`: a tree made, listed sorted with its
         // directory marked, and each way either answers `none` or `err`.
-        .{ .src = "stage1/fixtures/dirs.mpl",
+        .{ .src = "tests/fixtures/dirs.mpl",
            .want = "ok ok alpha.txt|mid/|zeta.txt| x| none none none err err err" },
         // §8's `concat_all`: none, one and several pieces, multi-byte and empty ones, a million,
         // and the intrinsic as a value, aliased and passed (STRINGS.md).
-        .{ .src = "stage1/fixtures/concat_all.mpl", .want = "[] [one] [a,b,c] [ü€😀] [xy] 3000000 abc|abc 6 a-b-c" },
+        .{ .src = "tests/fixtures/concat_all.mpl", .want = "[] [one] [a,b,c] [ü€😀] [xy] 3000000 abc|abc 6 a-b-c" },
         // §8's `$primitives`: a member is the primitive whatever the file binds — its own
         // `concat`, which calls the member — as a call, an alias at top level and in a block,
         // a value and a parameter's default, and the option-returning members (TEXT.md).
-        .{ .src = "stage1/fixtures/primitives.mpl", .want = "ba[42]é?missing7" },
-        .{ .src = "stage1/fixtures/fwd_init.mpl", .want = "126\n" },
-        .{ .src = "stage1/fixtures/fwd_local.mpl", .want = "1048\n" },
-        .{ .src = "stage1/fixtures/module_value.mpl", .want = "41\n" },
-        .{ .src = "stage1/fixtures/prop_param.mpl", .want = "98\n" },
-        .{ .src = "stage1/fixtures/defaults.mpl", .want = "247\n" },
-        .{ .src = "stage1/fixtures/init_fwd.mpl", .want = "22\n" },
+        .{ .src = "tests/fixtures/primitives.mpl", .want = "ba[42]é?missing7" },
+        .{ .src = "tests/fixtures/fwd_init.mpl", .want = "126\n" },
+        .{ .src = "tests/fixtures/fwd_local.mpl", .want = "1048\n" },
+        .{ .src = "tests/fixtures/module_value.mpl", .want = "41\n" },
+        .{ .src = "tests/fixtures/prop_param.mpl", .want = "98\n" },
+        .{ .src = "tests/fixtures/defaults.mpl", .want = "247\n" },
+        .{ .src = "tests/fixtures/init_fwd.mpl", .want = "22\n" },
         // §4.9's instance semantics for a template body with `$decl`s: storage per
         // evaluation, an argument evaluated once, props shared. 140.
-        .{ .src = "stage1/fixtures/instance.mpl", .want = "140\n" },
+        .{ .src = "tests/fixtures/instance.mpl", .want = "140\n" },
         // The generic in type-only positions inside the `$decl`s, through the real
         // prelude's `list`. 6.
-        .{ .src = "stage1/fixtures/instance_list.mpl", .want = "6\n" },
+        .{ .src = "tests/fixtures/instance_list.mpl", .want = "6\n" },
         // §4.9's self-specialisation, in the entry file and in a module member, and a
         // prop whose value is its own specialisation. 21.
-        .{ .src = "stage1/fixtures/selfspec.mpl", .want = "21\n" },
-        .{ .src = "stage1/fixtures/local_tmpl.mpl", .want = "573578\n" },
-        .{ .src = "stage1/fixtures/local_prop.mpl", .want = "217646\n" },
-        .{ .src = "stage1/fixtures/short_self.mpl", .want = "43607\n" },
-        .{ .src = "stage1/fixtures/prim_value.mpl", .want = "32555871\n" },
-        .{ .src = "stage1/fixtures/prop_dflt_local.mpl", .want = "34685\n" },
-        .{ .src = "stage1/fixtures/short_alias.mpl", .want = "436\n" },
-        .{ .src = "stage1/fixtures/prim_alias.mpl", .want = "44000000\n" },
-        .{ .src = "stage1/fixtures/tmpl_frame_fn.mpl", .want = "3442440001222220\n", .stage0 = false },
-        .{ .src = "stage1/fixtures/tmpl_value.mpl", .want = "43532\n" },
-        .{ .src = "stage1/fixtures/self_shadow.mpl", .want = "32426\n" },
-        .{ .src = "stage1/fixtures/main_union.mpl", .want = "5\n" },
-        .{ .src = "stage1/fixtures/bool_lit.mpl", .want = "1\n" },
-        .{ .src = "stage1/fixtures/spec_self.mpl", .want = "684173\n" },
-        .{ .src = "stage1/fixtures/spec_direct.mpl", .want = "351742\n" },
-        .{ .src = "stage1/fixtures/spec_tmpl_gen.mpl", .want = "56873\n" },
-        .{ .src = "stage1/fixtures/spec_gen_prop.mpl", .want = "12782\n" },
-        .{ .src = "stage1/fixtures/spec_frame.mpl", .want = "1169533939\n" },
-        .{ .src = "stage1/fixtures/frames.mpl", .want = "1111111111\n" },
-        .{ .src = "stage1/fixtures/short_local.mpl", .want = "1111111\n" },
-        .{ .src = "stage1/fixtures/shadow_root.mpl", .want = "83291\n" },
-        .{ .src = "stage1/fixtures/field_depth.mpl", .want = "916\n" },
+        .{ .src = "tests/fixtures/selfspec.mpl", .want = "21\n" },
+        .{ .src = "tests/fixtures/local_tmpl.mpl", .want = "573578\n" },
+        .{ .src = "tests/fixtures/local_prop.mpl", .want = "217646\n" },
+        .{ .src = "tests/fixtures/short_self.mpl", .want = "43607\n" },
+        .{ .src = "tests/fixtures/prim_value.mpl", .want = "32555871\n" },
+        .{ .src = "tests/fixtures/prop_dflt_local.mpl", .want = "34685\n" },
+        .{ .src = "tests/fixtures/short_alias.mpl", .want = "436\n" },
+        .{ .src = "tests/fixtures/prim_alias.mpl", .want = "44000000\n" },
+        .{ .src = "tests/fixtures/tmpl_frame_fn.mpl", .want = "3442440001222220\n", .stage0 = false },
+        .{ .src = "tests/fixtures/tmpl_value.mpl", .want = "43532\n" },
+        .{ .src = "tests/fixtures/self_shadow.mpl", .want = "32426\n" },
+        .{ .src = "tests/fixtures/main_union.mpl", .want = "5\n" },
+        .{ .src = "tests/fixtures/bool_lit.mpl", .want = "1\n" },
+        .{ .src = "tests/fixtures/spec_self.mpl", .want = "684173\n" },
+        .{ .src = "tests/fixtures/spec_direct.mpl", .want = "351742\n" },
+        .{ .src = "tests/fixtures/spec_tmpl_gen.mpl", .want = "56873\n" },
+        .{ .src = "tests/fixtures/spec_gen_prop.mpl", .want = "12782\n" },
+        .{ .src = "tests/fixtures/spec_frame.mpl", .want = "1169533939\n" },
+        .{ .src = "tests/fixtures/frames.mpl", .want = "1111111111\n" },
+        .{ .src = "tests/fixtures/short_local.mpl", .want = "1111111\n" },
+        .{ .src = "tests/fixtures/shadow_root.mpl", .want = "83291\n" },
+        .{ .src = "tests/fixtures/field_depth.mpl", .want = "916\n" },
         // §4.9's compile-time generics: a value in the type, and tags made by a
         // template. 61.
-        .{ .src = "stage1/fixtures/ctgen.mpl", .want = "61\n" },
+        .{ .src = "tests/fixtures/ctgen.mpl", .want = "61\n" },
         // §4.10's receiver: top level, a member taken as a value, a block local to a
         // function, `$mut` storage, and a copy. 48.
-        .{ .src = "stage1/fixtures/receiver.mpl", .want = "48\n" },
+        .{ .src = "tests/fixtures/receiver.mpl", .want = "48\n" },
         // §4.10: a member's parameter default naming its own block is the block's type, not
         // the receiver, directly, through a specialisation and on `$mut` storage. 4111.
-        .{ .src = "stage1/fixtures/self_param.mpl", .want = "4111\n" },
+        .{ .src = "tests/fixtures/self_param.mpl", .want = "4111\n" },
         // P11: a non-generic function taking a block whose members read their receiver,
         // reached through the parameter's type before the block is built — in the entry
         // file, a module member and a `$fwd`'d function. 3294.
-        .{ .src = "stage1/fixtures/recv_param.mpl", .want = "3294\n" },
-        .{ .src = "stage1/fixtures/recv_fwd.mpl", .want = "6\n" },
+        .{ .src = "tests/fixtures/recv_param.mpl", .want = "3294\n" },
+        .{ .src = "tests/fixtures/recv_fwd.mpl", .want = "6\n" },
         // A block built inside its own recursive constructor, with a member taking another
         // of its type: the constructor's result closes twice, and `unroll`'s memo must not
         // keep a mid-knot unrolling. At the top level and in a template. 6205.
-        .{ .src = "stage1/fixtures/wrap_self.mpl", .want = "6205\n" },
+        .{ .src = "tests/fixtures/wrap_self.mpl", .want = "6205\n" },
         // §4.15a's `$defer`: a scope, a plain value, `$try` returning and not, and nested
         // scopes — each step a digit, so the answer is the order. 132456876798.
-        .{ .src = "stage1/fixtures/defer.mpl", .want = "132456876798\n" },
+        .{ .src = "tests/fixtures/defer.mpl", .want = "132456876798\n" },
         // A `$try` returning a member nothing else interns: emit missed it and injected
         // type 0, returning an uninitialised result. 3.
-        .{ .src = "stage1/fixtures/try_member.mpl", .want = "3\n" },
+        .{ .src = "tests/fixtures/try_member.mpl", .want = "3\n" },
         // DEFER.md step 3: `$decl x $new { … $defer … }` in a scope runs the storage's
         // deferrals at its owner's block's end, in order, and on a `$try`. 2136549.
-        .{ .src = "stage1/fixtures/defer_new.mpl", .want = "2136549\n" },
+        .{ .src = "tests/fixtures/defer_new.mpl", .want = "2136549\n" },
         // DEFER.md step 3: ephemeral storage dies with its item, a record owns its fields'
         // storage, a value block passes it out, a `$try` runs what is alive. 345687132456.
-        .{ .src = "stage1/fixtures/defer_own.mpl", .want = "345687132456\n" },
+        .{ .src = "tests/fixtures/defer_own.mpl", .want = "345687132456\n" },
         // DEFER.md example 10: a `$new` block in an `$if` or `$match` arm runs its
         // deferrals only if the arm ran — a flag per site, and a `$try` in the other arm
         // runs nothing of it. 9192384875761.
-        .{ .src = "stage1/fixtures/defer_arm.mpl", .want = "9192384875761\n" },
+        .{ .src = "tests/fixtures/defer_arm.mpl", .want = "9192384875761\n" },
         // DEFER.md example 7: storage passed to a call that may hand it back is owned only
         // if the result reaches it, decided at run time in both stages. 21345768321945.
-        .{ .src = "stage1/fixtures/defer_call.mpl", .want = "21345768321945\n" },
+        .{ .src = "tests/fixtures/defer_call.mpl", .want = "21345768321945\n" },
         // DEFER.md example 12: a file's top level is the program's scope, so its deferrals
         // run after `main`'s answer is printed, newest first — the entry's, then its module's.
-        .{ .src = "stage1/fixtures/top_defer.mpl", .want = "tmp init main 18\nc b a e1 u2 u1\n" },
+        .{ .src = "tests/fixtures/top_defer.mpl", .want = "tmp init main 18\nc b a e1 u2 u1\n" },
         // §4.14: a module initialises at its first `$import`, in source order, not before
         // its importer's first item; a nested `$import` likewise, and a second one not at all.
-        .{ .src = "stage1/fixtures/import_order.mpl", .want = "e1 m1 i m2 e2 5\nde2 dm di de1 " },
-        .{ .src = "stage1/fixtures/import_spell.mpl", .want = "i 5\n" },
+        .{ .src = "tests/fixtures/import_order.mpl", .want = "e1 m1 i m2 e2 5\nde2 dm di de1 " },
+        .{ .src = "tests/fixtures/import_spell.mpl", .want = "i 5\n" },
         // A deferred prop read is a thunk lifted into the entry file's output, assigned
         // first; read as a value it used to be a zero pair and a crash. 2.
-        .{ .src = "stage1/fixtures/init_lifted.mpl", .want = "2\n" },
+        .{ .src = "tests/fixtures/init_lifted.mpl", .want = "2\n" },
         // §5.4 through a union of references, and a union of values whose shared prefix is
         // not the C union's: a switch on the discriminator, each member read where it has
         // the field. 134567892312.
-        .{ .src = "stage1/fixtures/proj_ref.mpl", .want = "134567892312\n" },
+        .{ .src = "tests/fixtures/proj_ref.mpl", .want = "134567892312\n" },
         // §3.3: a block's trailing effects run after its slots. 123.
-        .{ .src = "stage1/fixtures/trail.mpl", .want = "123\n" },
+        .{ .src = "tests/fixtures/trail.mpl", .want = "123\n" },
         // DEFER.md: a root resource made by `open`, with a deferral the root's `defer_at`
         // holds, freed by `close` — a function freeing its parameter — and through a
         // wrapper. 2431. Compiled only: stage 0 has no allocators.
-        .{ .src = "stage1/fixtures/open_close.mpl", .want = "2431\n", .stage0 = false },
+        .{ .src = "tests/fixtures/open_close.mpl", .want = "2431\n", .stage0 = false },
         // §4.7: a pattern is any expression — a projection onto a module's member, in a
         // `$match` and a `$try`, which lowering typed ⊥. 321. Stage 0 keeps patterns to
         // BOOTSTRAP §1.3's syntactic three.
-        .{ .src = "stage1/fixtures/pattern_proj.mpl", .want = "321\n", .stage0 = false },
+        .{ .src = "tests/fixtures/pattern_proj.mpl", .want = "321\n", .stage0 = false },
         // A block pattern that requires a field, which lowering used to read as `{}`.
-        .{ .src = "stage1/fixtures/pattern_fields.mpl", .want = "7145\n", .stage0 = false },
+        .{ .src = "tests/fixtures/pattern_fields.mpl", .want = "7145\n", .stage0 = false },
         // §2.3's tops as §4.7 patterns: `$case ()` covers anything, `$case {}` every block
         // member, a parameter defaulted to `()` takes any argument, and `$if c 5 ()` keeps
         // its `Int`. 654321.
-        .{ .src = "stage1/fixtures/top.mpl", .want = "654321\n" },
+        .{ .src = "tests/fixtures/top.mpl", .want = "654321\n" },
         // §5.1's group rule: a prefix, depth inside it, a group as its first element, a
         // join of two lengths, a group answered at a shorter type. 35729. Compiled only:
         // stage 0 coerces nothing, so a group passed as its first element stays a group.
-        .{ .src = "stage1/fixtures/group_prefix.mpl", .want = "35729\n", .stage0 = false },
+        .{ .src = "tests/fixtures/group_prefix.mpl", .want = "35729\n", .stage0 = false },
         // §2.1's float literals with an exponent, through arithmetic. 163. Compiled only:
         // stage 0 has no float arithmetic.
-        .{ .src = "stage1/fixtures/float_exp.mpl", .want = "163\n", .stage0 = false },
+        .{ .src = "tests/fixtures/float_exp.mpl", .want = "163\n", .stage0 = false },
         // §3.6: a value enters a union as its most specific member, whatever the union's
         // order; first fit by position put it in the shorter one. 121 (221 before).
-        .{ .src = "stage1/fixtures/inject.mpl", .want = "121\n" },
+        .{ .src = "tests/fixtures/inject.mpl", .want = "121\n" },
         // §7.4 on a function value: a coercion whose C signatures differ goes through a
         // shim, for a `()` or prefix result, a union member, a parameter the other way, a
         // callback's callback, a join, a cell and a tail call. The old backend crashed.
-        .{ .src = "stage1/fixtures/fn_coerce.mpl", .want = "1243586789\n" },
+        .{ .src = "tests/fixtures/fn_coerce.mpl", .want = "1243586789\n" },
         // The same through a trait object: a member answering a subtype of the trait's, or
         // taking a supertype, gets an adapter as its table entry. The old backend crashed.
-        .{ .src = "stage1/fixtures/trait_coerce.mpl", .want = "7345869\n" },
+        .{ .src = "tests/fixtures/trait_coerce.mpl", .want = "7345869\n" },
         // One trait object used as another whose table is laid out differently: the target's
         // table is built from the source's, by member name. 2334 (4444 before).
-        .{ .src = "stage1/fixtures/trait_retable.mpl", .want = "2334\n" },
+        .{ .src = "tests/fixtures/trait_retable.mpl", .want = "2334\n" },
         // ...and one whose member has another signature: the object is wrapped, its table
         // thunks over the original's entries. 534168 (refused before).
-        .{ .src = "stage1/fixtures/trait_wrap.mpl", .want = "534168\n" },
+        .{ .src = "tests/fixtures/trait_wrap.mpl", .want = "534168\n" },
         // The same with the resource in a library: `M.close` frees its parameter and
         // `M.open`'s result is root storage, facts inference hands lowering for a module
         // member (`member_facts`). 52431.
-        .{ .src = "stage1/fixtures/open_mod.mpl", .want = "52431\n", .stage0 = false },
+        .{ .src = "tests/fixtures/open_mod.mpl", .want = "52431\n", .stage0 = false },
         // §4.9's application, and the `$specialize` of a `$func` body: inferred from an
         // argument, from a function argument's parameter and result, from a module's
         // template, and a template applying itself in tail position. Stage 0 refuses
         // application (BOOTSTRAP.md §1.1). 2000251.
-        .{ .src = "stage1/fixtures/apply.mpl", .want = "2000251\n", .stage0 = false },
+        .{ .src = "tests/fixtures/apply.mpl", .want = "2000251\n", .stage0 = false },
         // An `$overload` of templates (STDLIB.md, P7): `$specialize` by bounds — `Int`, a
         // trait, unbounded, nested with two generics — and `$call` by application, after a
         // function candidate and past one it cannot infer, per instance inside a template
         // body and across a module. Stage 0 has no types to check a bound against.
         // 12341381821107105.
-        .{ .src = "stage1/fixtures/overload_tmpl.mpl", .want = "12341381821107105\n", .stage0 = false },
+        .{ .src = "tests/fixtures/overload_tmpl.mpl", .want = "12341381821107105\n", .stage0 = false },
         // ...and a choice inside an instance whose argument inference closes into a `μ` only
         // through a prop's type, which lowering keyed differently until `T.show_key`. 210.
-        .{ .src = "stage1/fixtures/overload_tmpl_mu.mpl", .want = "210\n", .stage0 = false },
+        .{ .src = "tests/fixtures/overload_tmpl_mu.mpl", .want = "210\n", .stage0 = false },
         // §4.12's `$impl` over a union: methods on a result type that `$match` and `$try` see as
         // the union (STDLIB.md P15).
-        .{ .src = "stage1/fixtures/with_union.mpl", .want = "91147\n" },
+        .{ .src = "tests/fixtures/with_union.mpl", .want = "91147\n" },
         // §4.12: a trait naming the `$decl` in progress, F-bounded, checked with the `$impl`'s
         // own type in the placeholder's place.
-        .{ .src = "stage1/fixtures/impl_fbound.mpl", .want = "1111\n" },
+        .{ .src = "tests/fixtures/impl_fbound.mpl", .want = "1111\n" },
         // §8's examples are type-only: a template's generic as `size_of`'s example does not
         // run its argument again, nor call this file's function from the template's output.
-        .{ .src = "stage1/fixtures/example.mpl", .want = "1016\n", .stage0 = false },
+        .{ .src = "tests/fixtures/example.mpl", .want = "1016\n", .stage0 = false },
         // §4.12a's `$override`, on a value and on a template (STDLIB.md, P8). Stage 0 leaves
         // it out of the bootstrap subset.
-        .{ .src = "stage1/fixtures/override.mpl", .want = "4 33 30 4 4 2 7 1400 1010 101 101\n", .stage0 = false },
+        .{ .src = "tests/fixtures/override.mpl", .want = "4 33 30 4 4 2 7 1400 1010 101 101\n", .stage0 = false },
         // §4.12a twice: an `$override` of a template an `$override` made, each override's
         // names resolving where it is written. 31410. Compiled only, as `override.mpl` is.
-        .{ .src = "stage1/fixtures/override2.mpl", .want = "31410\n", .stage0 = false },
+        .{ .src = "tests/fixtures/override2.mpl", .want = "31410\n", .stage0 = false },
         // §6's trait objects: coercion at a call and at `$set`, `$traitsof` of a name, of
         // `$mut` storage and of an expression, `$impl` over an `Int`, and `$match` on an
         // object. 87.
-        .{ .src = "stage1/fixtures/traits.mpl", .want = "87\n" },
+        .{ .src = "tests/fixtures/traits.mpl", .want = "87\n" },
         // ...and across a module boundary, the table in the shared header. 49.
-        .{ .src = "stage1/fixtures/traits_split.mpl", .want = "49\n" },
+        .{ .src = "tests/fixtures/traits_split.mpl", .want = "49\n" },
         // §6: a scalar trait member (§9's `$prop name ""`), read through the object. 47.
-        .{ .src = "stage1/fixtures/tscalar.mpl", .want = "47\n" },
+        .{ .src = "tests/fixtures/tscalar.mpl", .want = "47\n" },
         // §4.10: a read-only receiver is the target's storage, not a copy, so an object
         // made over it in a member outlives the call — through a shim and by projection. 33.
-        .{ .src = "stage1/fixtures/recv_ref.mpl", .want = "33\n" },
+        .{ .src = "tests/fixtures/recv_ref.mpl", .want = "33\n" },
         // TRAITS.md: a trait is its props as written — a member taking its block's own type
         // is callable through an object, and "any implementation" is `$traitsof`. 221.
-        .{ .src = "stage1/fixtures/trait_written.mpl", .want = "221\n" },
+        .{ .src = "tests/fixtures/trait_written.mpl", .want = "221\n" },
         // TRAITS.md, design point 7: a trait naming itself, by its block's name and through
         // a specialisation of its template, tied by §5.5. 116.
-        .{ .src = "stage1/fixtures/self_trait.mpl", .want = "116\n" },
-        .{ .src = "stage1/fixtures/self_trait_adapt.mpl", .want = "501\n" },
+        .{ .src = "tests/fixtures/self_trait.mpl", .want = "116\n" },
+        .{ .src = "tests/fixtures/self_trait_adapt.mpl", .want = "501\n" },
         // §4.9's bounds in TRAITS.md's syntax — an F-bound, a trait bound, and a plain generic
         // beside a bounded one — checked at specialisation. 55.
-        .{ .src = "stage1/fixtures/bounds.mpl", .want = "55\n" },
+        .{ .src = "tests/fixtures/bounds.mpl", .want = "55\n" },
         // P10: a `$func` a block binds may name itself — a loop, a doubly recursive call,
         // and a helper allocating from a local arena it captures. 2000736.
-        .{ .src = "stage1/fixtures/local_rec.mpl", .want = "2000736\n", .stage0 = false },
-        .{ .src = "stage1/fixtures/local_rec0.mpl", .want = "2000610\n" },
+        .{ .src = "tests/fixtures/local_rec.mpl", .want = "2000736\n", .stage0 = false },
+        .{ .src = "tests/fixtures/local_rec0.mpl", .want = "2000610\n" },
         // §4.8's `$overload`: first fit, a nested overload, an overload argument, and
         // `x.i`. 362.
-        .{ .src = "stage1/fixtures/overload.mpl", .want = "362\n" },
+        .{ .src = "tests/fixtures/overload.mpl", .want = "362\n" },
         // §3.1's `Float` with §8's overloads on it: printed through `to_str`, which
         // round-trips, and an exact `mod`. Stage 0 leaves `Float` out (BOOTSTRAP §1.2).
-        .{ .src = "stage1/fixtures/float.mpl", .stage0 = false,
+        .{ .src = "tests/fixtures/float.mpl", .stage0 = false,
            .want = "0.30000000000000004 0.25 -1.5 2.0 7.0 6.0 0.75 9.999999999999999e+29 1.0 inf nan 126\n" },
         // §8's wrapping, saturating and bitwise intrinsics at the edges of the range, each
         // also passed as a value. Stage 0 used to remember the builtin a parameter held at
         // its first call, which this is the first fixture to notice.
         // BOOTSTRAP §2's `run`: exit status, signal and `none`, compared with stage 0.
-        .{ .src = "stage1/fixtures/run.mpl", .want = "37710\n" },
+        .{ .src = "tests/fixtures/run.mpl", .want = "37710\n" },
         // §5.3a's borrowing (STORAGE.md §R): places handed back from a parameter, a
         // capture and the top level, and tail calls passing a borrowed place. 501542.
-        .{ .src = "stage1/fixtures/borrow.mpl", .want = "501592\n" },
+        .{ .src = "tests/fixtures/borrow.mpl", .want = "501592\n" },
         // §7.6's frame storage as C locals: a 2,000,000-iteration loop reusing one, a cell
         // made in an `$if` arm and used after it, a group's, and top-level static storage.
-        .{ .src = "stage1/fixtures/frame.mpl", .want = "2000001002635\n" },
+        .{ .src = "tests/fixtures/frame.mpl", .want = "2000001002635\n" },
         // §7.6's allocators: a morphl arena `$alloc` draws from by lexical scope, reset
         // and reused; and A4's advised rewrite, freeing through the root allocator. Both
         // reach §8's raw memory, which stage 0 leaves out of the subset.
-        .{ .src = "stage1/fixtures/arena.mpl", .want = "50511058200320\n", .stage0 = false },
-        .{ .src = "stage1/fixtures/alloc_free.mpl", .want = "1\n", .stage0 = false },
+        .{ .src = "tests/fixtures/arena.mpl", .want = "50511058200320\n", .stage0 = false },
+        .{ .src = "tests/fixtures/alloc_free.mpl", .want = "1\n", .stage0 = false },
         // The prelude's `list.rev_free` and `free`, the compiler's first freeing (BOOTSTRAP
         // §0.3): a million cells given back, under the cap below. Stage 0 has no raw memory.
-        .{ .src = "stage1/fixtures/list_rev_free.mpl", .want = "2000100\n", .stage0 = false },
+        .{ .src = "tests/fixtures/list_rev_free.mpl", .want = "2000100\n", .stage0 = false },
         // The prelude's scratch arena and `slist` (RECLAIM.md step 3): nested marks
         // released, and a list kept past its mark; 1.8 million cells under the cap below.
-        .{ .src = "stage1/fixtures/scratch_list.mpl", .want = "2400000\n", .stage0 = false },
+        .{ .src = "tests/fixtures/scratch_list.mpl", .want = "2400000\n", .stage0 = false },
         // An alias of a marker-typed intrinsic is the intrinsic, a module's included.
-        .{ .src = "stage1/fixtures/ffi_alias.mpl", .want = "185\n", .stage0 = false },
+        .{ .src = "tests/fixtures/ffi_alias.mpl", .want = "185\n", .stage0 = false },
         // §4.16 with a C prototype in the symbol: libc bound directly, an `int` result
         // sign-extended, a pointer result as an address, and one used as a value.
-        .{ .src = "stage1/fixtures/libc.mpl", .want = "hello\n205132\n", .stage0 = false },
+        .{ .src = "tests/fixtures/libc.mpl", .want = "hello\n205132\n", .stage0 = false },
         // §8's FFI addresses against a C host: bytes, elements, storage C writes
         // through, and memory C owns read and written through `unbox`.
-        .{ .src = "stage1/fixtures/ffi.mpl", .want = "11117493\n",
-           .host = "stage1/fixtures/ffi_host.c" },
-        .{ .src = "stage1/fixtures/bits.mpl", .want = "-9223372036854775808 9223372036854775807 9223372036854775805 9223372036854775807 -9223372036854775808 -9223372036854775808 9223372036854775807 42 8 14 6 -9223372036854775808 -9223372036854775808 -4611686018427387904 -4 -1 1 -9223372036854775807 9223372036854775807 6 10 68\n" },
+        .{ .src = "tests/fixtures/ffi.mpl", .want = "11117493\n",
+           .host = "tests/fixtures/ffi_host.c" },
+        .{ .src = "tests/fixtures/bits.mpl", .want = "-9223372036854775808 9223372036854775807 9223372036854775805 9223372036854775807 -9223372036854775808 -9223372036854775808 9223372036854775807 42 8 14 6 -9223372036854775808 -9223372036854775808 -4611686018427387904 -4 -1 1 -9223372036854775807 9223372036854775807 6 10 68\n" },
     }) |fixture| {
         // Every fixture twice: once straight, once with §9.2's pass in the
         // middle. The answer has to be the same both ways — that is the whole
         // claim, from either side. "The compiler never assumes a pass ran", so
         // `emit_c` must be right on unoptimised input; a pass may not change
         // what the program means, so `opt_c` must agree with it.
-        for ([_][]const u8{ "stage1/emit_c.mpl", "stage1/opt_c.mpl" }) |driver| {
+        for ([_][]const u8{ "src/emit_c.mpl", "src/opt_c.mpl" }) |driver| {
             const emit_run = std.Build.Step.Run.create(b, b.fmt("{s} {s}", .{ driver, fixture.src }));
-            emit_run.addFileArg(if (std.mem.eql(u8, driver, "stage1/emit_c.mpl")) drv_emit_c else drv_opt_c);
+            emit_run.addFileArg(if (std.mem.eql(u8, driver, "src/emit_c.mpl")) drv_emit_c else drv_opt_c);
             emit_run.addArg(fixture.src);
             emit_run.setCwd(b.path("."));
             // Same reason as above: the compiler is stage-1 source read at run
@@ -502,12 +502,12 @@ pub fn build(b: *std.Build) void {
             emit_step.dependOn(&run_bin.step);
             test_step.dependOn(&run_bin.step);
 
-            if (std.mem.eql(u8, driver, "stage1/emit_c.mpl")) {
+            if (std.mem.eql(u8, driver, "src/emit_c.mpl")) {
                 // The strongest check in the project, and cheap enough to make routine
                 // over every fixture: two compilations of stage-1 source — this one the
-                // current `stage1/` (`emit_c.mpl`, compiled), and `mplc`, compiled from the
+                // current `src/` (`emit_c.mpl`, compiled), and `mplc`, compiled from the
                 // committed C — must agree on every byte. A difference is the committed
-                // backend lagging `stage1/`: regenerate it. (Stage 0 interpreted this side
+                // backend lagging `src/`: regenerate it. (Stage 0 interpreted this side
                 // until BOOTSTRAP §0.2 retired it from the compiler's source.) A fixture
                 // emits no diagnostics (`emit_c.mpl` would print them ahead of the C),
                 // which is also what lets `cc` compile `c_file` above. (`test-stage2`)
@@ -542,10 +542,10 @@ pub fn build(b: *std.Build) void {
                 // §7.6's point, measured: `frame.mpl`'s 2,000,000 cells fit in one local and
                 // `alloc_free.mpl`'s, `list_rev_free.mpl`'s and `scratch_list.mpl`'s cells are
                 // each released, so all four run in a cap that the cells they make, unreleased, could not meet.
-                if (std.mem.eql(u8, fixture.src, "stage1/fixtures/frame.mpl") or
-                    std.mem.eql(u8, fixture.src, "stage1/fixtures/alloc_free.mpl") or
-                    std.mem.eql(u8, fixture.src, "stage1/fixtures/list_rev_free.mpl") or
-                    std.mem.eql(u8, fixture.src, "stage1/fixtures/scratch_list.mpl"))
+                if (std.mem.eql(u8, fixture.src, "tests/fixtures/frame.mpl") or
+                    std.mem.eql(u8, fixture.src, "tests/fixtures/alloc_free.mpl") or
+                    std.mem.eql(u8, fixture.src, "tests/fixtures/list_rev_free.mpl") or
+                    std.mem.eql(u8, fixture.src, "tests/fixtures/scratch_list.mpl"))
                 {
                     const capped = b.addSystemCommand(&.{ "sh", "-c", "ulimit -v 20000; exec \"$0\"" });
                     capped.addFileArg(bin);
@@ -580,7 +580,7 @@ pub fn build(b: *std.Build) void {
     // `overflow.mpl` takes the case as its argument, so it is compiled once.
     const panic_step = b.step("test-panic", "Check Int overflow and division by zero panic in both stages");
     {
-        const src = "stage1/fixtures/overflow.mpl";
+        const src = "tests/fixtures/overflow.mpl";
         const emit_run = std.Build.Step.Run.create(b, "emit_c");
         emit_run.addFileArg(drv_emit_c);
         emit_run.addArg(src);
@@ -624,7 +624,7 @@ pub fn build(b: *std.Build) void {
         // What was printed before a `panic` survives it (§7.8): stdout here is a pipe,
         // which C buffers and `abort` drops, so the runtime flushes first.
         {
-            const psrc = "stage1/fixtures/panic_out.mpl";
+            const psrc = "tests/fixtures/panic_out.mpl";
             const pemit = std.Build.Step.Run.create(b, "emit_c");
             pemit.addFileArg(drv_emit_c);
             pemit.addArg(psrc);
@@ -655,7 +655,7 @@ pub fn build(b: *std.Build) void {
         // BOOTSTRAP §2's `exit`: the status is the code, the output before it is flushed and
         // no deferral runs, compiled and under stage 0; a code outside 0..255 panics in both.
         {
-            const xsrc = "stage1/fixtures/exit.mpl";
+            const xsrc = "tests/fixtures/exit.mpl";
             const xemit = std.Build.Step.Run.create(b, "emit_c");
             xemit.addFileArg(drv_emit_c);
             xemit.addArg(xsrc);
@@ -698,7 +698,7 @@ pub fn build(b: *std.Build) void {
         }
         // §8's `$primitives.to_u8` outside 0..255, compiled only: stage 0 has no byte type.
         {
-            const bsrc = "stage1/fixtures/byte_range.mpl";
+            const bsrc = "tests/fixtures/byte_range.mpl";
             const bemit = std.Build.Step.Run.create(b, "emit_c");
             bemit.addFileArg(drv_emit_c);
             bemit.addArg(bsrc);
@@ -741,10 +741,10 @@ pub fn build(b: *std.Build) void {
     // `driver` is what stage 1 runs: `typecheck.mpl` stops after inference, so a refusal
     // only lowering makes needs `lower_dump.mpl`, which counts `check errors:`.
     // `args` follow the file, for a case that reaches `std/` through a root (`-L .`).
-    for ([_]struct { src: []const u8, stage1: []const []const u8, count: []const u8, stage0: ?[]const u8, driver: []const u8 = "stage1/typecheck.mpl", args: []const []const u8 = &.{} }{
+    for ([_]struct { src: []const u8, stage1: []const []const u8, count: []const u8, stage0: ?[]const u8, driver: []const u8 = "src/typecheck.mpl", args: []const []const u8 = &.{} }{
         // §2.2 and §8: `$primitives` alone, and a name that is not one of its members.
         .{
-            .src = "stage1/fixtures/primitives_bad.mpl",
+            .src = "tests/fixtures/primitives_bad.mpl",
             .stage1 = &.{
                 "primitives_bad.mpl:3:9: $primitives is only the target of a projection, as in $primitives.concat (§8)",
                 "primitives_bad.mpl:4:9: 'add' is not one of $primitives' members (§8)",
@@ -754,7 +754,7 @@ pub fn build(b: *std.Build) void {
         },
         // TEXT.md step 7: `array` is `$primitives`', and the two new members take an example.
         .{
-            .src = "stage1/fixtures/array_root.mpl",
+            .src = "tests/fixtures/array_root.mpl",
             .stage1 = &.{
                 "array_root.mpl:3:15: unknown name 'array'",
                 "array_root.mpl:4:9: size_of takes one argument, an example",
@@ -767,7 +767,7 @@ pub fn build(b: *std.Build) void {
         // at the item; an empty one has no first item. Stage 0 checks no types, so only the
         // empty one stops it.
         .{
-            .src = "stage1/fixtures/array_bad.mpl",
+            .src = "tests/fixtures/array_bad.mpl",
             .stage1 = &.{
                 "array_bad.mpl:3:24: cannot write Str into storage of Int",
                 "array_bad.mpl:4:13: $array () has no first item to type its elements with",
@@ -777,7 +777,7 @@ pub fn build(b: *std.Build) void {
         },
         // §8: `args ()` is read-only (`const [Str]`); stage 0 has no qualifiers to check.
         .{
-            .src = "stage1/fixtures/args_const.mpl",
+            .src = "tests/fixtures/args_const.mpl",
             .stage1 = &.{
                 "args_const.mpl:5:28: $set through a read-only reference",
                 "args_const.mpl:7:22: argument 1 is []const Str, expected []Str",
@@ -788,18 +788,18 @@ pub fn build(b: *std.Build) void {
         // Two files `Pa.mod_name` names alike would share their symbols and identities, so
         // lowering refuses the second. Stage 0 names nothing and runs it.
         .{
-            .src = "stage1/fixtures/name_clash.mpl",
+            .src = "tests/fixtures/name_clash.mpl",
             .stage1 = &.{
-                "name_clash.mpl:5:9: 'stage1/fixtures/sn_a_util.mpl' and 'stage1/fixtures/sn_a/util.mpl' are both named 'sn_a_util'",
+                "name_clash.mpl:5:9: 'tests/fixtures/sn_a_util.mpl' and 'tests/fixtures/sn_a/util.mpl' are both named 'sn_a_util'",
             },
             .count = "check errors: 1\n",
             .stage0 = null,
-            .driver = "stage1/lower_dump.mpl",
+            .driver = "src/lower_dump.mpl",
         },
         // A specialisation's errors survive its file's retype for §5.3a's hints: the second
         // typing drops the memo entries the first made, so it types the body again.
         .{
-            .src = "stage1/fixtures/spec_retype.mpl",
+            .src = "tests/fixtures/spec_retype.mpl",
             .stage1 = &.{
                 "spec_retype.mpl:8:51: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
             },
@@ -810,7 +810,7 @@ pub fn build(b: *std.Build) void {
         // (`memo_back`), or the typing after it hits the entry and reports nothing: six such
         // typings, each reaching a template with an error first. All six compiled.
         .{
-            .src = "stage1/fixtures/quiet_memo.mpl",
+            .src = "tests/fixtures/quiet_memo.mpl",
             .stage1 = &.{
                 "quiet_memo.mpl:6:34: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
                 "quiet_memo.mpl:7:34: no candidate of O<[Int,Int]->Int,[Float,Float]->Float> accepts these arguments",
@@ -827,7 +827,7 @@ pub fn build(b: *std.Build) void {
         // type error, and a module that cannot be read, were lost. Stage 0 checks no types
         // and reaches the imports only when the members run.
         .{
-            .src = "stage1/fixtures/prop_import.mpl",
+            .src = "tests/fixtures/prop_import.mpl",
             .stage1 = &.{
                 "prop_import_util.mpl:3:9: no candidate of O<",
                 "prop_import.mpl:7:27: cannot read the file for $import \"./prop_import_none\"",
@@ -841,7 +841,7 @@ pub fn build(b: *std.Build) void {
         // binds the argument once per `$specialize` and runs it. Inference refuses it
         // (`gen_read`), which is what the language server runs.
         .{
-            .src = "stage1/fixtures/gen_value.mpl",
+            .src = "tests/fixtures/gen_value.mpl",
             .stage1 = &.{
                 "gen_value.mpl:11:22: 'T' is a generic of a template whose instances share one value",
                 "gen_value.mpl:14:42: 'T' is a generic of a template whose instances share one value",
@@ -853,7 +853,7 @@ pub fn build(b: *std.Build) void {
         // reaches it, so inference keeps the read by the prop's identity and reports it where a
         // projection reaches the member (`gp_say`): once, though reached twice.
         .{
-            .src = "stage1/fixtures/gen_value_proto.mpl",
+            .src = "tests/fixtures/gen_value_proto.mpl",
             .stage1 = &.{
                 "gen_value_proto.mpl:9:22: 'T' is a generic of a template whose instances share one value",
             },
@@ -863,7 +863,7 @@ pub fn build(b: *std.Build) void {
         // DERIVE.md: a field `equal` has no candidate for, a union and a function, is refused
         // at that field; stage 0 refuses `$derive` itself where it is evaluated.
         .{
-            .src = "stage1/fixtures/derive_bad.mpl",
+            .src = "tests/fixtures/derive_bad.mpl",
             .stage1 = &.{
                 "derive_bad.mpl:7:5: no candidate of O<",
                 "derive_bad.mpl:8:5: no candidate of O<",
@@ -874,7 +874,7 @@ pub fn build(b: *std.Build) void {
         },
         // ...and so is a derived `eq` in a block that reads §8's, which it would shadow.
         .{
-            .src = "stage1/fixtures/derive_shadow.mpl",
+            .src = "tests/fixtures/derive_shadow.mpl",
             .stage1 = &.{
                 "derive_shadow.mpl:7:5: $derive (eq) would shadow §8's 'eq' in a block that reads it",
             },
@@ -884,7 +884,7 @@ pub fn build(b: *std.Build) void {
         // ...and a union `$derive` cannot follow through this file's syntax: one imported,
         // whose members the parser cannot see (DERIVE.md's addendum, U1).
         .{
-            .src = "stage1/fixtures/derive_union.mpl",
+            .src = "tests/fixtures/derive_union.mpl",
             .stage1 = &.{
                 "derive_union.mpl:6:19: $derive in an $impl needs its base to be a name this file follows to a $union",
             },
@@ -893,7 +893,7 @@ pub fn build(b: *std.Build) void {
         },
         // `$and`'s second operand is a condition of its own (§2.2), so it must be `Bool`.
         .{
-            .src = "stage1/fixtures/short_circuit_int.mpl",
+            .src = "tests/fixtures/short_circuit_int.mpl",
             .stage1 = &.{
                 "short_circuit_int.mpl:3:19: $if condition must be Bool, found Int",
             },
@@ -903,7 +903,7 @@ pub fn build(b: *std.Build) void {
         // A field read from its own name is `μX.X`, which unrolls to itself: projecting
         // through it looped for ever (`T.unroll_struct`), where it must be reported.
         .{
-            .src = "stage1/fixtures/self_field.mpl",
+            .src = "tests/fixtures/self_field.mpl",
             .stage1 = &.{
                 "self_field.mpl:3:31: 'a' is initialised from itself",
             },
@@ -912,7 +912,7 @@ pub fn build(b: *std.Build) void {
         },
         // A module's errors survive its importer's retype for §5.3a's hints (`cx.kept`).
         .{
-            .src = "stage1/fixtures/kept_errs.mpl",
+            .src = "tests/fixtures/kept_errs.mpl",
             .stage1 = &.{
                 "kept_bad.mpl:3:1: 'f' is already bound in this block",
             },
@@ -920,7 +920,7 @@ pub fn build(b: *std.Build) void {
             .stage0 = "'f' is already declared in this block",
         },
         .{
-            .src = "stage1/fixtures/fwd_uninit.mpl",
+            .src = "tests/fixtures/fwd_uninit.mpl",
             .stage1 = &.{
                 "fwd_uninit.mpl:14:1: 'f' is read before the $decl completing its $fwd has run",
                 "fwd_uninit.mpl:20:1: 'v' is read before the $decl completing its $fwd has run",
@@ -933,7 +933,7 @@ pub fn build(b: *std.Build) void {
         // at the use, never at a candidate's failing bound. Matched in pieces, since the
         // overload renders as its templates' identities.
         .{
-            .src = "stage1/fixtures/overload_tmpl_none.mpl",
+            .src = "tests/fixtures/overload_tmpl_none.mpl",
             .stage1 = &.{
                 "overload_tmpl_none.mpl:8:16: no candidate of O<",
                 "accepts these arguments: none is a template whose bounds hold (§4.8, §4.9)",
@@ -945,7 +945,7 @@ pub fn build(b: *std.Build) void {
         // §4.12a: an `$override` only replaces, at a subtype, with props; a template's is
         // written in place and is not overridden again.
         .{
-            .src = "stage1/fixtures/override_bad.mpl",
+            .src = "tests/fixtures/override_bad.mpl",
             .stage1 = &.{
                 "override_bad.mpl:5:10: 'size' is not a prop of the $override's base",
                 "override_bad.mpl:6:10: 'w' is a field of the $override's base",
@@ -960,7 +960,7 @@ pub fn build(b: *std.Build) void {
         // §5.3a's provenance (STORAGE.md): a place this call made may not be returned,
         // stored inside a value, or passed by a tail call.
         .{
-            .src = "stage1/fixtures/places.mpl",
+            .src = "tests/fixtures/places.mpl",
             .stage1 = &.{
                 "places.mpl:11:12: this function's result holds frame storage made in this call (&Int)",
                 "places.mpl:12:12: this function's result holds frame storage made in this call (&mut Int)",
@@ -976,7 +976,7 @@ pub fn build(b: *std.Build) void {
             .stage0 = null,
         },
         .{
-            .src = "stage1/fixtures/defer_bad.mpl",
+            .src = "tests/fixtures/defer_bad.mpl",
             .stage1 = &.{
                 "defer_bad.mpl:3:31: $defer is a block item: it belongs directly in a block's items",
             },
@@ -984,7 +984,7 @@ pub fn build(b: *std.Build) void {
             .stage0 = "$defer is a block item: it belongs directly in a block's items",
         },
         .{
-            .src = "stage1/fixtures/short_value.mpl",
+            .src = "tests/fixtures/short_value.mpl",
             .stage1 = &.{
                 "short_value.mpl:10:39: an omitted argument needs its default, and this callee is a function value whose definition is not known here (§3.4): pass every argument",
                 "short_value.mpl:11:63: an omitted argument needs its default, and this callee is a function value whose definition is not known here (§3.4): pass every argument",
@@ -997,7 +997,7 @@ pub fn build(b: *std.Build) void {
         },
         // A short call to a `$func` prop whose omitted default reads its frame (§3.4).
         .{
-            .src = "stage1/fixtures/short_frame.mpl",
+            .src = "tests/fixtures/short_frame.mpl",
             .stage1 = &.{
                 "short_frame.mpl:13:13: an omitted argument's default reads 'p', a binding of the frame its function is written in, and a short call evaluates it in a wrapper of its own, which has no such frame (§3.4): pass every argument",
                 "short_frame.mpl:15:11: an omitted argument's default reads 'p', a binding of the frame its function is written in, and a short call evaluates it in a wrapper of its own, which has no such frame (§3.4): pass every argument",
@@ -1008,7 +1008,7 @@ pub fn build(b: *std.Build) void {
             .stage0 = null,
         },
         .{
-            .src = "stage1/fixtures/dead_arm.mpl",
+            .src = "tests/fixtures/dead_arm.mpl",
             .stage1 = &.{
                 "dead_arm.mpl:10:3: this arm's pattern, {tag=s\"conz\",}, is no member of the scrutinee's type, so the arm can never run",
             },
@@ -1016,7 +1016,7 @@ pub fn build(b: *std.Build) void {
             .stage0 = null,
         },
         .{
-            .src = "stage1/fixtures/free_bad.mpl",
+            .src = "tests/fixtures/free_bad.mpl",
             .stage1 = &.{
                 "free_bad.mpl:18:13: $free needs allocated storage it may end, found &Int",
                 "free_bad.mpl:23:13: $free needs allocated storage it may end, found &^const Int",
@@ -1031,7 +1031,7 @@ pub fn build(b: *std.Build) void {
         // whose allocator is unknown or another, and a freeing callee given storage that is
         // not known to be the root's.
         .{
-            .src = "stage1/fixtures/free_route.mpl",
+            .src = "tests/fixtures/free_route.mpl",
             .stage1 = &.{
                 "free_route.mpl:14:22: $free needs a name this function bound from an $alloc",
                 "free_route.mpl:17:20: $free needs a name this function bound from an $alloc",
@@ -1047,7 +1047,7 @@ pub fn build(b: *std.Build) void {
         // A local spelled like a top-level name is no global: §4.16 rule 2's callback, a
         // trait object's frame (§5.3a) and an `$alloc` block's deferral ask the scope.
         .{
-            .src = "stage1/fixtures/topname_scope.mpl",
+            .src = "tests/fixtures/topname_scope.mpl",
             .stage1 = &.{
                 "topname_scope.mpl:12:35: a callback passed to C must be capture-free (§4.16 rule 2): c captures helper",
                 "topname_scope.mpl:15:10: this function's result holds frame storage made in this call",
@@ -1059,7 +1059,7 @@ pub fn build(b: *std.Build) void {
         // A root-block name and a callback's literal are asked of the scope too: a local `add`
         // is a capture, and a parameter `cb` is no `$decl` of the top-level literal.
         .{
-            .src = "stage1/fixtures/capture_scope.mpl",
+            .src = "tests/fixtures/capture_scope.mpl",
             .stage1 = &.{
                 "capture_scope.mpl:10:35: a callback passed to C must be capture-free (§4.16 rule 2): c captures add",
                 "capture_scope.mpl:13:81: a callback passed to C must be capture-free (§4.16 rule 2): cb is not a $decl of a $func literal",
@@ -1072,31 +1072,31 @@ pub fn build(b: *std.Build) void {
         // `$override` is mapped back from `Pa.ov_shift` (§4.12a), and a module member's
         // used to be reported against the entry file.
         .{
-            .src = "stage1/fixtures/override_diag.mpl",
+            .src = "tests/fixtures/override_diag.mpl",
             .stage1 = &.{
                 "override_diag_util.mpl:9:39: $free needs a name this function bound from an $alloc",
                 "override_diag_util.mpl:11:38: this template's value specialises itself where it is evaluated",
             },
             .count = "check errors: 2\n",
             .stage0 = "$override is outside the bootstrap subset",
-            .driver = "stage1/lower_dump.mpl",
+            .driver = "src/lower_dump.mpl",
         },
         // Two `$override`s deep: one shift down is the template overridden, two is the base.
         .{
-            .src = "stage1/fixtures/override2_diag.mpl",
+            .src = "tests/fixtures/override2_diag.mpl",
             .stage1 = &.{
                 "override_diag_util.mpl:9:39: $free needs a name this function bound from an $alloc",
                 "override2_dmid.mpl:5:39: $free needs a name this function bound from an $alloc",
             },
             .count = "check errors: 3\n",
             .stage0 = "$override is outside the bootstrap subset",
-            .driver = "stage1/lower_dump.mpl",
+            .driver = "src/lower_dump.mpl",
         },
         // §4.10: a `$func` prop may not capture, directly, through a template it names, or as
         // a candidate or member the value evaluates.
         // Which names are runtime is a question stage 0 cannot ask, and it runs the file.
         .{
-            .src = "stage1/fixtures/prop_cap.mpl",
+            .src = "tests/fixtures/prop_cap.mpl",
             .stage1 = &.{
                 "prop_cap.mpl:10:25: a $prop's $func may not capture 'base': a prop is compile-time and its value part of the block's type (§4.10), and a capture is a runtime value",
                 "prop_cap.mpl:13:25: a $prop's $func may not capture 'base', read by template 'w': a prop is compile-time and its value part of the block's type (§4.10), and a capture is a runtime value",
@@ -1111,16 +1111,16 @@ pub fn build(b: *std.Build) void {
         // §4.10: an `$overload` member naming its receiver is reached through it, and no
         // candidate's default names it. Stage 0 resolves the name lexically and runs both.
         .{
-            .src = "stage1/fixtures/over_recv_bare.mpl",
+            .src = "tests/fixtures/over_recv_bare.mpl",
             .stage1 = &.{
                 "over_recv_bare.mpl:6:30: 'scale' names its receiver, so it is reached through it (§4.10)",
             },
             .count = "check errors: 1\n",
             .stage0 = null,
-            .driver = "stage1/lower_dump.mpl",
+            .driver = "src/lower_dump.mpl",
         },
         .{
-            .src = "stage1/fixtures/over_recv_default.mpl",
+            .src = "tests/fixtures/over_recv_default.mpl",
             .stage1 = &.{
                 "over_recv_default.mpl:4:23: a parameter default of an $overload's candidate may not name the receiver 'sq' (§4.10)",
             },
@@ -1128,7 +1128,7 @@ pub fn build(b: *std.Build) void {
             .stage0 = null,
         },
         .{
-            .src = "stage1/fixtures/prop_cap_scope.mpl",
+            .src = "tests/fixtures/prop_cap_scope.mpl",
             .stage1 = &.{
                 "prop_cap_scope.mpl:12:15: a $prop's $func may not capture 'helper': a prop is compile-time and its value part of the block's type (§4.10), and a capture is a runtime value",
                 "prop_cap_scope.mpl:13:32: a $prop's $func may not capture 'helper': a prop is compile-time and its value part of the block's type (§4.10), and a capture is a runtime value",
@@ -1138,7 +1138,7 @@ pub fn build(b: *std.Build) void {
             .stage0 = null,
         },
         .{
-            .src = "stage1/fixtures/tmpl_escape.mpl",
+            .src = "tests/fixtures/tmpl_escape.mpl",
             .stage1 = &.{
                 "tmpl_escape.mpl:5:13: this function's result holds frame storage made in this call (&block)",
             },
@@ -1146,7 +1146,7 @@ pub fn build(b: *std.Build) void {
             .stage0 = null,
         },
         .{
-            .src = "stage1/fixtures/ctor_bad.mpl",
+            .src = "tests/fixtures/ctor_bad.mpl",
             .stage1 = &.{
                 "ctor_bad.mpl:16:48: this constructor's deferral reads 'k', which ends when the constructor returns",
                 "ctor_bad.mpl:18:12: this function chooses between constructions",
@@ -1164,7 +1164,7 @@ pub fn build(b: *std.Build) void {
             .stage0 = null,
         },
         .{
-            .src = "stage1/fixtures/owner_bad.mpl",
+            .src = "tests/fixtures/owner_bad.mpl",
             .stage1 = &.{
                 "owner_bad.mpl:4:13: 'ret2' holds a place owned by this block, which ends here: an alias may not outlive its owner",
             },
@@ -1173,7 +1173,7 @@ pub fn build(b: *std.Build) void {
         },
     }) |bad| {
         const s1 = std.Build.Step.Run.create(b, b.fmt("{s} {s}", .{ bad.driver, bad.src }));
-        s1.addFileArg(if (std.mem.eql(u8, bad.driver, "stage1/lower_dump.mpl")) drv_lower_dump else drv_typecheck);
+        s1.addFileArg(if (std.mem.eql(u8, bad.driver, "src/lower_dump.mpl")) drv_lower_dump else drv_typecheck);
         s1.addArg(bad.src);
         s1.addArgs(bad.args);
         s1.setCwd(b.path("."));
@@ -1221,7 +1221,7 @@ pub fn build(b: *std.Build) void {
         // has to live, or the link fails for want of `main`.
         const ef_emit = std.Build.Step.Run.create(b, "mplc emits the writing driver");
         ef_emit.addFileArg(mplc_bin);
-        ef_emit.addArg("stage1/emit_files.mpl");
+        ef_emit.addArg("src/emit_files.mpl");
         ef_emit.setCwd(b.path("."));
         ef_emit.has_side_effects = true;
         const ef_c = ef_emit.captureStdOut(.{ .basename = "emit_files.c" });
@@ -1233,95 +1233,95 @@ pub fn build(b: *std.Build) void {
             // Two modules and a global read across the boundary.
             // `mpl_req.c` is a program's code one module asked of another — a template
             // instance, a block member lowered on projection, a wrapper (INCREMENTAL.md).
-            .{ .src = "stage1/fixtures/import.mpl", .want = "57\n", .mods = &.{ "import_util", "mpl_req" } },
+            .{ .src = "tests/fixtures/import.mpl", .want = "57\n", .mods = &.{ "import_util", "mpl_req" } },
             // The prelude's `list.rev_free`, its instance at `Int` asked for by the entry (`mpl_req.c`).
-            .{ .src = "stage1/fixtures/list_rev_free.mpl", .want = "2000100\n", .mods = &.{ "prelude", "mpl_req" } },
+            .{ .src = "tests/fixtures/list_rev_free.mpl", .want = "2000100\n", .mods = &.{ "prelude", "mpl_req" } },
             // §3.3's effects, which is what per-module initialisers are for: each
             // module runs its own, in §4.10's order, and the answer pins the order.
             // Three outputs, not two: `effect_util` imports the prelude, so that is a
             // module of this program too. Declaring the list rather than globbing is what
             // caught the omission — `prelude.c` was written and never compiled, and the
             // link failed on `mpl_fprelude_4`.
-            .{ .src = "stage1/fixtures/effect.mpl", .want = "46\n", .mods = &.{ "prelude", "effect_util" } },
+            .{ .src = "tests/fixtures/effect.mpl", .want = "46\n", .mods = &.{ "prelude", "effect_util" } },
             // A cycle between two module members (§5.5), so each is named from the
             // other's output.
-            .{ .src = "stage1/fixtures/mutual_import.mpl", .want = "5\n", .mods = &.{"mutual_util"} },
+            .{ .src = "tests/fixtures/mutual_import.mpl", .want = "5\n", .mods = &.{"mutual_util"} },
             // The same cycle, through each other's function in the result: one `μ`, named
             // from both outputs.
-            .{ .src = "stage1/fixtures/mu_group.mpl", .want = "2143\n", .mods = &.{"mu_group_util"} },
+            .{ .src = "tests/fixtures/mu_group.mpl", .want = "2143\n", .mods = &.{"mu_group_util"} },
             // Modules from two directories, imported by `./` and `../` and by a logical name.
             // Named from their paths under the entry's directory (`Pa.mod_name`).
-            .{ .src = "stage1/fixtures/rel_import.mpl", .want = "47\n",
+            .{ .src = "tests/fixtures/rel_import.mpl", .want = "47\n",
                .mods = &.{ "rel_dir_rel_a", "rel_dir_rel_b", "rel_up" } },
             // Two modules with the basename `util`, two names and two outputs.
-            .{ .src = "stage1/fixtures/same_name.mpl", .want = "521431\n",
+            .{ .src = "tests/fixtures/same_name.mpl", .want = "521431\n",
                .mods = &.{ "sn_a_util", "sn_b_util" } },
             // A module's resource registered with the root's `defer_at` in its output and
             // freed from the entry's, through the side table only `main.c` defines.
-            .{ .src = "stage1/fixtures/open_mod.mpl", .want = "52431\n", .mods = &.{"open_util"} },
+            .{ .src = "tests/fixtures/open_mod.mpl", .want = "52431\n", .mods = &.{"open_util"} },
             // A module's record is a static in the importer's output initialised from
             // globals in the module's, so this is the fixture where that has to link.
-            .{ .src = "stage1/fixtures/module_value.mpl", .want = "41\n", .mods = &.{ "modval_inner", "modval_util" } },
+            .{ .src = "tests/fixtures/module_value.mpl", .want = "41\n", .mods = &.{ "modval_inner", "modval_util" } },
             // A prop read off a parameter is lowered where it is written and called from
             // the reader's output, so this is where that has to link.
-            .{ .src = "stage1/fixtures/prop_param.mpl", .want = "98\n", .mods = &.{ "prelude", "prop_param_util", "mpl_req" } },
+            .{ .src = "tests/fixtures/prop_param.mpl", .want = "98\n", .mods = &.{ "prelude", "prop_param_util", "mpl_req" } },
             // A wrapper the entry asks for lives in `mpl_req.c` and calls its callee in another.
-            .{ .src = "stage1/fixtures/defaults.mpl", .want = "247\n", .mods = &.{ "prelude", "defaults_util", "mpl_req" } },
+            .{ .src = "tests/fixtures/defaults.mpl", .want = "247\n", .mods = &.{ "prelude", "defaults_util", "mpl_req" } },
             // A module's initialiser is its own output's, so source order has to hold there.
-            .{ .src = "stage1/fixtures/init_fwd.mpl", .want = "22\n", .mods = &.{"init_fwd_util"} },
+            .{ .src = "tests/fixtures/init_fwd.mpl", .want = "22\n", .mods = &.{"init_fwd_util"} },
             // §6's tables are static in the shared header, and their shims call members
             // defined in the module's own output — so they must be external there.
-            .{ .src = "stage1/fixtures/traits_split.mpl", .want = "49\n", .mods = &.{"traits_util"} },
+            .{ .src = "tests/fixtures/traits_split.mpl", .want = "49\n", .mods = &.{"traits_util"} },
             // DEFER.md example 12: the exit stack is shared state, defined beside `main`, and
             // a module registers on it from its own output.
-            .{ .src = "stage1/fixtures/top_defer.mpl", .want = "tmp init main 18\nc b a e1 u2 u1\n",
+            .{ .src = "tests/fixtures/top_defer.mpl", .want = "tmp init main 18\nc b a e1 u2 u1\n",
                .mods = &.{"top_defer_util"} },
             // A constructor's `drop` lives in its module's output and is called from the
             // caller's, so it is exported.
-            .{ .src = "stage1/fixtures/ctor.mpl", .want = "t 213654987032111254332112478 5 hits=1e u ",
+            .{ .src = "tests/fixtures/ctor.mpl", .want = "t 213654987032111254332112478 5 hits=1e u ",
                .mods = &.{"ctor_util"} },
-            .{ .src = "stage1/fixtures/ctor_try.mpl", .want = "75117143131269116 19u ",
+            .{ .src = "tests/fixtures/ctor_try.mpl", .want = "75117143131269116 19u ",
                .mods = &.{"ctor_util"} },
             // A member constructor's shim lives in its module's output and is named from the
             // entry's, so it is exported, as the `drop` it answers is.
-            .{ .src = "stage1/fixtures/ctor_value.mpl", .want = "wawbkbuaubwawtptoawdawb 12344567068119",
+            .{ .src = "tests/fixtures/ctor_value.mpl", .want = "wawbkbuaubwawtptoawdawb 12344567068119",
                .mods = &.{"ctor_value_util"} },
             // A module constructor's members are reached from the entry's output through
             // the receiver, as any member is.
-            .{ .src = "stage1/fixtures/ctor_recv.mpl", .want = "6652128997744",
+            .{ .src = "tests/fixtures/ctor_recv.mpl", .want = "6652128997744",
                .mods = &.{"ctor_recv_util"} },
             // A module's `$overload` member: its candidates are lifted in the module's output
             // and closed over in the entry's.
-            .{ .src = "stage1/fixtures/over_recv_ctor.mpl", .want = "2145\n",
+            .{ .src = "tests/fixtures/over_recv_ctor.mpl", .want = "2145\n",
                .mods = &.{"over_recv_util"} },
-            .{ .src = "stage1/fixtures/ctor_top.mpl", .want = "e init main 11\na3 a2 b1 c5\n",
+            .{ .src = "tests/fixtures/ctor_top.mpl", .want = "e init main 11\na3 a2 b1 c5\n",
                .mods = &.{"ctor_top_util"} },
-            .{ .src = "stage1/fixtures/ctor_alias.mpl", .want = "uauaxafagaga 2 31",
+            .{ .src = "tests/fixtures/ctor_alias.mpl", .want = "uauaxafagaga 2 31",
                .mods = &.{"ctor_alias_util"} },
             // An `$import` calls its module's initialiser, which another output defines.
-            .{ .src = "stage1/fixtures/import_order.mpl", .want = "e1 m1 i m2 e2 5\nde2 dm di de1 ",
+            .{ .src = "tests/fixtures/import_order.mpl", .want = "e1 m1 i m2 e2 5\nde2 dm di de1 ",
                .mods = &.{ "import_order_inner", "import_order_util" } },
-            .{ .src = "stage1/fixtures/tscalar.mpl", .want = "47\n", .mods = &.{"tscalar_util"} },
+            .{ .src = "tests/fixtures/tscalar.mpl", .want = "47\n", .mods = &.{"tscalar_util"} },
             // A function adapter is `static` in the output that coerces, named after its
             // module, so each output carries its own and the program links either way.
-            .{ .src = "stage1/fixtures/fn_coerce.mpl", .want = "1243586789\n", .mods = &.{"fn_coerce_util"} },
+            .{ .src = "tests/fixtures/fn_coerce.mpl", .want = "1243586789\n", .mods = &.{"fn_coerce_util"} },
             // A trait adapter is static in the shared header and calls a member's shim there,
             // whose member is defined in the module's output.
-            .{ .src = "stage1/fixtures/trait_coerce.mpl", .want = "7345869\n", .mods = &.{"trait_coerce_util"} },
+            .{ .src = "tests/fixtures/trait_coerce.mpl", .want = "7345869\n", .mods = &.{"trait_coerce_util"} },
             // §4.12a: a template made by `$override` is specialised from the entry, so its
             // instances are in `mpl_req.c` and name the base's module members across outputs.
-            .{ .src = "stage1/fixtures/override.mpl", .want = "4 33 30 4 4 2 7 1400 1010 101 101\n",
+            .{ .src = "tests/fixtures/override.mpl", .want = "4 33 30 4 4 2 7 1400 1010 101 101\n",
                .mods = &.{ "override_util", "mpl_req" } },
             // Three levels across two files: the spliced bodies are emitted where each
             // `$override` is, and name the module's members across outputs.
-            .{ .src = "stage1/fixtures/override2.mpl", .want = "31410\n", .mods = &.{ "override2_util", "mpl_req" } },
+            .{ .src = "tests/fixtures/override2.mpl", .want = "31410\n", .mods = &.{ "override2_util", "mpl_req" } },
             // A wrapper table is static in the output that coerces, named after its module.
-            .{ .src = "stage1/fixtures/trait_wrap.mpl", .want = "534168\n", .mods = &.{"trait_wrap_util"} },
+            .{ .src = "tests/fixtures/trait_wrap.mpl", .want = "534168\n", .mods = &.{"trait_wrap_util"} },
             // An intrinsic named as a value in two outputs, each with its generated wrapper,
             // and a pair made in the module called from the entry's file.
-            .{ .src = "stage1/fixtures/prim_value.mpl", .want = "32555871\n", .mods = &.{"prim_value_util"} },
+            .{ .src = "tests/fixtures/prim_value.mpl", .want = "32555871\n", .mods = &.{"prim_value_util"} },
             // One module under two spellings is one output, not two defining its functions.
-            .{ .src = "stage1/fixtures/import_spell.mpl", .want = "i 5\n", .mods = &.{ "import_spell_inner", "import_spell_util" } },
+            .{ .src = "tests/fixtures/import_spell.mpl", .want = "i 5\n", .mods = &.{ "import_spell_inner", "import_spell_util" } },
         }) |fx| {
             const write = std.Build.Step.Run.create(b, "emit one output per module");
             write.addFileArg(ef_bin);
@@ -1371,8 +1371,8 @@ pub fn build(b: *std.Build) void {
     // `prelude.c` from outside prelude. `test-split` cannot see this (it only asks
     // whether the program links) and neither can `test-emit` (it concatenates).
     //
-    // Through `emit_one.mpl` compiled from the current `stage1/`, not through `mplc`,
-    // because it is `stage1/` that is being checked and a committed binary predates the
+    // Through `emit_one.mpl` compiled from the current `src/`, not through `mplc`,
+    // because it is `src/` that is being checked and a committed binary predates the
     // change by construction.
     const stable_step = b.step("test-stable", "One module, three programs, identical output");
     {
@@ -1380,7 +1380,7 @@ pub fn build(b: *std.Build) void {
         for ([_][]const u8{ "stable_a", "stable_b", "stable_c" }, 0..) |name, i| {
             const one = std.Build.Step.Run.create(b, b.fmt("emit prelude.c for {s}", .{name}));
             one.addFileArg(drv_emit_one);
-            one.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "prelude.c" });
+            one.addArgs(&.{ b.fmt("tests/fixtures/{s}.mpl", .{name}), "prelude.c" });
             one.setCwd(b.path("."));
             one.has_side_effects = true;
             outs[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.prelude.c", .{name}) });
@@ -1405,7 +1405,7 @@ pub fn build(b: *std.Build) void {
         for ([_][]const u8{ "stable_fa", "stable_fb" }, 0..) |name, i| {
             const one = std.Build.Step.Run.create(b, b.fmt("emit stable_ffi.c for {s}", .{name}));
             one.addFileArg(drv_emit_one);
-            one.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_ffi.c" });
+            one.addArgs(&.{ b.fmt("tests/fixtures/{s}.mpl", .{name}), "stable_ffi.c" });
             one.setCwd(b.path("."));
             one.has_side_effects = true;
             fouts[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.stable_ffi.c", .{name}) });
@@ -1422,7 +1422,7 @@ pub fn build(b: *std.Build) void {
         for ([_][]const u8{ "stable_ta", "stable_tb" }, 0..) |name, i| {
             const one = std.Build.Step.Run.create(b, b.fmt("emit stable_trait.c for {s}", .{name}));
             one.addFileArg(drv_emit_one);
-            one.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_trait.c" });
+            one.addArgs(&.{ b.fmt("tests/fixtures/{s}.mpl", .{name}), "stable_trait.c" });
             one.setCwd(b.path("."));
             one.has_side_effects = true;
             touts[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.stable_trait.c", .{name}) });
@@ -1439,7 +1439,7 @@ pub fn build(b: *std.Build) void {
         for ([_][]const u8{ "stable_ca", "stable_cb" }, 0..) |name, i| {
             const one = std.Build.Step.Run.create(b, b.fmt("emit stable_ctor.c for {s}", .{name}));
             one.addFileArg(drv_emit_one);
-            one.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "stable_ctor.c" });
+            one.addArgs(&.{ b.fmt("tests/fixtures/{s}.mpl", .{name}), "stable_ctor.c" });
             one.setCwd(b.path("."));
             one.has_side_effects = true;
             couts[i] = one.captureStdOut(.{ .basename = b.fmt("{s}.stable_ctor.c", .{name}) });
@@ -1479,7 +1479,7 @@ pub fn build(b: *std.Build) void {
         for ([_][]const u8{ "iface_c", "iface_d" }, 0..) |name, i| {
             const dump = std.Build.Step.Run.create(b, b.fmt("iface_dump {s}", .{name}));
             dump.addFileArg(drv_iface_dump);
-            dump.addArgs(&.{ b.fmt("stage1/fixtures/{s}.mpl", .{name}), "M" });
+            dump.addArgs(&.{ b.fmt("tests/fixtures/{s}.mpl", .{name}), "M" });
             dump.setCwd(b.path("."));
             dump.has_side_effects = true;
             ids[i] = dump.captureStdOut(.{ .basename = b.fmt("{s}.id", .{name}) });
@@ -1493,13 +1493,13 @@ pub fn build(b: *std.Build) void {
 
 
     // **The guard against `bootstrap/mplc.c` rotting.** The committed C has to be
-    // what the compiler it builds emits for its own source. Change `stage1/` and
+    // what the compiler it builds emits for its own source. Change `src/` and
     // forget to regenerate, and this is what says so — otherwise the committed C
     // silently drifts behind the tree it claims to be.
     {
         const emit = std.Build.Step.Run.create(b, "mplc emits its own source");
         emit.addFileArg(mplc_bin);
-        emit.addArg("stage1/mplc.mpl");
+        emit.addArg("src/mplc.mpl");
         emit.setCwd(b.path("."));
         // stage-1 sources are read at *run* time, so a cached run would compile
         // the previous compiler — the same reason the suites above say this.
@@ -1520,7 +1520,7 @@ pub fn build(b: *std.Build) void {
     // must make `mplc` fail.
     // The standard library's tests and the language server are the repository's own
     // `build.mpl` (BUILD.md's step 7), run by `mplc build` and `mplc test` from here:
-    // `morphl-lsp` from `lsp/morphl_lsp.mpl` with `stage1/` as a root, and a test per
+    // `morphl-lsp` from `lsp/morphl_lsp.mpl` with `src/` as a root, and a test per
     // `std/*_test.mpl`, compiled-only since the library is outside stage 0's subset (STDLIB.md,
     // P5). The three runs share `.morphl/` — its `project.json`, the build program, `bin/` —
     // so they run in order: the server, then the tests plain, then under ASan with UBSan
@@ -1665,13 +1665,13 @@ pub fn build(b: *std.Build) void {
         for ([_][2][]const u8{
             .{ "str_hash ./std/hashmap.mpl ./std/map.mpl ./tests/std/hashmap_test.mpl ./lsp/test/imports.mpl",
                "{\"line\":3,\"names\":[\"std/hashmap\"]}" },
-            .{ "less ./std/str.mpl ./std/core.mpl ./tests/std/map_test.mpl ./stage1/types.mpl",
+            .{ "less ./std/str.mpl ./std/core.mpl ./tests/std/map_test.mpl ./src/types.mpl",
                "{\"line\":3,\"names\":[\"std/str\",\"std/core\"]}" },
         }) |c| {
             const imp = b.addSystemCommand(&.{ "sh", "-c",
                 \\set -- "$0" $1
                 \\f=$2; shift 2
-                \\exec "$0" --imports lsp/test/imports.mpl ./lsp/test/imports.mpl /dev/stdout "$f" "$#" "$@" . ./stage1
+                \\exec "$0" --imports lsp/test/imports.mpl ./lsp/test/imports.mpl /dev/stdout "$f" "$#" "$@" . ./src
             });
             imp.setName(b.fmt("lsp --imports {s}", .{c[0][0..std.mem.indexOfScalar(u8, c[0], ' ').?]}));
             imp.addFileArg(lsp_bin);
@@ -1715,17 +1715,17 @@ pub fn build(b: *std.Build) void {
     const link_step = b.step("test-link", "mplc -o builds a working executable");
     for ([_]struct { src: []const u8, want: []const u8, extra: []const []const u8 = &.{},
                      pre: []const []const u8 = &.{} }{
-        .{ .src = "stage1/fixtures/fact.mpl", .want = "3628800\n" },
-        .{ .src = "stage1/fixtures/import.mpl", .want = "57\n" },
-        .{ .src = "stage1/fixtures/ffi.mpl", .want = "11117493\n",
-           .extra = &.{"stage1/fixtures/ffi_host.c"} },
-        .{ .src = "stage1/fixtures/libroot.mpl", .want = "23\n",
-           .pre = &.{ "-L", "stage1/fixtures/lib" } },
+        .{ .src = "tests/fixtures/fact.mpl", .want = "3628800\n" },
+        .{ .src = "tests/fixtures/import.mpl", .want = "57\n" },
+        .{ .src = "tests/fixtures/ffi.mpl", .want = "11117493\n",
+           .extra = &.{"tests/fixtures/ffi_host.c"} },
+        .{ .src = "tests/fixtures/libroot.mpl", .want = "23\n",
+           .pre = &.{ "-L", "tests/fixtures/lib" } },
         // `-I name=path`, the resolver's map, asked before the entry's directory. Under
         // `lib/`, which the sweep does not glob: stage 0 has no map.
-        .{ .src = "stage1/fixtures/lib/lr_mapped.mpl", .want = "11\n",
-           .pre = &.{ "-I", "lr_pick=stage1/fixtures/lr_pick",
-                      "-I", "twice=stage1/fixtures/lib/std/lr_twice" } },
+        .{ .src = "tests/fixtures/lib/lr_mapped.mpl", .want = "11\n",
+           .pre = &.{ "-I", "lr_pick=tests/fixtures/lr_pick",
+                      "-I", "twice=tests/fixtures/lib/std/lr_twice" } },
     }) |fx| {
         const build_exe = std.Build.Step.Run.create(b, "mplc -o");
         build_exe.addFileArg(mplc_bin);
@@ -1748,7 +1748,7 @@ pub fn build(b: *std.Build) void {
         // An extern C does not define: `cc` fails, so `link` reports and `mplc` aborts.
         const bad = std.Build.Step.Run.create(b, "mplc -o on a program that does not link");
         bad.addFileArg(mplc_bin);
-        bad.addArgs(&.{ "stage1/fixtures/unlinked.mpl", "-o" });
+        bad.addArgs(&.{ "tests/fixtures/unlinked.mpl", "-o" });
         _ = bad.addOutputFileArg("prog");
         bad.setCwd(b.path("."));
         bad.has_side_effects = true;
@@ -1762,7 +1762,7 @@ pub fn build(b: *std.Build) void {
         // always did: a root is a fallback after the entry's directory, never a substitute.
         const noroot = std.Build.Step.Run.create(b, "mplc without -L");
         noroot.addFileArg(mplc_bin);
-        noroot.addArg("stage1/fixtures/libroot.mpl");
+        noroot.addArg("tests/fixtures/libroot.mpl");
         noroot.setCwd(b.path("."));
         noroot.has_side_effects = true;
         noroot.addCheck(.{ .expect_stderr_match = "cannot read the file for $import \"std/lr_twice\"" });
@@ -1779,10 +1779,10 @@ pub fn build(b: *std.Build) void {
     {
         const warn = std.Build.Step.Run.create(b, "mplc warns on stderr");
         warn.addFileArg(mplc_bin);
-        warn.addArg("stage1/fixtures/import_util.mpl");
+        warn.addArg("tests/fixtures/import_util.mpl");
         warn.setCwd(b.path("."));
         warn.has_side_effects = true;
-        warn.expectStdErrMatch("stage1/fixtures/import_util.mpl: warning: no top-level $decl named 'main' [-W no-main]\n");
+        warn.expectStdErrMatch("tests/fixtures/import_util.mpl: warning: no top-level $decl named 'main' [-W no-main]\n");
         warn.expectExitCode(0);
         s2_step.dependOn(&warn.step);
         test_step.dependOn(&warn.step);
@@ -1794,7 +1794,7 @@ pub fn build(b: *std.Build) void {
     {
         const off = std.Build.Step.Run.create(b, "mplc -W turns a warning off");
         off.addFileArg(mplc_bin);
-        off.addArgs(&.{ "stage1/fixtures/import_util.mpl", "-W", "no-main=warn", "-W", "no-main=off" });
+        off.addArgs(&.{ "tests/fixtures/import_util.mpl", "-W", "no-main=warn", "-W", "no-main=off" });
         off.setCwd(b.path("."));
         off.has_side_effects = true;
         off.expectStdErrEqual("");
@@ -1804,10 +1804,10 @@ pub fn build(b: *std.Build) void {
 
         const werr = std.Build.Step.Run.create(b, "mplc -W makes a warning an error");
         werr.addFileArg(mplc_bin);
-        werr.addArgs(&.{ "stage1/fixtures/import_util.mpl", "-W", "no-main=error" });
+        werr.addArgs(&.{ "tests/fixtures/import_util.mpl", "-W", "no-main=error" });
         werr.setCwd(b.path("."));
         werr.has_side_effects = true;
-        werr.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at stage1/fixtures/import_util.mpl: no top-level $decl named 'main' [-W no-main=error]" });
+        werr.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at tests/fixtures/import_util.mpl: no top-level $decl named 'main' [-W no-main=error]" });
         werr.addCheck(.{ .expect_stdout_exact = "" });
         werr.addCheck(.{ .expect_term = .{ .exited = 1 } });
         s2_step.dependOn(&werr.step);
@@ -1815,7 +1815,7 @@ pub fn build(b: *std.Build) void {
 
         const unk = std.Build.Step.Run.create(b, "mplc -W refuses an unknown code");
         unk.addFileArg(mplc_bin);
-        unk.addArgs(&.{ "stage1/fixtures/import_util.mpl", "-W", "no-mian=off" });
+        unk.addArgs(&.{ "tests/fixtures/import_util.mpl", "-W", "no-mian=off" });
         unk.setCwd(b.path("."));
         unk.has_side_effects = true;
         unk.addCheck(.{ .expect_stderr_match = "mplc: unknown warning code 'no-mian'; the codes are group-first-item, no-main" });
@@ -1824,7 +1824,7 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&unk.step);
     }
 
-    // BUILD.md's B5: `mplc build` and `mplc test` over `stage1/fixtures/proj`, whose
+    // BUILD.md's B5: `mplc build` and `mplc test` over `tests/fixtures/proj`, whose
     // `build.mpl` finds `std/build` through `-L`. In order, since they share its `.morphl/`:
     // a build, the programs it made, a second build that compiles nothing — of the build
     // program, and of every target's objects (B7), the second reading every interface
@@ -1879,7 +1879,7 @@ pub fn build(b: *std.Build) void {
             const r = std.Build.Step.Run.create(b, b.fmt("mplc {s}", .{c.args[0]}));
             if (!c.exe) r.addFileArg(mplc_bin);
             r.addArgs(c.args);
-            r.setCwd(b.path("stage1/fixtures/proj"));
+            r.setCwd(b.path("tests/fixtures/proj"));
             r.has_side_effects = true;
             for (c.err_has) |m| r.addCheck(.{ .expect_stderr_match = m });
             if (c.err_is) |m| r.addCheck(.{ .expect_stderr_exact = m });
@@ -1898,11 +1898,11 @@ pub fn build(b: *std.Build) void {
     {
         const fail = std.Build.Step.Run.create(b, "mplc fails on an emit error");
         fail.addFileArg(mplc_bin);
-        fail.addArg("stage1/fixtures/emit_err.mpl");
+        fail.addArg("tests/fixtures/emit_err.mpl");
         fail.setCwd(b.path("."));
         fail.has_side_effects = true;
-        fail.addCheck(.{ .expect_stderr_match = "stage1/fixtures/emit_err.mpl: warning: no top-level $decl named 'main' [-W no-main]\n" });
-        fail.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at stage1/fixtures/emit_err.mpl: $extern \"long labs(long, long)\": the C prototype and the signature take different numbers of parameters (§4.16)" });
+        fail.addCheck(.{ .expect_stderr_match = "tests/fixtures/emit_err.mpl: warning: no top-level $decl named 'main' [-W no-main]\n" });
+        fail.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at tests/fixtures/emit_err.mpl: $extern \"long labs(long, long)\": the C prototype and the signature take different numbers of parameters (§4.16)" });
         fail.addCheck(.{ .expect_term = .{ .exited = 1 } });
         s2_step.dependOn(&fail.step);
         test_step.dependOn(&fail.step);
@@ -1911,20 +1911,20 @@ pub fn build(b: *std.Build) void {
         // and each node's `.mpl` line, and a program built that way that still runs.
         const gl = std.Build.Step.Run.create(b, "mplc -g writes #line");
         gl.addFileArg(mplc_bin);
-        gl.addArgs(&.{ "stage1/fixtures/alias.mpl", "-g" });
+        gl.addArgs(&.{ "tests/fixtures/alias.mpl", "-g" });
         gl.setCwd(b.path("."));
         gl.has_side_effects = true;
-        gl.addCheck(.{ .expect_stdout_match = "\n#line 34 \"stage1/fixtures/alias.mpl\"\n" });
+        gl.addCheck(.{ .expect_stdout_match = "\n#line 34 \"tests/fixtures/alias.mpl\"\n" });
         // Its functions named with their morphl names too, `countdown` here.
         gl.addCheck(.{ .expect_stdout_match = "_countdown(void *env" });
         // `countdown`'s call, on `main`'s third line: a node's own line, not its item's.
-        gl.addCheck(.{ .expect_stdout_match = "\n#line 39 \"stage1/fixtures/alias.mpl\"\n" });
+        gl.addCheck(.{ .expect_stdout_match = "\n#line 39 \"tests/fixtures/alias.mpl\"\n" });
         gl.addCheck(.{ .expect_term = .{ .exited = 0 } });
         s2_step.dependOn(&gl.step);
         test_step.dependOn(&gl.step);
         const gb = std.Build.Step.Run.create(b, "mplc -g -o builds");
         gb.addFileArg(mplc_bin);
-        gb.addArgs(&.{ "stage1/fixtures/alias.mpl", "-g", "-o" });
+        gb.addArgs(&.{ "tests/fixtures/alias.mpl", "-g", "-o" });
         const gexe = gb.addOutputFileArg("alias_g");
         gb.setCwd(b.path("."));
         gb.has_side_effects = true;
@@ -1940,7 +1940,7 @@ pub fn build(b: *std.Build) void {
         // One was kept and the other dropped, so a module's C followed the program.
         const twice = std.Build.Step.Run.create(b, "mplc refuses one symbol declared two ways");
         twice.addFileArg(mplc_bin);
-        twice.addArg("stage1/fixtures/extern_twice.mpl");
+        twice.addArg("tests/fixtures/extern_twice.mpl");
         twice.setCwd(b.path("."));
         twice.has_side_effects = true;
         twice.addCheck(.{ .expect_stderr_match = "declare the C symbol 'labs' differently; a program declares a symbol one way (§4.16)" });
@@ -1952,10 +1952,10 @@ pub fn build(b: *std.Build) void {
         // that `cc` refuses for calling it with too few arguments.
         const mparams = std.Build.Step.Run.create(b, "mplc refuses a main with parameters");
         mparams.addFileArg(mplc_bin);
-        mparams.addArg("stage1/fixtures/main_params.mpl");
+        mparams.addArg("tests/fixtures/main_params.mpl");
         mparams.setCwd(b.path("."));
         mparams.has_side_effects = true;
-        mparams.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at stage1/fixtures/main_params.mpl: 'main' takes parameters; the entry point is called with none" });
+        mparams.addCheck(.{ .expect_stderr_match = "emit: 1 error(s), first at tests/fixtures/main_params.mpl: 'main' takes parameters; the entry point is called with none" });
         mparams.addCheck(.{ .expect_term = .{ .exited = 1 } });
         s2_step.dependOn(&mparams.step);
         test_step.dependOn(&mparams.step);
@@ -1963,10 +1963,10 @@ pub fn build(b: *std.Build) void {
         // A module's `main` is a member, not the entry point: the entry file has none.
         const mmod = std.Build.Step.Run.create(b, "mplc takes main from the entry file alone");
         mmod.addFileArg(mplc_bin);
-        mmod.addArg("stage1/fixtures/main_module.mpl");
+        mmod.addArg("tests/fixtures/main_module.mpl");
         mmod.setCwd(b.path("."));
         mmod.has_side_effects = true;
-        mmod.addCheck(.{ .expect_stderr_exact = "stage1/fixtures/main_module.mpl: warning: no top-level $decl named 'main' [-W no-main]\n" });
+        mmod.addCheck(.{ .expect_stderr_exact = "tests/fixtures/main_module.mpl: warning: no top-level $decl named 'main' [-W no-main]\n" });
         mmod.addCheck(.{ .expect_term = .{ .exited = 0 } });
         s2_step.dependOn(&mmod.step);
         test_step.dependOn(&mmod.step);
@@ -1979,9 +1979,9 @@ pub fn build(b: *std.Build) void {
     // refused. `-fsyntax-only` is enough: the question is whether the C is well-typed.
     const libs_step = b.step("test-libs", "Emit each library module alone and check the C compiles");
     for ([_][]const u8{
-        "stage1/prelude.mpl", "stage1/lexer.mpl", "stage1/parser.mpl", "stage1/types.mpl",
-        "stage1/tyio.mpl",    "stage1/ir.mpl",    "stage1/infer.mpl",  "stage1/verify.mpl",
-        "stage1/lower.mpl",   "stage1/emit.mpl",  "stage1/compiler.mpl", "stage1/drive.mpl",
+        "src/prelude.mpl", "src/lexer.mpl", "src/parser.mpl", "src/types.mpl",
+        "src/tyio.mpl",    "src/ir.mpl",    "src/infer.mpl",  "src/verify.mpl",
+        "src/lower.mpl",   "src/emit.mpl",  "src/compiler.mpl", "src/drive.mpl",
         "std/build.mpl",
         "std/core.mpl",       "std/fmt.mpl",      "std/fs.mpl",        "std/hashmap.mpl",
         "std/io.mpl",
@@ -2023,7 +2023,7 @@ pub fn build(b: *std.Build) void {
     {
         const emit = std.Build.Step.Run.create(b, "mplc emits the paranoid driver");
         emit.addFileArg(mplc_bin);
-        emit.addArg("stage1/paranoid.mpl");
+        emit.addArg("src/paranoid.mpl");
         emit.setCwd(b.path("."));
         emit.has_side_effects = true;
         const c_file = emit.captureStdOut(.{ .basename = "paranoid.c" });
@@ -2034,7 +2034,7 @@ pub fn build(b: *std.Build) void {
 
         const pz_run = std.Build.Step.Run.create(b, "paranoid over the compiler");
         pz_run.addFileArg(bin);
-        pz_run.addArg("stage1/mplc.mpl");
+        pz_run.addArg("src/mplc.mpl");
         pz_run.setCwd(b.path("."));
         pz_run.has_side_effects = true;
         pz_run.expectStdOutMatch(" 0 merges, ");
@@ -2083,7 +2083,7 @@ pub fn build(b: *std.Build) void {
     {
         const emit = std.Build.Step.Run.create(b, "mplc emits the checking build's driver");
         emit.addFileArg(mplc_bin);
-        emit.addArg("stage1/lcheck.mpl");
+        emit.addArg("src/lcheck.mpl");
         emit.setCwd(b.path("."));
         emit.has_side_effects = true;
         const c_file = emit.captureStdOut(.{ .basename = "lcheck.c" });
@@ -2092,14 +2092,14 @@ pub fn build(b: *std.Build) void {
         const bin = cc.addOutputFileArg("lcheck");
         cc.addFileArg(c_file);
 
-        for ([_][]const u8{ "lsp/morphl_lsp.mpl", "stage1/fixtures/module_value.mpl",
-            "stage1/fixtures/override2.mpl", "stage1/fixtures/ctor_value.mpl",
-            "stage1/fixtures/override.mpl", "stage1/fixtures/overload_tmpl.mpl",
-            "stage1/fixtures/recv_param.mpl", "stage1/fixtures/ctor.mpl",
-            "stage1/fixtures/ctor_alias.mpl", "stage1/fixtures/traits_split.mpl" }) |src| {
+        for ([_][]const u8{ "lsp/morphl_lsp.mpl", "tests/fixtures/module_value.mpl",
+            "tests/fixtures/override2.mpl", "tests/fixtures/ctor_value.mpl",
+            "tests/fixtures/override.mpl", "tests/fixtures/overload_tmpl.mpl",
+            "tests/fixtures/recv_param.mpl", "tests/fixtures/ctor.mpl",
+            "tests/fixtures/ctor_alias.mpl", "tests/fixtures/traits_split.mpl" }) |src| {
             const lc_run = std.Build.Step.Run.create(b, b.fmt("lcheck {s}", .{src}));
             lc_run.addFileArg(bin);
-            lc_run.addArgs(&.{ src, "stage1", "." });
+            lc_run.addArgs(&.{ src, "src", "." });
             lc_run.setCwd(b.path("."));
             lc_run.has_side_effects = true;
             lc_run.expectStdOutMatch(", differences: 0,");
@@ -2139,19 +2139,19 @@ pub fn build(b: *std.Build) void {
     // subset (BOOTSTRAP §0.2), which stage 0 cannot load; the name is kept for these.
     b.step("test-stage1", "Run stage 1's morphl suites (compiled, as test-compiled-suites)").dependOn(compiled_step);
     for ([_]struct { src: []const u8, last: []const u8 }{
-        .{ .src = "stage1/lexer_test.mpl", .last = "all lexer tests passed\n" },
-        .{ .src = "stage1/parser_test.mpl", .last = "all parser tests passed\n" },
-        .{ .src = "stage1/types_test.mpl", .last = "all class-key tests passed\n" },
-        .{ .src = "stage1/infer_test.mpl", .last = "all borrowing tests passed\n" },
-        .{ .src = "stage1/ir_test.mpl", .last = "all typed-tree tests passed\n" },
-        .{ .src = "stage1/lower_test.mpl", .last = "all lowering tests passed\n" },
-        .{ .src = "stage1/emit_test.mpl", .last = "all C backend tests passed\n" },
-        .{ .src = "stage1/compiler_test.mpl", .last = "all pipeline tests passed\n" },
+        .{ .src = "tests/lexer_test.mpl", .last = "all lexer tests passed\n" },
+        .{ .src = "tests/parser_test.mpl", .last = "all parser tests passed\n" },
+        .{ .src = "tests/types_test.mpl", .last = "all class-key tests passed\n" },
+        .{ .src = "tests/infer_test.mpl", .last = "all borrowing tests passed\n" },
+        .{ .src = "tests/ir_test.mpl", .last = "all typed-tree tests passed\n" },
+        .{ .src = "tests/lower_test.mpl", .last = "all lowering tests passed\n" },
+        .{ .src = "tests/emit_test.mpl", .last = "all C backend tests passed\n" },
+        .{ .src = "tests/compiler_test.mpl", .last = "all pipeline tests passed\n" },
     }) |suite| {
         const emit = std.Build.Step.Run.create(b, "mplc emits the suite");
         emit.addFileArg(mplc_bin);
         emit.addArg(suite.src);
-        emit.addArgs(&.{ "-W", "no-main=off" });
+        emit.addArgs(&.{ "-W", "no-main=off", "-L", "src" });
         emit.setCwd(b.path("."));
         emit.has_side_effects = true;
         const c_file = emit.captureStdOut(.{ .basename = "suite.c" });
@@ -2208,8 +2208,8 @@ pub fn build(b: *std.Build) void {
     {
         const emit = std.Build.Step.Run.create(b, "mplc emits tyio_test");
         emit.addFileArg(mplc_bin);
-        emit.addArg("stage1/tyio_test.mpl");
-        emit.addArgs(&.{ "-W", "no-main=off" });
+        emit.addArg("tests/tyio_test.mpl");
+        emit.addArgs(&.{ "-W", "no-main=off", "-L", "src" });
         emit.setCwd(b.path("."));
         emit.has_side_effects = true;
         const c_file = emit.captureStdOut(.{ .basename = "tyio_test.c" });
@@ -2238,7 +2238,7 @@ pub fn build(b: *std.Build) void {
         const bin = cc.addOutputFileArg("tyio_test");
         cc.addFileArg(driver);
 
-        for ([_][]const u8{ "stage1/types.mpl", "stage1/emit.mpl", "stage1/lower.mpl" }) |tyio_target| {
+        for ([_][]const u8{ "src/types.mpl", "src/emit.mpl", "src/lower.mpl" }) |tyio_target| {
             const rt = std.Build.Step.Run.create(b, "run the compiled tyio_test");
             rt.addFileArg(bin);
             rt.addArg(tyio_target);

@@ -45,14 +45,14 @@ $decl whole $func () {
   $decl c   $call p.warning ("no-main", B.off)
   $decl d   $call p.cc ($array "-g")
   $decl e   $call p.exe ("lsp", "lsp/main.mpl")
-  $decl e1  $call e.roots ($array ("stage1", "lib"))
+  $decl e1  $call e.roots ($array ("src", "lib"))
   $decl e2  $call e.cc ($array "-O2")
   $decl e3  $call e.import ("x", "y/x")
   $decl f   $call p.command ("fmt", $array ("zig", "fmt", "."))
   $decl ret $call eq_str ($call p.done (), $call q ($call concat (
       "{'roots':['std'],'map':{'json':'std/json'},'warnings':{'no-main':'off'},'cc':['-g'],'targets':[",
       $call concat (
-      "{'kind':'exe','name':'lsp','entry':'lsp/main.mpl','argv':[],'roots':['stage1','lib'],",
+      "{'kind':'exe','name':'lsp','entry':'lsp/main.mpl','argv':[],'roots':['src','lib'],",
       $call concat ("'map':{'x':'y/x'},'cc':['-O2']},",
       "{'kind':'command','name':'fmt','entry':'','argv':['zig','fmt','.'],'roots':[],'map':{},'cc':[]}]}")))))
 }.ret

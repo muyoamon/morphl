@@ -29,7 +29,7 @@ fail() { echo "ecache_check: $*"; exit 1; }
 
 setup() {
   mkdir -p "$w/$1" || fail "mkdir $1"
-  cp -r "$repo/stage1" "$repo/std" "$repo/lsp" "$w/$1/" || fail "copy $1"
+  cp -r "$repo/src" "$repo/std" "$repo/lsp" "$w/$1/" || fail "copy $1"
   { grep -E '^\$decl [A-Za-z]+ +\$import' "$repo/lsp/morphl_lsp.mpl"
     echo '$decl main $func () ""'; } > "$w/$1/lsp/zz_stub.mpl"
   cat > "$w/$1/build.mpl" <<'EOF'
@@ -38,9 +38,9 @@ $decl main $func () {
   $decl p   $call B.project ()
   $decl r   $call p.roots ($array ".")
   $decl l   $call p.exe ("morphl-lsp", "lsp/morphl_lsp.mpl")
-  $decl l1  $call l.roots ($array "stage1")
+  $decl l1  $call l.roots ($array "src")
   $decl s   $call p.exe ("stub", "lsp/zz_stub.mpl")
-  $decl s1  $call s.roots ($array "stage1")
+  $decl s1  $call s.roots ($array "src")
   $decl ret $call p.done ()
 }.ret
 EOF
@@ -61,15 +61,15 @@ setup a
 setup b
 
 ef="$w/emit_files"
-"$mplc" stage1/emit_files.mpl > "$ef.c" 2> "$w/ef.err" || { cat "$w/ef.err"; fail "emit_files"; }
+"$mplc" src/emit_files.mpl > "$ef.c" 2> "$w/ef.err" || { cat "$w/ef.err"; fail "emit_files"; }
 # -O2: at -O1 emitting the server overflows the default stack, as `mplc` would.
 cc -O2 -w -o "$ef" "$ef.c" || fail "cc emit_files"
 k=0
 for p in tests/std/*_test.mpl lsp/morphl_lsp.mpl "$w/a/lsp/zz_stub.mpl" \
-         $(grep -l '\$import' stage1/fixtures/*.mpl); do
+         $(grep -l '\$import' tests/fixtures/*.mpl); do
   k=$((k + 1))
   mkdir -p "$w/em/$k"
-  (ulimit -v 8000000; ulimit -c 0; "$ef" "$p" "$w/em/$k" stage1 . > /dev/null 2>&1) \
+  (ulimit -v 8000000; ulimit -c 0; "$ef" "$p" "$w/em/$k" src . > /dev/null 2>&1) \
     || fail "emit_files $p"
 done
 # Sorted by name before `uniq -d`, which sees only neighbours: sorted by hash, two versions of
@@ -98,7 +98,7 @@ diff <(objs a) <(objs b) > "$w/objs.diff" || { cat "$w/objs.diff"; fail "a cache
 # is lowered and emitted whole; each test must link from the same objects. (It once could not:
 # a module's output named declarations it took from the program that emitted it.)
 mkdir -p "$w/c" "$w/d" || fail "mkdir c d"
-for t in c d; do cp -r "$repo/stage1" "$repo/std" "$repo/tests" "$repo/lsp" "$repo/build.mpl" "$w/$t/" \
+for t in c d; do cp -r "$repo/src" "$repo/std" "$repo/tests" "$repo/lsp" "$repo/build.mpl" "$w/$t/" \
   || fail "copy $t"; done
 (cd "$w/c" && ulimit -v 8000000 && ulimit -c 0 && "$mplc" test > test.log 2>&1) \
   || { tail -5 "$w/c/test.log"; fail "mplc test through one cache"; }
@@ -122,7 +122,7 @@ done
 # records and cached outputs removed before `pb`, and `pb` must link from the same objects.
 pair() {
   mkdir -p "$w/$1/src" || fail "mkdir $1"
-  cp -r "$repo/stage1" "$repo/std" "$w/$1/" || fail "copy $1"
+  cp -r "$repo/src" "$repo/std" "$w/$1/" || fail "copy $1"
   printf '%s\n' '$decl P $import "prelude"' '$decl foo { $decl a 0  $decl b "" }' > "$w/$1/src/w.mpl"
   for m in z x; do
     printf '%s\n' '$decl P $import "prelude"' '$decl W $import "w"' \
@@ -140,9 +140,9 @@ $decl main $func () {
   $decl p   $call B.project ()
   $decl r   $call p.roots ($array ".")
   $decl a   $call p.exe ("pa", "src/pa.mpl")
-  $decl a1  $call a.roots ($array ("stage1", "src"))
+  $decl a1  $call a.roots ($array ("src", "src"))
   $decl b   $call p.exe ("pb", "src/pb.mpl")
-  $decl b1  $call b.roots ($array ("stage1", "src"))
+  $decl b1  $call b.roots ($array ("src", "src"))
   $decl ret $call p.done ()
 }.ret
 EOF2

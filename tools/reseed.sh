@@ -1,16 +1,16 @@
 #!/bin/bash
 # Walk the seed forward: check every committed bootstrap/mplc.c is what its predecessor's mplc
-# produces from the commit's own stage1/ (BOOTSTRAP §0.1).
+# produces from the commit's own compiler source, src/ (stage1/ before the move; BOOTSTRAP §0.1).
 #
 #   tools/reseed.sh [--scratch] [--from <commit>] [<end>]
 #
 # The walk starts at the tag `bootstrap-seed` (or <commit>) with that commit's committed C, and
 # checks first that it reproduces itself. With --scratch it starts from nothing instead: stage 0 is
-# built at the tag in a worktree, emits the tag's stage1/mplc.mpl, and that C must equal the tag's
+# built at the tag in a worktree, emits the tag's src/mplc.mpl, and that C must equal the tag's
 # bootstrap/mplc.c (~4 min, under stage 0's 3 GB cap). --scratch needs the tag as the start.
 #
 # Then, for each first-parent commit up to <end> (default HEAD) that changes bootstrap/mplc.c, the
-# previous step's binary emits that commit's stage1/mplc.mpl, and emitting is repeated with the
+# previous step's binary emits that commit's src/mplc.mpl, and emitting is repeated with the
 # result until it matches the commit's bootstrap/mplc.c or MAX rounds pass, as in a regeneration
 # (tools/regen.sh). The next step's binary is compiled from the commit's C, which is what that
 # commit's mplc is. A mismatch is a finding, not an obstacle: that commit's C is not what its
@@ -52,14 +52,19 @@ fail() {
     exit 1
 }
 short() { git rev-parse --short "$1"; }
-tree() {  # tree <commit> -> extracts stage1/ and bootstrap/mplc.c into $W/<commit>
+# The compiler's source is `src/` since the layout moved, `stage1/` in every commit before.
+dir_of() { if git cat-file -e "$1:src/mplc.mpl" 2> /dev/null; then echo src; else echo stage1; fi; }
+tree() {  # tree <commit> -> extracts its compiler source and bootstrap/mplc.c into $W/<commit>
     local d="$W/$1"
     mkdir -p "$d" || fail "mkdir $d"
-    git archive "$1" stage1 bootstrap/mplc.c | tar -x -C "$d" || fail "git archive $(short "$1")"
+    git archive "$1" "$(dir_of "$1")" bootstrap/mplc.c | tar -x -C "$d" \
+        || fail "git archive $(short "$1")"
     test -s "$d/bootstrap/mplc.c" || fail "$(short "$1") has no bootstrap/mplc.c"
 }
-emit() {  # emit <binary> <commit> <out>: the binary compiles that commit's stage1/mplc.mpl
-    ( cd "$W/$2" && ulimit -v 8000000 && "$1" stage1/mplc.mpl ) > "$3" 2> "$3.err" \
+emit() {  # emit <binary> <commit> <out>: the binary compiles that commit's mplc.mpl
+    local sd
+    sd=$(dir_of "$2")
+    ( cd "$W/$2" && ulimit -v 8000000 && "$1" "$sd/mplc.mpl" ) > "$3" 2> "$3.err" \
         || { cat "$3.err" >&2; fail "emit of $(short "$2") by $1"; }
     test -s "$3" || fail "$3 is empty"
 }
@@ -77,8 +82,9 @@ if [ $scratch = 1 ]; then
     echo "reseed: building stage 0 at $(short "$start")"
     ( cd "$wt" && zig build -Doptimize=ReleaseFast ) > "$W/zig.log" 2>&1 \
         || { cat "$W/zig.log" >&2; fail "zig build at $(short "$start")"; }
-    echo "reseed: stage 0 emitting stage1/mplc.mpl (~3.5 min)"
-    ( cd "$wt" && ulimit -v 3000000 && ./zig-out/bin/morphlc --run stage1/emit_c.mpl stage1/mplc.mpl ) \
+    echo "reseed: stage 0 emitting mplc.mpl (~3.5 min)"
+    sd=$(dir_of "$start")
+    ( cd "$wt" && ulimit -v 3000000 && ./zig-out/bin/morphlc --run "$sd/emit_c.mpl" "$sd/mplc.mpl" ) \
         > "$W/stage0.c" 2> "$W/stage0.err" || { tail -5 "$W/stage0.err" >&2; fail "stage 0 emit"; }
     test -s "$W/stage0.c" || fail "stage 0 emitted nothing"
     git worktree remove --force "$wt" > /dev/null 2>&1; wt=""

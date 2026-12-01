@@ -1,5 +1,5 @@
 #!/bin/bash
-# Regenerate bootstrap/mplc.c to a fixed point after a change to stage1/, and install mplc.
+# Regenerate bootstrap/mplc.c to a fixed point after a change to src/, and install mplc.
 #
 #   tools/regen.sh
 #
@@ -36,7 +36,7 @@ fail() {
     exit 1
 }
 emit() {  # emit <binary> <out>
-    "$1" stage1/mplc.mpl > "$2" || fail "emit by $1"
+    "$1" src/mplc.mpl > "$2" || fail "emit by $1"
     test -s "$2" || fail "$2 is empty"
 }
 

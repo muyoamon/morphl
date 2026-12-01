@@ -18,7 +18,7 @@ $decl main $func () {
   $decl gd  $if ($call p.flag ("g")) ($call p.cc ($array ("-g", "-O1"))) ()
   // It imports the compiler as "compiler", so the compiler's own imports resolve alike.
   $decl l   $call p.exe ("morphl-lsp", "lsp/morphl_lsp.mpl")
-  $decl l1  $call l.roots ($array "stage1")
+  $decl l1  $call l.roots ($array "src")
   // Each `tests/std/*_test.mpl`: its `main` answers how many checks passed, and a failing one
   // exits with 1, so the exit status is the verdict.
   $decl t   $call p.tests ("tests/std", "_test.mpl")
