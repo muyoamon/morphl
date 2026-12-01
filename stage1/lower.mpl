@@ -1399,10 +1399,12 @@ $decl add_ty $func ($decl st proto_lst, $decl t T.proto_ty) {
   $decl i $call P.ival (st.ntypes)
   $decl p $set st.tpend ($call T.tys.cons (t, $call T.tys.val (st.tpend)))
   // Indexed under the same key `ty_find` will ask with, and with the index this
-  // type is being given — which is `ntypes` *before* the bump.
-  $decl x $set st.tytrie ($call IR.trie_add ($call IR.tval_trie (st.tytrie),
+  // type is being given — which is `ntypes` *before* the bump. Both tries are written in
+  // place: a rollback takes back what was added since by number (`put_snap`'s
+  // `drop_tys`), so no snapshot needs an old version kept.
+  $decl x $set st.tytrie ($call IR.trie_put ($call IR.tval_trie (st.tytrie),
               $call IR.bucket_of ($call T.hash_of (t)), 0, $call IR.tyent (i, t)))
-  $decl xi  $set st.tyix ($call IR.ix_put ($call IR.tval_trie (st.tyix), i, t))
+  $decl xi  $set st.tyix ($call IR.ix_own ($call IR.tval_trie (st.tyix), i, t))
   $decl n   $set st.ntypes ($call add (i, 1))
   $decl m   $call merge_tys (st)
   $decl ret 0
@@ -1704,10 +1706,10 @@ $decl lsnap $func ($decl lf IR.fns.node, $decl nl 0, $decl md mods_list.node, $d
   // nothing outside the pass holds its index. Leaving them behind is what made
   // the table track the *number of derivations* rather than the program.
   $decl tsettled ts  $decl tpend tp  $decl nsettled ns  $decl ntypes ny
-  // The trie is persistent, so rolling it back is restoring one reference — the
-  // same reason the queue is snapshotted rather than undone. Leaving it out would
-  // leave the index naming types the rollback discarded, and `ty_find` would hand
-  // back an index past the end of the table.
+  // The trie is written in place, so rolling it back is its root and the entries
+  // numbered from `ntypes` on taken out (`drop_tys`). Leaving it out would leave
+  // the index naming types the rollback discarded, and `ty_find` would hand back an
+  // index past the end of the table.
   $decl tytrie tr
 }
 
@@ -1732,7 +1734,29 @@ $decl take_snap $func ($decl st proto_lst)
       $call rcv_list.val (st.recvs), $call rcv_list.val (st.recvfns),
       $call ctor_list.val (st.ctors), $call rqs.val (st.rqlog))
 
+// The type tries' entries numbered `i` to `hi - 1` taken out, which a rollback to `n` discards:
+// `tytrie`'s first, each found through `tyix` by its type's bucket, then `tyix`'s, since
+// emptying one of `tyix`'s buckets takes the later entries it holds too.
+$decl drop_tys $func ($decl tt IR.proto_trie, $decl ti IR.proto_trie, $decl i 0, $decl hi 0,
+                      $decl n 0)
+  $if ($call lt (i, hi))
+      ($do ($call IR.trie_drop (tt, $call IR.bucket_of ($call T.hash_of ($call IR.ix_get (ti,
+               i))), n))
+           ($call drop_tys (tt, ti, $call add (i, 1), hi, n)))
+      ()
+$decl drop_ixs $func ($decl ti IR.proto_trie, $decl i 0, $decl hi 0, $decl n 0)
+  $if ($call lt (i, hi))
+      ($do ($call IR.trie_drop (ti, $call IR.ix_bucket (i), n))
+           ($call drop_ixs (ti, $call add (i, 1), hi, n)))
+      ()
+
 $decl put_snap $func ($decl st proto_lst, $decl sn proto_lsnap) {
+  // The type tries are written in place (`add_ty`): the snapshot's are the same nodes, which
+  // lose every entry numbered from its `ntypes` on.
+  $decl hi  $call P.ival (st.ntypes)
+  $decl dt  $call drop_tys ($call IR.tval_trie (sn.tytrie), $call IR.tval_trie (st.tyix),
+                sn.ntypes, hi, sn.ntypes)
+  $decl di  $call drop_ixs ($call IR.tval_trie (sn.tyix), sn.ntypes, hi, sn.ntypes)
   $decl a   $set st.lifted  ($call IR.fns.val (sn.lifted))
   $decl b   $set st.nlifted sn.nlifted
   $decl c   $set st.mods    ($call mods_list.val (sn.mods))

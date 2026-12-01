@@ -640,8 +640,8 @@ $decl trie_add $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_t
 // `trie_add` for a trie nothing else holds: a branch's children are written in place, and
 // only a path through an empty subtree is built new (by `trie_add`). For a table built once
 // and then read (`ix_of`, `hx_of`) or only ever replaced by its own update (emit's `emitted`,
-// `em_ftags`, `em_dtags`), whose copies were 21 MB of a self-emit's peak. Lowering's tables
-// are restored by `put_snap` and keep copying (PERF.md, 2026-11-28).
+// `em_ftags`, `em_dtags`), whose copies were 21 MB of a self-emit's peak; and for lowering's
+// type tables, which `put_snap` rolls back by number instead (`trie_drop`, below).
 $decl trie_put $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_tyent)
   $if ($call not ($call lt (d, trie_depth)))
       ($call trie_leaf ($call tyents.cons (e, $call trie_items (tr)))) ($match tr (
@@ -653,6 +653,40 @@ $decl trie_put $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_t
     }.ret,
     $case tr ($call trie_add (tr, b, d, e))
   ))
+
+// A trie filled in place (`trie_put`, `ix_own`) with bucket `b` put back to its entries below
+// `n`: what a rollback needs of lowering's type tables (`put_snap`), which only ever gain
+// entries, each numbered the next type index. A bucket is newest first, so the entries from
+// `n` on are its head, and a leaf holding any is replaced by one without them; nothing else
+// is written. A root that is a leaf is the empty trie a snapshot took before the first entry,
+// which nothing has written since (an entry into it builds a new path). It is what lets those
+// tables be written in place: the old versions a snapshot held were path copies, 31 MB of a
+// self-emit's garbage (PERF.md, 2026-12-01).
+$decl ents_below $func ($decl xs tyents.node, $decl n 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call lt (xs.head.idx, n)) xs ($call ents_below ($call tyents.val (xs.tail), n)),
+  $case xs xs
+)
+$decl drop_at $func ($decl ks $call array (0, proto_trie), $decl i 0, $decl b 0, $decl n 0) {
+  $decl kid $call tval_trie ($call at (ks, i))
+  $decl ret $match kid (
+      $case {$prop tag "branch"}
+        $call drop_at (kid.kids, $call mod (b, trie_fan), $call div (b, trie_fan), n),
+      $case kid {
+        $decl xs   $call trie_items (kid)
+        $decl ret2 $match xs (
+            $case {$prop tag "cons"}
+              $if ($call lt (xs.head.idx, n)) ()
+                  ($do ($set ($call at (ks, i)) ($call trie_leaf ($call ents_below (xs, n))))
+                       ()),
+            $case xs ())
+      }.ret2)
+}.ret
+$decl trie_drop $func ($decl tr proto_trie, $decl b 0, $decl n 0) $match tr (
+  $case {$prop tag "branch"}
+    $call drop_at (tr.kids, $call mod (b, trie_fan), $call div (b, trie_fan), n),
+  $case tr ()
+)
 
 // The same trie as an **index**: entry `i` of a table, filed under `i mod 1021`, the
 // bucket count the type index already uses. A table walked by position — `ty_at`,

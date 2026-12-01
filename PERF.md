@@ -4459,3 +4459,21 @@ Method: the snapshot-taking functions (`lower_prop_func`, `lower_prop_value`,
 innermost snapshot's epoch on entry and restore it on return (a `cleanup` variable), and
 `take_snap` starts a new epoch; each object's tag records the epoch it was made in, and
 `kids_of` reads the tag of the array it copies.
+
+## Lowering's type tries written in place: a self-emit's peak 598 MB → 569 MB, −4.8% (2026-12-01)
+
+The type index (`tytrie`) and the table by index (`tyix`) kept a path copy per entry so §5.5's
+snapshots could hold their old versions (the 31 MB `kids_of` row above). Both only ever gain
+entries, numbered by type index, and `put_snap` restores `ntypes`: so `add_ty` writes them in
+place and a rollback takes out, from each bucket an entry since the snapshot sits in, the
+entries numbered from the snapshot's `ntypes` on (RECLAIM.md, step 3).
+
+| self-emit | peak | instructions (5 runs) | task-clock |
+|---|---|---|---|
+| before | 598–599 MB | 17.13 billion | 4.66s |
+| in place, rolled back by number | **569 MB** | 17.11 billion | 4.59s |
+
+Wall times interleaved four times each looked ~5% slower (4.52–4.82s against 4.34–4.50s); the
+instruction and cycle counts are equal, so it was noise. The first cut truncated by walking
+both tries whole at each of the 1,970 restores, and `trie_items` led its profile at 4.3%; a
+restore now visits only the buckets of the entries it drops.

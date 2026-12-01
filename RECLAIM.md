@@ -289,4 +289,16 @@ above are the same file, edited.
      rebuilt lists (`remap_tys`, `shty_tys`, `with_goal`, `props_insert`), key strings'
      `strs` and the AST's. Types live in `types.mpl`'s class tables for the run, so their
      lists are the root's, even though a rebuilt list that is never interned is garbage.
+   **Lowering's type tries** (2026-12-01): written in place and rolled back by number.
+   Lowering's tries keep old versions for §5.5's snapshots, not for a scope, and 97% of
+   lowering runs under one (PERF.md, "Lowering's garbage"), so a scratch mark cannot reach
+   them. The type index (`tytrie`) and the table by index (`tyix`) only gain entries, each
+   numbered the next type index, and `put_snap` restores `ntypes`; so a rollback takes out
+   of each touched bucket the entries numbered from the snapshot's `ntypes` on
+   (`drop_tys`, `drop_ixs`, `IR.trie_drop`), and `add_ty` inserts in place (`IR.trie_put`,
+   `IR.ix_own`). No undo log was needed: the entries carry their own number. A self-emit
+   peaks at **569 MB against 598** (−29 MB of the trie's 31), with equal instructions
+   (17.11 billion against 17.13). The first cut walked the whole of both tries at each of
+   the 1,970 restores, which put `trie_items` at the top of the profile; a restore now
+   visits only the buckets of the entries it drops.
 
