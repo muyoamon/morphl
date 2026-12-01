@@ -334,4 +334,12 @@ above are the same file, edited.
    old one (`lf_set`, `lfks`/`lfold`, both existing list types); `put_snap` truncates
    `nlifted` and puts back what was logged since its snapshot (`lf_undo`). A self-emit
    peaks at **516 MB against 520** (−4 MB; the old compiler on the new source, 521).
+   **The slot types** (2026-12-01): a stack in one array. Each `fresh_slot` consed onto
+   `st.sltys`, and every nested `$func` literal reversed the enclosing function's list to
+   set it aside and reversed it back after (`take_slots`, `restore_slots`), 7.2 MB of a
+   self-emit's garbage. Now every function's slot types are in `slarr`, the current one's
+   `nslots` from `slbase` on; setting a function aside is moving `slbase` past it
+   (`slots_push`, answering its count) and putting it back is moving it down. Only a
+   finished function's list is built (`take_slots`), since `IR.fn` keeps it. A self-emit
+   peaks at **512 MB against 516**, with 0.25% fewer instructions.
 

@@ -4583,3 +4583,15 @@ doublings (2.5 MB), the log (1.5 MB) and the final list (0.85 MB) came back. Fre
 outgrown array and logging only a replaced *function*, not the placeholder a fill replaces,
 took the peak from 518 to 516 MB. What is left of the group is `rec_drop` and `mark_self`'s
 rebuilds of the finished table.
+
+## The slot types as a stack in one array: 516 MB → 512 MB (2026-12-01)
+
+`st.sltys` was a list consed per slot and reversed twice around every nested function
+(`take_slots`/`restore_slots`, 7.2 MB of lowering's garbage). One `Int` array holds every
+function's slot types, the current one's from `slbase` on (RECLAIM.md, step 3). Every
+output unchanged over 302 inputs; round 1 clean under ASan.
+
+| self-emit | peak | instructions (3 runs) |
+|---|---|---|
+| old compiler, new source | 516 MB | 17.08 billion |
+| slots in one array | **512 MB** | 17.04 billion |

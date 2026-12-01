@@ -955,8 +955,11 @@ $decl lstate $func () {
   $decl sclid   $mut $alloc -1
   // The items after the one being lowered: a `$fwd` reads its completing `$decl` there.
   $decl fwdrest $mut $alloc Pa.nodes.node
-  // The type of each slot allocated so far, newest first (§7.2).
-  $decl sltys  $mut $alloc IR.ints.node
+  // The type of each slot allocated so far (§7.2): the current function's are `slarr`'s
+  // `nslots` entries from `slbase` on, and the functions it is nested in have theirs
+  // below (`slots_push`, `restore_slots`).
+  $decl slarr  $mut $alloc $call array (0, 0)
+  $decl slbase $mut $alloc 0
   // Identities for opaque prop values; §4.10 makes two distinct
   // function-valued props distinct types, so they must not share one.
   // §4.10's compile-time half: every block with props that lowering has
@@ -1668,29 +1671,52 @@ $decl globals_from $func ($decl fs T.fields.node, $decl i 0, $decl acc benv.node
   $case fs acc
 )
 
+$decl int_arr $func ($decl a $call array (0, 0)) a
+$decl ia_copy $func ($decl a $call array (0, 0), $decl b $call array (0, 0), $decl i 0, $decl n 0)
+  $if ($call lt (i, n))
+      ($do ($set ($call at (b, i)) ($call at (a, i))) ($call ia_copy (a, b, $call add (i, 1), n)))
+      b
+
 // A fresh frame slot, of a known type — the type is what the backend needs to
-// declare it (§7.2).
+// declare it (§7.2). Written in place, the array doubled, the old one freed, when full.
+$decl sl_grow $func ($decl st proto_lst, $decl k 0) {
+  $decl a   $call int_arr (st.slarr)
+  $decl s   $set st.slarr ($call ia_copy (a, $call array ($call add ($call mul (k, 2), 256), 0),
+                0, k))
+  $decl ret $call P.raw_free ($call P.array_ptr (a))
+}.ret
 $decl fresh_slot $func ($decl st proto_lst, $decl ty 0) {
   $decl i   $call P.ival (st.nslots)
+  $decl k   $call add (st.slbase, i)
+  $decl g   $if ($call lt (k, $call alen (st.slarr))) () $call sl_grow (st, k)
+  $decl w   $set ($call at (st.slarr, k)) ty
   $decl n   $set st.nslots ($call add (i, 1))
-  $decl t   $set st.sltys ($call IR.ints.cons (ty, $call IR.ints.val (st.sltys)))
   $decl ret i
 }.ret
 
-// Put a saved slot space back, for lowering a nested `$func` literal.
-$decl restore_slots $func ($decl st proto_lst, $decl xs IR.ints.node) {
-  $decl c0  $set st.nslots ($call IR.ints.length (xs, 0))
-  // `xs` is always what `take_slots` answered, held by nothing else.
-  $decl c1  $set st.sltys ($call IR.ints.rev_free (xs, IR.ints.nil))
+// Set the current function's slots aside, for lowering a nested `$func` literal: the next
+// function's start above them. Answers how many there were, for `restore_slots`.
+$decl slots_push $func ($decl st proto_lst) {
+  $decl ret $call P.ival (st.nslots)
+  $decl b   $set st.slbase ($call add (st.slbase, ret))
+  $decl c   $set st.nslots 0
+}.ret
+// Put the slots `slots_push` set aside back.
+$decl restore_slots $func ($decl st proto_lst, $decl n 0) {
+  $decl b   $set st.slbase ($call isub (st.slbase, n))
+  $decl c   $set st.nslots n
   $decl ret ()
 }.ret
 
-// The slot types in order, and the counters reset for the next function.
+// The current function's slot types in order, and the counter reset for the next function.
+$decl sl_list $func ($decl a $call array (0, 0), $decl lo 0, $decl i 0, $decl acc IR.ints.node)
+  $if ($call lt (i, lo)) acc
+      ($call sl_list (a, lo, $call isub (i, 1), $call IR.ints.cons ($call at (a, i), acc)))
 $decl take_slots $func ($decl st proto_lst) {
-  $decl xs  $call IR.ints.reverse ($call IR.ints.val (st.sltys), IR.ints.nil)
+  $decl b   $call P.ival (st.slbase)
+  $decl ret $call sl_list (st.slarr, b, $call isub ($call add (b, $call P.ival (st.nslots)), 1),
+                IR.ints.nil)
   $decl c0  $set st.nslots 0
-  $decl c1  $set st.sltys IR.ints.nil
-  $decl ret xs
 }.ret
 
 // INCREMENTAL.md's step 1: code a module's own lowering did not make — a template instance,
@@ -1709,7 +1735,6 @@ $decl placed $func ($decl st proto_lst, $decl f IR.proto_fn)
 // goes at `nlifted`, the array doubled first if it is full; a replaced one is logged.
 $decl fn_v $func ($decl f IR.proto_fn) f
 $decl fn_arr $func ($decl a $call array (0, IR.proto_fn)) a
-$decl int_arr $func ($decl a $call array (0, 0)) a
 $decl lf_get $func ($decl st proto_lst, $decl k 0) $call fn_v ($call at (st.lifted, k))
 $decl lf_copy $func ($decl a $call array (0, IR.proto_fn), $decl b $call array (0, IR.proto_fn),
                      $decl i 0, $decl n 0)
@@ -1717,17 +1742,13 @@ $decl lf_copy $func ($decl a $call array (0, IR.proto_fn), $decl b $call array (
       ($do ($set ($call at (b, i)) ($call fn_v ($call at (a, i))))
            ($call lf_copy (a, b, $call add (i, 1), n)))
       b
-$decl lf_icopy $func ($decl a $call array (0, 0), $decl b $call array (0, 0), $decl i 0, $decl n 0)
-  $if ($call lt (i, n))
-      ($do ($set ($call at (b, i)) ($call at (a, i))) ($call lf_icopy (a, b, $call add (i, 1), n)))
-      b
 // Both arrays doubled, the old ones freed: nothing holds an array but `lstate`.
 $decl lf_grow $func ($decl st proto_lst, $decl i 0) {
   $decl m   $call add ($call mul (i, 2), 64)
   $decl a   $call fn_arr (st.lifted)
   $decl b   $call int_arr (st.lfull)
   $decl s1  $set st.lifted ($call lf_copy (a, $call array (m, IR.proto_fn), 0, i))
-  $decl s2  $set st.lfull ($call lf_icopy (b, $call array (m, 0), 0, i))
+  $decl s2  $set st.lfull ($call ia_copy (b, $call array (m, 0), 0, i))
   $decl f1  $call P.raw_free ($call P.array_ptr (a))
   $decl ret $call P.raw_free ($call P.array_ptr (b))
 }.ret
@@ -2538,7 +2559,7 @@ $decl prop_bare $func ($decl st proto_lst, $decl mid 0, $decl nm "", $decl n Pa.
 // left its deferral on the enclosing frame's stack, lowered there against captures that frame
 // does not have ("capture index 0 names nothing").
 $decl type_only $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node) {
-  $decl keep $call take_slots (st)
+  $decl keep $call slots_push (st)
   $decl odf  $call dfr_list.val (st.defers)
   $decl tin  $set st.tonly ($call add ($call P.ival (st.tonly), 1))
   $decl v    $call lval ($call lower (st, e, n, false))
@@ -2552,7 +2573,7 @@ $decl type_only $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_n
 // record relies on (under `tonly` a list cell reached through `std/vec`'s `size_of (T)` was a
 // module no record held) — and its code thrown away with the frame and deferrals it touched.
 $decl example_ty $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node) {
-  $decl keep $call take_slots (st)
+  $decl keep $call slots_push (st)
   $decl odf  $call dfr_list.val (st.defers)
   $decl xin  $set st.exonly ($call add ($call P.ival (st.exonly), 1))
   $decl v    $call lval ($call lower (st, e, n, false))
@@ -3397,7 +3418,7 @@ $decl is_name_node $func ($decl n Pa.proto_node) $match n ($case {$prop tag "nam
 // module's counter — since `pub` puts a name in `fn_key`'s member space, where a member's
 // rank would collide with the counter's (the same collision default wrappers had).
 $decl scalar_fn $func ($decl st proto_lst, $decl v proto_lres) {
-  $decl o   $call take_slots (st)
+  $decl o   $call slots_push (st)
   $decl idx $call reserve_lifted (st)
   $decl f   $call IR.fn_p ("(trait member)", IR.ints.nil, $call intern (st, v.ty),
                 $call take_slots (st), v.ir, false, false, IR.ints.nil,
@@ -3543,7 +3564,7 @@ $decl root_fn $func ($decl st proto_lst, $decl nm "") {
   $decl ft  $call root_member_ty (nm)
   $decl fu  $match ft ($case {$prop tag "func"} ft,
                        $case ft ($call T.t_func (T.tys.nil, T.t_unit)))
-  $decl o   $call take_slots (st)
+  $decl o   $call slots_push (st)
   $decl idx $call reserve_lifted (st)
   $decl ps  $call root_ids (st, $call T.tys.val (fu.params), IR.ints.nil)
   $decl as  $call root_args (st, ps, IR.exprs.nil)
@@ -4461,13 +4482,12 @@ $decl spec_build_inst $func ($decl st proto_lst, $decl e benv.node, $decl r prot
   $decl sn  $call take_snap (st)
   $decl er  $call eval_diags (st.errs)
   $decl ns  $call P.ival (st.nslots)
-  $decl sy  $call IR.ints.val (st.sltys)
   $decl v1  $call lval ($call spec_inst (st, e, r, args, gm, -1, T.t_bot, true, n))
   $decl rs  $call strs.val (st.sreach)
   $decl dr  $call mem_str (rs, $call concat ("!", sk))
   $decl kn  $or dr $call mem_str (rs, sk)
   $decl v   $if kn
-                ($call lval ($call spec_knot (st, e, r, args, keys, n, gm, sn, er, d0, ns, sy,
+                ($call lval ($call spec_knot (st, e, r, args, keys, n, gm, sn, er, d0, ns,
                      dr, tail)))
                 v1
   $decl mr  $call leave_mod (st, ms)
@@ -4834,7 +4854,6 @@ $decl spec_expr_go $func ($decl st proto_lst, $decl e benv.node, $decl r proto_t
   $decl sn   $call take_snap (st)
   $decl er   $call eval_diags (st.errs)
   $decl ns   $call P.ival (st.nslots)
-  $decl sy   $call IR.ints.val (st.sltys)
   $decl v0   $call spec_expr_lower (st, e, r, args, keys, sk)
   $decl self $call T.occurs (v0.ty, pv)
   $decl ty   $if self ($call T.close_var (v0.ty, pv)) ($call T.tval (v0.ty))
@@ -4844,7 +4863,7 @@ $decl spec_expr_go $func ($decl st proto_lst, $decl e benv.node, $decl r proto_t
           $call T.show (ty)), n))
       0
   $decl und  $if self ($do ($call put_snap (st, sn)) ($do ($set st.errs er)
-                 ($do ($set st.nslots ns) ($do ($set st.sltys sy) 0)))) 0
+                 ($do ($set st.nslots ns) 0))) 0
   $decl s1   $set st.sxpend ($call sxs.cons ($call sx_ent (sk, ty), old))
   $decl v    $if self ($call spec_expr_lower (st, e, r, args, keys, sk)) v0
   $decl s2   $set st.sxpend old
@@ -5041,7 +5060,7 @@ $decl find_completing $func ($decl xs Pa.nodes.node, $decl nm "") $match xs (
 // it and the one lowered after. Both say the same thing to `emit_inits`.
 $decl lower_effect $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.proto_node,
                           $decl after 0) {
-  $decl o   $call take_slots (st)
+  $decl o   $call slots_push (st)
   $decl idx $call reserve_lifted (st)
   // In tail position: this is a whole function body, so §7.7 applies to it
   // exactly as it does to a thunk's. `verify` reports every unmarked tail
@@ -5824,7 +5843,7 @@ $decl build_wrap $func ($decl st proto_lst, $decl d proto_fdef, $decl g 0, $decl
     $decl fty T.proto_ty,
                         $decl wm "", $decl wn "", $decl n Pa.proto_node) {
   $decl msave $call enter_mod_in (st, d.mod, d.file, d.isctx, d.bfile)
-  $decl outer $call take_slots (st)
+  $decl outer $call slots_push (st)
   $decl org   $call rg_off (st)
   $decl ps    $call params_of (fty)
   $decl rty   $call result_of (fty)
@@ -6131,7 +6150,7 @@ $decl lam_res $func ($decl i 0, $decl t T.proto_ty) { $decl idx i  $decl ty t }
 $decl lower_lam_pass $func ($decl st proto_lst, $decl ce benv.node, $decl n Pa.proto_node,
                             $decl ets IR.ints.node, $decl self "", $decl sty T.proto_ty,
                             $decl lid -1) {
-  $decl outer $call take_slots (st)
+  $decl outer $call slots_push (st)
   $decl idx   $call reserve_lifted (st)
   $decl s0    $set st.scname self
   $decl s4    $set st.sclid lid
@@ -7160,7 +7179,7 @@ $decl recv_enter $func ($decl st proto_lst, $decl nm "", $decl init Pa.proto_nod
 $decl lower_prop_body $func ($decl st proto_lst, $decl pe benv.node, $decl nm "",
                              $decl pn Pa.proto_node, $decl fty T.proto_ty, $decl rk 0,
                              $decl ets IR.ints.node, $decl de benv.node) {
-  $decl o $call take_slots (st)
+  $decl o $call slots_push (st)
   // Marked here rather than inside `lower_func`, which also serves an entry-file
   // top-level `$decl` — §4.14 lets an importer project a *member*, and nothing
   // imports the entry file. `rk` is its source-order index, not a counter: see
@@ -7581,7 +7600,7 @@ $decl tbody $func ($decl v proto_lres, $decl ss IR.ints.node) { $decl val v  $de
 // and restored — so it can be done twice and the second result used.
 $decl thunk_body $func ($decl st proto_lst, $decl pe benv.node, $decl pn Pa.proto_node,
                         $decl nm "") {
-  $decl o   $call take_slots (st)
+  $decl o   $call slots_push (st)
   // DEFER.md example 12, as a member: the item is `$decl nm pn`, and the owner walk wants it.
   $decl sp  $call P.span_of (pn)
   $decl v   $if ($or $call Pa.storage_defers (pn) $call ctor_in (st, pe, pn))
@@ -8574,7 +8593,7 @@ $decl drop_ents $func ($decl xs dfr_list.node, $decl bs benv.node, $decl acc dfr
 // callee: a call in any module's output may want it.
 $decl build_drop $func ($decl st proto_lst, $decl nm "", $decl vt T.proto_ty,
                         $decl top dfr_list.node, $decl n Pa.proto_node) {
-  $decl outer $call take_slots (st)
+  $decl outer $call slots_push (st)
   $decl org   $call rg_off (st)
   $decl fs    $call blk_fields (vt)
   $decl sl    $call fld_slots (st, fs, IR.ints.nil)
@@ -8945,7 +8964,7 @@ $decl noop_drop $func ($decl st proto_lst, $decl c proto_ctor) {
   $decl key $call sub (-2, tid)
   $decl hit $call find_wrap ($call wrap_list.val (st.wraps), key, -1)
   $decl ret $if ($call lt (-1, hit)) hit {
-    $decl outer $call take_slots (st)
+    $decl outer $call slots_push (st)
     $decl ps    $call params_of (c.dty)
     $decl pv    $call wrap_params (st, ps, 0, IR.ints.nil, IR.exprs.nil)
     $decl uid   $call intern (st, T.t_unit)
@@ -8968,7 +8987,7 @@ $decl noop_drop $func ($decl st proto_lst, $decl c proto_ctor) {
 $decl rg_drop $func ($decl st proto_lst, $decl c proto_ctor, $decl tr proto_ctor) {
   $decl at    $call T.t_ref_k ("", c.rg, T.k_alloc)
   $decl aid   $call intern (st, at)
-  $decl outer $call take_slots (st)
+  $decl outer $call slots_push (st)
   $decl ps    $call params_of (tr.dty)
   $decl pv    $call wrap_params (st, ps, 0, IR.ints.nil, IR.exprs.nil)
   $decl uid   $call intern (st, T.t_unit)
@@ -9018,7 +9037,7 @@ $decl ctor_shim $func ($decl st proto_lst, $decl g 0, $decl c proto_ctor, $decl 
     $decl dt    $call dyn_ty (tr)
     $decl dv    $if ($call lt (-1, c.drop)) c.drop ($call noop_drop (st, tr))
     $decl sfn   $if ($call lt (-1, c.fn)) c.fn g
-    $decl outer $call take_slots (st)
+    $decl outer $call slots_push (st)
     $decl ps    $call params_of (fty)
     $decl pv    $call wrap_params (st, ps, 0, IR.ints.nil, IR.exprs.nil)
     $decl rsl   $if ($call has_rg (c)) ($call fresh_slot (st, $call intern (st,
@@ -9059,7 +9078,7 @@ $decl ctor_lshim $func ($decl st proto_lst, $decl key 0, $decl c proto_ctor,
     $decl dt    $call dyn_ty (tr)
     $decl dv    $if ($call lt (-1, c.drop)) c.drop ($call noop_drop (st, tr))
     $decl lid   $call intern (st, vty)
-    $decl outer $call take_slots (st)
+    $decl outer $call slots_push (st)
     $decl ps    $call params_of (fty)
     $decl pv    $call wrap_params (st, ps, 0, IR.ints.nil, IR.exprs.nil)
     $decl rsl   $if ($call has_rg (c)) ($call fresh_slot (st, $call intern (st,
@@ -10081,7 +10100,7 @@ $decl proto_knot $call knot_pass (IR.proto_expr, T.t_bot, -1, IR.ints.nil, IR.in
 $decl spec_fn_body $func ($decl st proto_lst, $decl r proto_tmpl, $decl keys IR.ints.node,
                           $decl gm 0) {
   $decl items $call body_items (r.body)
-  $decl outer $call take_slots (st)
+  $decl outer $call slots_push (st)
   $decl org   $call rg_off (st)
   $decl odf   $call dfr_list.val (st.defers)
   $decl clr   $set st.defers dfr_list.nil
@@ -10152,14 +10171,13 @@ $decl knot_settle $func ($decl st proto_lst, $decl r proto_tmpl, $decl keys IR.i
 $decl spec_knot $func ($decl st proto_lst, $decl e benv.node, $decl r proto_tmpl,
                        $decl args Pa.nodes.node, $decl keys IR.ints.node, $decl n Pa.proto_node,
                        $decl gm 0, $decl sn proto_lsnap, $decl er Pa.diags.node, $decl d0 0,
-                       $decl ns 0, $decl sy IR.ints.node, $decl dr P.boolean,
+                       $decl ns 0, $decl dr P.boolean,
                        $decl tail P.boolean) {
   // The first build is discarded with its diagnostics — what it lowered at the use was a
   // placeholder, and projecting from one fails — and with the slots it took in this frame.
   $decl rb   $call put_snap (st, sn)
   $decl re   $set st.errs er
   $decl rs   $set st.nslots ns
-  $decl ry   $set st.sltys sy
   // The body moves into a function of its own, so what it reads of the frame it was in is
   // passed (`tmpl_groups`).
   $decl cs   $call tmpl_cs (st, r)
@@ -10566,7 +10584,7 @@ $decl resolve_one $func ($decl st proto_lst, $decl p proto_pend) {
   $decl ret $if ($call lt (mid, 0))
       ($call err (st, $call concat ("the value of prop '",
           $call concat (p.name, "' is not reachable: no block in this program carries it")), p.node)) {
-        $decl reset $call take_slots (st)
+        $decl reset $call slots_push (st)
         $decl v     $call lval ($call lower_prop (st, mid, p.name, p.node))
         // P11: a member that names its receiver needs it as its environment, and a read
         // deferred here built no closure — so it would be called with none. Every route
@@ -12271,7 +12289,7 @@ $decl lc_replay $func ($decl st proto_lst, $decl mid 0, $decl r proto_lcrec,
   $decl tp  $call lc_tmpls (st, x, mid, r.text)
   $decl t   $call lc_lines (r.reqs, 0, 0, strs.nil)
   // In a frame of its own, as the members that asked had: a nested load builds its value there.
-  $decl o   $call take_slots (st)
+  $decl o   $call slots_push (st)
   $decl im  $call lc_imports (st, xs)
   $decl m0  $call P.ival (st.nmods)
   $decl f0  $call P.ival (st.nlifted)
