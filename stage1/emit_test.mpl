@@ -75,7 +75,7 @@ $decl compile $func ($decl src "") {
   $decl r     $call I.check_source (src, "", "")
   $decl ast   $call Pa.parse (src)
   $decl st    $call L.lstate ()
-  $decl prims $call L.prims_from ($call I.eval_env (I.root_env), L.benv.nil)
+  $decl prims $call L.prims_from (I.root_list, L.benv.nil)
   $decl prog  $call L.lower_file (st, $call Pa.nodes.val (ast.exprs), r.ty, prims)
   $decl est   $call E.estate ()
   // §9.1 makes `emit_program` answer a *list* of outputs, so the text these tests

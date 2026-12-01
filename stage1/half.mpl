@@ -26,7 +26,7 @@ $decl lowered $func ($decl s "") {
   // rather than silently zero.
   $decl ret  $if ($call lt (0, nerr)) ($call sub (0, nerr)) {
     $decl st    $call L.lstate ()
-    $decl prims $call L.prims_from (I.root_env, L.benv.nil)
+    $decl prims $call L.prims_from (I.root_list, L.benv.nil)
     $decl prog  $call L.lower_file (st, its, $call T.tval (r.ty), prims, "")
     $decl n     $call IR.fns.length ($call IR.fns.val (prog.funcs), 0)
     $decl ret2  n

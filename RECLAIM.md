@@ -257,6 +257,17 @@ above are the same file, edited.
    lists they use to `slist`, mark at `infer_ok`'s start and release at its end. Resolve
    each crossing the checker reports. Measure the peak, and check the output is
    byte-identical, ASan is clean and the full suite passes.
+   **Done** (2026-11-30): `I.env` is a `P.slist`. Each `infer_file_*` marks on entry and
+   releases on exit, after `ix_release`. Nothing outside a typing holds an environment:
+   the templates, function literals and module records that do are the typing's `cx`.
+   `root_env` is made at start-up, before any mark, so it is every typing's. The checker
+   reported two crossings, both lowering's root block (`L.prims_from (I.root_env, …)`) in
+   `check_ok` and `lower_rec`, which wants a root list. `I.root_list` is `root_env` kept
+   once at start-up, and `half.mpl`, `lcheck.mpl` and the `lower`, `emit` and `tyio` test suites
+   take it too. A self-emit peaks at
+   **603–604 MB against 632** (−28 MB, −4.4%), in 4.45–4.59s against 4.46–4.84s. Round 1
+   ran clean under ASan and agreed with the fixed point. Every fixture's, the language
+   server's and `tests/std`'s C, and the self-emit with `-g`, are the old compiler's.
 3. **Widen by measurement**: inference's remaining families and tries, then lowering's and
    emit's scopes, each change measured.
 

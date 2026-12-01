@@ -402,7 +402,7 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
   $decl ep    $set st.epath path
   // §2's root block, straight from inference: a `binding` is `{name, ty}`,
   // which is a `T.field`, so one converter reads both (§5.1).
-  $decl prims $call L.prims_from (I.root_env, L.benv.nil)
+  $decl prims $call L.prims_from (I.root_list, L.benv.nil)
   $decl prog  $call L.lower_file (st, items, fty, prims, base)
   $decl ret   $call checked (prog, st.errs)
 }.ret
@@ -446,7 +446,7 @@ $decl lower_rec $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl ba
   $decl ep    $set st.epath path
   $decl on    $set st.lcheck true
   $decl rp    $do ($set L.lc_rep true) ($do ($set L.lc_rrecs recs) ($set L.lc_x ($call L.lcx ())))
-  $decl prims $call L.prims_from (I.root_env, L.benv.nil)
+  $decl prims $call L.prims_from (I.root_list, L.benv.nil)
   $decl prog  $call L.lower_file (st, items, fty, prims, base)
   $decl off   $do ($set L.lc_rep false) ($set L.lc_rrecs L.lcrec_list.nil)
   // A reference a record names that no record holds: the records are not closed, and the

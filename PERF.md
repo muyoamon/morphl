@@ -4384,3 +4384,18 @@ they are consed. An emit-scoped `allocator` reaches 13.7 MB of 59 — and the la
 is persistent tries built once and never rolled back, which filling in place (as inference's
 index was, e8c76a9) removes without any allocator. The text is the larger lever: the body is
 joined twice, and the output, printed only at the end, is part of the peak.
+
+## Inference's environment from the scratch arena: a self-emit's peak 632 MB → 604 MB, −4.4% (2026-11-30)
+
+RECLAIM.md's step 3, step 2: `I.env` is a `P.slist`, and each typing marks the arena on entry
+and releases it on exit. The environment's cells are made wherever `bind` conses and are
+given back at once, since nothing outside the typing holds one. Lowering's root block reads a
+root copy made once (`I.root_list`).
+
+| self-emit, 3 runs each | peak | time |
+|---|---|---|
+| before (the old compiler, same source) | 632 MB | 4.46–4.84s |
+| `I.env` scratch | **603–604 MB** | 4.45–4.59s |
+
+The leak table's `infer.bind` was 24 MB, so other environment cells account for the rest;
+they were not attributed separately. Bump allocation costs nothing measurable: time is level.

@@ -88,7 +88,7 @@ $decl src  $match rf (
 $decl chk   $call I.check_source (src, $call P.dirname (path), path)
 $decl ast   $call Pa.parse (src)
 $decl st    $call L.lstate ()
-$decl prims $call L.prims_from ($call I.eval_env (I.root_env), L.benv.nil)
+$decl prims $call L.prims_from (I.root_list, L.benv.nil)
 $decl prog  $call L.lower_file (st, $call Pa.nodes.val (ast.exprs), chk.ty, prims, path)
 $decl ts    $call T.tys.val (prog.types)
 $decl nt    $call T.tys.length (ts, 0)

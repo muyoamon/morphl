@@ -590,7 +590,7 @@ $decl main $func () {
     $decl srs   $set st.srcs ($call Pa.srcs.val (ty.srcs))
     $decl rts   $set st.roots roots
     $decl named $set st.entry ($call Pa.mod_name (p.path, p.base, roots))
-    $decl prims $call L.prims_from (I.root_env, L.benv.nil)
+    $decl prims $call L.prims_from (I.root_list, L.benv.nil)
     $decl prog  $call L.lower_file (st, $call Pa.nodes.val (p.ast), ty.ty, prims, p.base)
     $decl loff  $set L.lc_on false
     $decl fs    $call IR.fns.val (prog.funcs)

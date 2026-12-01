@@ -45,7 +45,10 @@ $decl ival P.ival
 
 $decl binding $func ($decl n "", $decl t T.proto_ty) { $decl name n  $decl ty t }
 $decl proto_binding $call binding ("", T.t_bot)
-$decl env     $specialize P.list proto_binding
+// From the scratch arena (`P.slist`, RECLAIM.md step 3): every typing marks it on entry and
+// releases it on exit (`infer_file_*`), so an environment must not outlive the typing that made
+// it. `root_env` is made before any mark and is every typing's.
+$decl env     $specialize P.slist proto_binding
 
 $decl eval_env $func ($decl x env.node) x
 
@@ -1407,6 +1410,9 @@ $decl root_env0
     "err", t_err), "none", t_none)
 // Indexed (`ix_after`): every environment extends it, and most names a body reads are its.
 $decl root_env $call ix_after (root_env0)
+// The same as a root list, once, for what outlives a typing: lowering's root block
+// (`L.prims_from`), which a `binding` is the shape of a `T.field` for.
+$decl root_list $call env.keep (root_env)
 
 // A name that is the root block's own binding where it is read: the first binding a walk meets
 // lies in the root's part of the environment, which every environment extends (counted from
@@ -7459,6 +7465,7 @@ $decl stamp_file $func ($decl xs Pa.diags.node, $decl path "", $decl acc Pa.diag
 $decl infer_file_c $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl dir "") {
   $decl ix0    $call ival (ixnext)
+  $decl sm0    $call P.scratch.mark ()
   $decl cx     $call ctx ()
   $decl rooted $set cx.base base
   $decl libs   $set cx.roots roots
@@ -7468,6 +7475,7 @@ $decl infer_file_c $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl ba
   $decl ret    $call result (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.val (cx.ualloc), $call Pa.srcs.val (cx.msrcs))
   $decl fr     $call ix_release (ix0)
+  $decl sr     $call P.scratch.release (sm0)
 }.ret
 
 $decl infer_file $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
@@ -7483,6 +7491,7 @@ $decl iresult $func ($decl t T.proto_ty, $decl ds Pa.diags.node, $decl us strs.n
 $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl line 0, $decl dir "") {
   $decl ix0    $call ival (ixnext)
+  $decl sm0    $call P.scratch.mark ()
   $decl cx     $call ctx ()
   $decl cached $set cx.cdir dir
   $decl rooted $set cx.base base
@@ -7496,6 +7505,7 @@ $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $dec
   $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.reverse ($call strs.val (cx.uses), strs.nil))
   $decl fr     $call ix_release (ix0)
+  $decl sr     $call P.scratch.release (sm0)
 }.ret
 
 // Every name read or bound in the file `path`, as `infer_file_index` records them but with
@@ -7504,6 +7514,7 @@ $decl infer_file_index $func ($decl items Pa.nodes.node, $decl e0 env.node, $dec
 $decl infer_file_uses $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl dir "") {
   $decl ix0    $call ival (ixnext)
+  $decl sm0    $call P.scratch.mark ()
   $decl cx     $call ctx ()
   $decl cached $set cx.cdir dir
   $decl rooted $set cx.base base
@@ -7517,6 +7528,7 @@ $decl infer_file_uses $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl
   $decl ret    $call iresult (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.reverse ($call strs.val (cx.uses), strs.nil))
   $decl fr     $call ix_release (ix0)
+  $decl sr     $call P.scratch.release (sm0)
 }.ret
 
 // `infer_file` with the cursor standing as `sent` (lsp/README.md): the names that could take
@@ -7524,6 +7536,7 @@ $decl infer_file_uses $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl
 $decl infer_file_complete $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl sent "", $decl pre "", $decl dir "") {
   $decl ix0    $call ival (ixnext)
+  $decl sm0    $call P.scratch.mark ()
   $decl cx     $call ctx ()
   $decl cached $set cx.cdir dir
   $decl rooted $set cx.base base
@@ -7538,6 +7551,7 @@ $decl infer_file_complete $func ($decl items Pa.nodes.node, $decl e0 env.node, $
   $decl dry    $call dry_tmpls (cx)
   $decl ret    $call strs.reverse ($call strs.val (cx.comps), strs.nil)
   $decl fr     $call ix_release (ix0)
+  $decl sr     $call P.scratch.release (sm0)
 }.ret
 
 // `base` is the directory `$import` resolves from; it defaults to the working

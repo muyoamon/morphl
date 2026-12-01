@@ -163,7 +163,7 @@ $decl lowered $func ($decl src "") {
   $decl a  $call Pa.parse (src)
   $decl st $call L.lstate ()
   $decl p  $call L.lower_file (st, $call Pa.nodes.val (a.exprs), r.ty,
-                $call L.prims_from ($call I.eval_env (I.root_env), L.benv.nil), "")
+                $call L.prims_from (I.root_list, L.benv.nil), "")
   $decl ret p
 }.ret
 
@@ -200,7 +200,7 @@ $decl lower_errs $func ($decl src "") {
   $decl a  $call Pa.parse (src)
   $decl st $call L.lstate ()
   $decl p  $call L.lower_file (st, $call Pa.nodes.val (a.exprs), r.ty,
-                $call L.prims_from ($call I.eval_env (I.root_env), L.benv.nil), "")
+                $call L.prims_from (I.root_list, L.benv.nil), "")
   $decl ret $call Pa.diags.val ($call L.eval_diags (st.errs))
 }.ret
 
@@ -209,7 +209,7 @@ $decl lower_errs_at $func ($decl src "", $decl base "") {
   $decl a  $call Pa.parse (src)
   $decl st $call L.lstate ()
   $decl p  $call L.lower_file (st, $call Pa.nodes.val (a.exprs), r.ty,
-                $call L.prims_from ($call I.eval_env (I.root_env), L.benv.nil), base)
+                $call L.prims_from (I.root_list, L.benv.nil), base)
   $decl ret $call Pa.diags.val ($call L.eval_diags (st.errs))
 }.ret
 
@@ -344,7 +344,7 @@ $decl lowered_at $func ($decl src "", $decl base "") {
   $decl a  $call Pa.parse (src)
   $decl st $call L.lstate ()
   $decl p  $call L.lower_file (st, $call Pa.nodes.val (a.exprs), r.ty,
-                $call L.prims_from ($call I.eval_env (I.root_env), L.benv.nil), base)
+                $call L.prims_from (I.root_list, L.benv.nil), base)
   $decl ret p
 }.ret
 
@@ -508,7 +508,7 @@ $decl lower_errs_ua $func ($decl src "") {
   $decl st  $call L.lstate ()
   $decl ua  $set st.ualloc ($call I.strs.val (r.ualloc))
   $decl p   $call L.lower_file (st, $call Pa.nodes.val (a.exprs), r.ty,
-                $call L.prims_from ($call I.eval_env (I.root_env), L.benv.nil), fx)
+                $call L.prims_from (I.root_list, L.benv.nil), fx)
   $decl ret $call Pa.diags.val ($call L.eval_diags (st.errs))
 }.ret
 $decl t37d $call check_str ("a module's constructor freed by the module's closer",
