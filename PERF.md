@@ -4534,3 +4534,33 @@ over 2,337, 2 MB of the 990 MB a self-emit allocates; the peak stayed at 520 MB 
 instructions fell 0.3%. The tries' garbage is not the intermediate copies but whole indexes,
 garbage once the environment or module holding them is done with, and a fill's entries,
 which are its data. Not landed.
+
+## Lowering's list cells, by site and by list type (2026-12-01)
+
+Re-measured at 520 MB the same way as the attribution above (frames above `malloc`, 14 deep,
+Boehm reachability at `verify`'s entry; output byte-identical): lowering now allocates
+321 MB, frees 104, and 31 is reachable, so 187 MB is garbage. Prelude cons cells are 105.5 MB
+of it (218.5 allocated), text 20 MB, the environment index and member trie 21 MB, IR nodes
+about 12.
+
+Charged to the first caller outside the prelude, the cells have no dominant site: the
+largest is 6.3 MB, and 45 sites make up 100 MB. By list type they fall into a few groups
+(MB of garbage):
+
+| list | garbage | where |
+|---|---|---|
+| `Str` | 15.4 | `Pa.free_names` 4.8 (3.2 of it `mod_sccs`'s `sg_names`), `strs_insert` 2.1, `free_sc`/`free_sc_items` 2.8, `mod_name` 1.5 |
+| `benv`, the environment | 14.4 | `lower_item0` 4.5, `bind_params` 4.1, `with_props` 2.7, `narrow_arm` 2.2 |
+| `IR.fns`, `st.lifted` | 11.0 | `replace_at` 6.3 (all from `put_lifted` under `lower_prop_func`/`_thunk`), `rec_drop` 1.7, `reserve_lifted` 1.2, `mark_self` 0.9, `lower_file` 0.8 |
+| `IR.ints` | 10.6 | the slot types: `fresh_slot` 3.0, `restore_slots` 2.9, `take_slots` 1.3; `md_seq` 0.8 |
+| `T.tys` | 7.8 | `shty_tys` 2.3, `join_tys` 2.1, `add_ty` 1.4 |
+| module members | 6.7 | `note_prop` 3.4, `dx_write` 2.7: the `dxtrie` leaves' lists |
+| `IR.exprs` | 6.5 | `lower_args` 6.0 (of 26.6 allocated) |
+| props | 5.6 | `props_insert` 3.3, `pat_props` 1.3 |
+| environment index | 4.3 | `pt_add`, `ix_segment` |
+
+`replace_at` copies because a member's index is reserved before its body is lowered and
+the body lifts functions of its own, so the entry is no longer at the head of `st.lifted`
+when `put_lifted` fills it. The lifted table is a numbered table that `put_snap` restores by
+count, the shape the type tries were (step 3's rollback by number). The slot types are
+per-function bookkeeping saved and restored around each nested `$func`.
