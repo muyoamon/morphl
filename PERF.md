@@ -4595,3 +4595,34 @@ output unchanged over 302 inputs; round 1 clean under ASan.
 |---|---|---|
 | old compiler, new source | 516 MB | 17.08 billion |
 | slots in one array | **512 MB** | 17.04 billion |
+
+## Emit's share of the peak, and what its outputs hold (2026-12-01)
+
+A self-emit peaks at its very end, as it prints. At the phase boundaries (glibc's in-use
+bytes, `mallinfo2`; RSS beside it):
+
+| point | in use | RSS |
+|---|---|---|
+| `verify` starts | 396.7 MB | 453 MB |
+| `emit_program` ends | 471.0 MB | 506 MB |
+| `print_text` ends | 478.5 MB | **512 MB**, the peak |
+
+Emit adds 74 MB and printing 7.5 more. Tracked from emit's start (frames above `malloc`,
+Boehm reachability at `print_text`'s entry, output byte-identical), emit allocates 380 MB
+and frees 296: **22 MB is reachable** when printing starts and **62 MB is garbage**.
+
+The finished outputs are 14.6 MB of the reachable part (`with_decls`' texts: each output
+with the declarations it names in front, so the 9.4 MB printed plus ~5 MB of declaration
+blocks repeated across outputs, which `print_text` drops). Writing each output as it is
+finished would therefore free at most ~15 MB, and it would break `mplc`'s contract that
+an emit error leaves nothing on stdout: an error can come from any output's bodies, so
+none can be printed until all are emitted.
+
+The garbage, by what made it (MB): text 27.1 (`cut_ownd`'s join of each output's chunks
+5.6, which `with_decls` then copies again; `emit_expr0` 3.4, `own_fwd` 3.2, `emit_fields`
+1.9, `emit_fn` 1.7, `fn_name` 1.4, `emit_labels` 1.4, `c_str_lit` 1.3); the declaration
+trie's path copies 10.4 (`dt_branch` 8.4, `dt_leaf`, `dt_add`); list cells 17.4
+(`c_bytes` 3.8, `emit_args` 3.3, `ints_onto` 1.8, `ient_insert` 1.6); the function trie's
+path copies 4.7 (`ft_branch`, `ft_leaf`). `print_text`'s own 7.5 MB, which lands on the
+peak itself, is its de-duplication: another `dtrie` of the block keys seen, built by path
+copies over every output, and the list of pieces.
