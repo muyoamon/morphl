@@ -4497,3 +4497,25 @@ old compiler on the committed source plus that one `$specialize` and a global of
 leaf holds a module entry, a large type, and a list specialisation over one costs lowering
 that much: the same effect as `slist.keep`'s 21 MB above. A change to the compiler's own data
 structures is measured on its input as well as its output.
+
+## Module entries written in place: a self-emit's peak 557 MB → 520 MB, −6.6% (2026-12-01)
+
+Counted on a self-emit (counters in the emitted C, output byte-identical): `note_prop`, run for
+each module member lowered, was 16,943 calls allocating 40.7 MB, about 2.4 KB each. Each
+rebuilt the module's entry, nine boxes, several holding a list cell inline, copied `dix`'s
+ten-level path, and logged the old entry for `modix`'s rollback. 13,540 of them (80%) were
+to a module registered before the innermost live snapshot, so the update had to be undoable.
+Registrations were 682 modules and 21.9 MB, `mix_of` 5.8 MB of it; 7,700 snapshots were
+taken and 1,977 restored.
+
+Now `done`, `dix` and `rec` are cells of the entry, numbered as they are written, and a
+rollback takes back what was numbered since its snapshot in the modules logged since
+(RECLAIM.md, step 3).
+
+| self-emit | peak | instructions (3 runs) | cycles |
+|---|---|---|---|
+| before | 557 MB | 17.02 billion | 14.06–14.21 billion |
+| entries in place | **520 MB** | 16.89 billion | 13.96–14.03 billion |
+
+The previous compiler peaks at 557 MB on the new source too, so the change costs no
+compiling. From the start of this work, a self-emit has gone from 669 MB to 520 MB, −22%.

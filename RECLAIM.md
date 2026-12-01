@@ -312,4 +312,16 @@ above are the same file, edited.
      saved more at run time (17 MB) but cost 12 MB of compiling, as `slist.keep` did: a
      new list specialisation over a large type costs a self-emit about that much, since
      the compiler compiles itself. Logging the old entry costs a copy of it per update.
+   **Module entries** (2026-12-01): written in place, numbered. A member lowered
+   (`note_prop`, 16,943 a self-emit, 40.7 MB) rebuilt the whole entry, nine boxes, copied
+   `dix`'s path and logged the old entry on `modix`; 80% of them were to a module
+   registered before the innermost live snapshot. Now an entry's `done`, `dix` and `rec`
+   are its own cells, shared by every copy of it: a member is one `done` cell and one
+   `dix` bucket written in place, numbered from `lstate.ndone` (`mdone.seq`, `md_seq`), and
+   the module's id logged on `st.mdlog` (`IR.ints`, no new list type). A rollback visits
+   the modules logged since its snapshot and takes back the entries numbered from its
+   `ndone` (`md_undo`, `dx_drop`), and a record set since (`recseq`). An entry is never
+   replaced now, so `save_mod` and `modix`'s update log are gone. A self-emit peaks at
+   **520 MB against 557** (−37 MB), with 0.8% fewer instructions; the new source costs the
+   old compiler nothing more to compile.
 
