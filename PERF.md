@@ -4654,3 +4654,17 @@ under ASan.
 |---|---|---|
 | old compiler, new source | 507 MB | 16.97 billion |
 | tables in place | **500–501 MB** | 16.91 billion |
+
+## Emit's function index as an array: 500 MB → 494 MB (2026-12-01)
+
+`em_fnix`, emit's function table by index (`fn_at`, `key_at`), was a trie of ten levels over
+`index mod 1021` with a `fents` list per leaf, filled once per program in index order by path
+copies: 4.7 MB of emit's garbage. Keyed by `0..n-1` and only read after, it is an array of
+entries (`fe_fill`), the previous program's freed, and `fents`, a list specialisation, is gone.
+Every output unchanged over 302 inputs; round 1 clean under ASan.
+
+| self-emit | peak | instructions (3 runs) |
+|---|---|---|
+| committed compiler, its own source | 500 MB | 16.91 billion |
+| old compiler, new source (one specialisation fewer to compile) | 498 MB | 16.87 billion |
+| index as an array | **494 MB** | 16.82 billion |

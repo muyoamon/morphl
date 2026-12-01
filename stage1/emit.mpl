@@ -556,57 +556,22 @@ $decl fn_keys $func ($decl fs IR.fns.node, $decl acc strs.node) $match fs (
 $decl fent       $func ($decl i 0, $decl f IR.proto_fn,
     $decl k "") { $decl idx i  $decl fn f  $decl key k }
 $decl proto_fent $call fent (-1, IR.proto_fn, "")
-$decl fents      $specialize P.list proto_fent
-$decl ftrie $union (
-  { $prop tag "leaf"   $decl items $alloc fents.node },
-  { $prop tag "branch" $decl lo $alloc ftrie  $decl hi $alloc ftrie }
-)
-$decl ft_leaf $func ($decl xs fents.node) { $prop tag "leaf" $decl items $alloc xs }
-$decl ft_branch $func ($decl l ftrie, $decl h ftrie) {
-  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
-}
-$decl ft_val   $func ($decl x ftrie) x
-$decl ft_items $func ($decl tr ftrie)
-    $match tr ($case {$prop tag "leaf"} ($call fents.val (tr.items)), $case tr fents.nil)
-// The one empty leaf every absent child shares: the trie is persistent, so it is
-// never written, and a fresh one per child was an allocation per level (PERF.md).
-$decl ft_nil $call ft_leaf (fents.nil)
-$decl ft_kid $func ($decl tr ftrie, $decl hi P.boolean) $match tr (
-  $case {$prop tag "branch"} ($call ft_val ($if hi tr.hi tr.lo)),
-  $case tr ft_nil
-)
-$decl ft_add $func ($decl tr ftrie, $decl b 0, $decl d 0, $decl e proto_fent)
-  $if ($call not ($call lt (d, 10))) ($call ft_leaf ($call fents.cons (e, $call ft_items (tr)))) {
-    $decl lo $call ft_kid (tr, false)
-    $decl hi $call ft_kid (tr, true)
-    $decl up $call eq_int ($call mod (b, 2), 0)
-    $decl ret  $if up ($call ft_branch ($call ft_add (lo, $call div (b, 2), $call add (d, 1), e),
-        hi))
-                    ($call ft_branch (lo, $call ft_add (hi, $call div (b, 2), $call add (d, 1), e)))
-  }.ret
-$decl ft_scan $func ($decl xs fents.node, $decl i 0) $match xs (
-  $case {$prop tag "cons"} $if ($call eq_int (xs.head.idx,
-      i)) xs.head ($call ft_scan ($call fents.val (xs.tail), i)),
-  $case xs proto_fent
-)
-$decl ft_find $func ($decl tr ftrie, $decl b 0, $decl i 0) $match tr (
-  $case {$prop tag "branch"}
-    $if ($call eq_int ($call mod (b, 2), 0)) ($call ft_find ($call ft_val (tr.lo), $call div (b, 2),
-        i))
-        ($call ft_find ($call ft_val (tr.hi), $call div (b, 2), i)),
-  $case tr ($call ft_scan ($call ft_items (tr), i))
-)
-$decl ft_fill $func ($decl tr ftrie, $decl fs IR.fns.node, $decl ks strs.node,
-    $decl i 0) $match fs (
+// By index, an array: it was a trie of ten levels built by path copies, 4.7 MB of a
+// self-emit's garbage (PERF.md, 2026-12-01). An index outside it answers `proto_fent`.
+$decl fe_v $func ($decl e proto_fent) e
+$decl fe_empty $call array (0, proto_fent)
+$decl fe_fill $func ($decl a fe_empty, $decl fs IR.fns.node, $decl ks strs.node, $decl i 0)
+    $match fs (
   $case {$prop tag "cons"} $match ks (
       $case {$prop tag "cons"}
-        $call ft_fill ($call ft_add (tr, $call mod (i, 1021), 0, $call fent (i, fs.head, ks.head)),
-                       $call IR.fns.val (fs.tail), ks.tail, $call add (i, 1)),
-      $case ks tr),
-  $case fs tr
+        $do ($set ($call at (a, i)) ($call fent (i, fs.head, ks.head)))
+            ($call fe_fill (a, $call IR.fns.val (fs.tail), ks.tail, $call add (i, 1))),
+      $case ks a),
+  $case fs a
 )
+$decl fe_arr $func ($decl a fe_empty) a
 
-$decl em_fnix $mut $alloc ftrie
+$decl em_fnix $mut $alloc $call array (0, proto_fent)
 $decl em_tyix $mut $alloc IR.proto_trie
 $decl em_tyhx $mut $alloc IR.proto_trie
 // The unrollings whose struct a `μ` has declared (`f`) or defined (`d`) because the table
@@ -617,7 +582,9 @@ $decl em_dtags $mut $alloc IR.proto_trie
 // as `type_at` is.
 $decl find_ty $func ($decl ts T.tys.node, $decl t T.proto_ty)
   $call IR.hx_find ($call IR.tval_trie (em_tyhx), ts, t)
-$decl em_at   $func ($decl i 0) $call ft_find ($call ft_val (em_fnix), $call mod (i, 1021), i)
+$decl em_at   $func ($decl i 0)
+  $if ($and $call lt (-1, i) $call lt (i, $call alen (em_fnix)))
+      ($call fe_v ($call at (em_fnix, i))) proto_fent
 
 $decl key_at $func ($decl st proto_est, $decl i 0) ($call em_at (i)).key
 
@@ -6540,8 +6507,10 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl am  $set st.admod "h"
   $decl ac  $do ($set st.ads adents.nil) ($set st.adq adents.nil)
   // And every lookup by index — `fn_at`, `key_at`, `type_at` — from these.
-  $decl fx $set em_fnix ($call ft_fill ($call ft_leaf (fents.nil), fs, $call strs.val (st.fnames),
-      0))
+  $decl fo $call fe_arr (em_fnix)
+  $decl fx $set em_fnix ($call fe_fill ($call array ($call IR.fns.length (fs, 0), proto_fent), fs,
+               $call strs.val (st.fnames), 0))
+  $decl fr $call P.raw_free ($call P.array_ptr (fo))
   $decl tx $set em_tyix ($call IR.ix_of (ts))
   $decl tn $do ($set em_hnum ($call array ($call T.tys.length (ts, 0), "")))
                ($set em_tname ($call array ($call T.tys.length (ts, 0), "")))

@@ -352,4 +352,8 @@ above are the same file, edited.
    flattened once complete (10.4 MB of emit's garbage); each is built by one walk and read
    after, so it is the flat array of 1,021 buckets written in place (`nm_add`). A self-emit
    peaks at **500 MB against 507**.
+   **Emit's function index** (2026-12-01): an array by index. `em_fnix` was a ten-level
+   trie over `index mod 1021`, filled once per program by path copies (4.7 MB); keyed by
+   `0..n-1`, it is an array of entries, the previous program's freed. A self-emit peaks at
+   **494 MB against 500**, 2 MB of it the `fents` list specialisation no longer compiled.
 
