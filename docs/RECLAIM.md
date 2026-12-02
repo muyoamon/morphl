@@ -400,4 +400,7 @@ above are the same file, edited.
    is rolled back anyway, is on `lpstack`, so the `same` group beneath it no longer retries
    on reading its placeholder (31 nested retries). A self-emit peaks at **284 MB against
    322**.
+   **An early solve solves only what is new** (2026-12-02): `solve_early` re-solved every
+   answer a block had for as many rounds as it had answers, a type node per cell. Inference's
+   own high water **242 MB against 264**; the peak, now the run's end, stays 284 MB.
 

@@ -6118,6 +6118,8 @@ $decl bst $func ($decl e0 env.node) {
   // §5.5: "`$fwd` slots share one system of equations."
   $decl fwds $mut $alloc fwd_list.node
   $decl res  $mut $alloc res_list.node
+  // How many of `res`, from its far end, `solve_early` has solved and put into `env`.
+  $decl nres $mut $alloc 0
 }
 
 $decl proto_bst $call bst (env.nil)
@@ -6255,17 +6257,18 @@ $decl subst_others $func ($decl t T.proto_ty, $decl rs res_list.node, $decl self
 )
 
 $decl solve_once $func ($decl cx proto_ctx, $decl rs res_list.node, $decl all res_list.node,
-                        $decl acc res_list.node, $decl x P.proto_span) $match rs (
+                        $decl acc res_list.node, $decl x P.proto_span, $decl tl res_list.node)
+  $match rs (
   $case {$prop tag "cons"} {
     // An answer with no placeholder anywhere (`pa`, props' types included) is final: no
     // substitution changes it and `close_rec` has nothing to tie. A file's top level keeps
     // every group it solved (`solve_early`), so this is most of them.
     $decl t2  $if ($call T.has_pa (rs.head.ty, 0))
-                  ($call close_rec (cx, $call subst_others (rs.head.ty, all, rs.head.id),
-                                    rs.head.id, x))
+                  ($call close_rec (cx, $call subst_others ($call subst_others (rs.head.ty, all,
+                      rs.head.id), tl, rs.head.id), rs.head.id, x))
                   rs.head.ty
     $decl ret $call solve_once (cx, rs.tail, all, $call res_list.cons ($call res_ent (rs.head.id,
-        t2), acc), x)
+        t2), acc), x, tl)
   }.ret,
   $case rs ($call res_list.rev_free (acc, res_list.nil))
 )
@@ -6273,15 +6276,19 @@ $decl solve_once $func ($decl cx proto_ctx, $decl rs res_list.node, $decl all re
 // Each round's answers are the next round's input and nothing else's, so a round after the
 // first gives the list it read back (`mine`); the caller's own list is left alone.
 $fwd solve_next
+// `tl`: answers solved already, which the ones solved here may name and are not solved again.
 $decl solve_go $func ($decl cx proto_ctx, $decl rs res_list.node, $decl n 0,
-                      $decl x P.proto_span, $decl mine P.boolean)
+                      $decl x P.proto_span, $decl mine P.boolean, $decl tl res_list.node)
   $if ($call eq_int (n, 0)) rs
-      ($call solve_next (cx, $call solve_once (cx, rs, rs, res_list.nil, x), rs, n, x, mine))
+      ($call solve_next (cx, $call solve_once (cx, rs, rs, res_list.nil, x, tl), rs, n, x, mine,
+           tl))
 $decl solve_next $func ($decl cx proto_ctx, $decl nx res_list.node, $decl old res_list.node,
-                        $decl n 0, $decl x P.proto_span, $decl mine P.boolean)
-  $do ($if mine ($call res_list.free (old)) ()) ($call solve_go (cx, nx, $call sub (n, 1), x, true))
+                        $decl n 0, $decl x P.proto_span, $decl mine P.boolean,
+                        $decl tl res_list.node)
+  $do ($if mine ($call res_list.free (old)) ())
+      ($call solve_go (cx, nx, $call sub (n, 1), x, true, tl))
 $decl solve $func ($decl cx proto_ctx, $decl rs res_list.node, $decl n 0, $decl x P.proto_span)
-  $call solve_go (cx, rs, n, x, false)
+  $call solve_go (cx, rs, n, x, false, res_list.nil)
 
 // A sibling typed against the group's placeholders, with the answers in — which writes a
 // `μ` beside its own unrolling, so it is written once again (`T.canon`).
@@ -6337,15 +6344,34 @@ $decl env_take $func ($decl e env.node, $decl vs T.vsubs.node, $decl rv T.vsubs.
                                                e.head.name, $call solved_ty (e.head.ty, vs, rv)),
                 acc)),
       $case e ($call env.rev_free (acc, e))))
+// The first `k` of `rs`, newest first as `rs` holds them, and what follows them.
+$decl res_first $func ($decl rs res_list.node, $decl k 0, $decl acc res_list.node)
+  $if ($call eq_int (k, 0)) ($call res_list.rev_free (acc, res_list.nil)) ($match rs (
+      $case {$prop tag "cons"}
+        $call res_first (rs.tail, $call sub (k, 1), $call res_list.cons (rs.head, acc)),
+      $case rs ($call res_list.rev_free (acc, res_list.nil))))
+$decl res_after $func ($decl rs res_list.node, $decl k 0)
+  $if ($call eq_int (k, 0)) rs ($match rs (
+      $case {$prop tag "cons"} $call res_after (rs.tail, $call sub (k, 1)),
+      $case rs rs))
+// Only the answers added since the last early solve are solved, in as many rounds as there are
+// of them: those before are final — closed then, and naming no `$fwd` completed since, or
+// `res_open` would have stopped that solve — so solving them again changed nothing, and it
+// rebuilt the whole list once per round, n² cells per solve (24 MB over a self-emit).
 $decl solve_early $func ($decl cx proto_ctx, $decl s proto_bst, $decl x P.proto_span) {
   $decl rs  $call eval_res (s.res)
   $decl ret $if ($call res_open ($call eval_fwds (s.fwds), rs)) () {
-    $decl solved $call solve (cx, rs, $call res_list.length (rs, 0), x)
+    $decl n      $call res_list.length (rs, 0)
+    $decl k      $call sub (n, $call ival (s.nres))
+    $decl tl     $call res_after (rs, k)
+    $decl solved $call solve_go (cx, $call res_first (rs, k, res_list.nil), k, x, false, tl)
     $decl vs     $call compose_res (solved)
     $decl e      $call eval_env (s.env)
     $decl put    $set s.env ($call env_take (e, vs, $call T.rec_subs (vs, T.vsubs.nil),
                      $call env_last (e, vs, 0, -1), env.nil))
-    $decl kept   $set s.res solved
+    $decl kept   $set s.res ($call res_list.rev_free ($call res_list.reverse (solved,
+                     res_list.nil), tl))
+    $decl nk     $set s.nres n
     $decl ret2   ()
   }.ret2
 }.ret

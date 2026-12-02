@@ -5002,3 +5002,50 @@ inference's `μ` while its body still derives the unrolling — one C struct und
 indices — so emit puts an identity re-tag `switch` at the return (`proto_resolver`, `ctx`,
 the type tables). Correct (round 1 clean under ASan, `zig build test` passing) and not
 landed.
+
+## Where a self-emit's 284 MB is, by phase (2026-12-02)
+
+RSS and the heap (`mallinfo2`) at each phase's entry, on the seed; and a census as before
+("What a self-emit leaves at 459 MB"), now with the scratch arena's bump allocations
+attributed to their callers too:
+
+| entry of | RSS | heap in use | free in heap |
+|---|---|---|---|
+| `infer_ok` | 23 MB | 1 MB | 0 |
+| `lower_ok` | 264 MB | 149 MB | 91 MB |
+| `verify` | 270 MB | 177 MB | 63 MB |
+| `emit_program` | 270 MB | 179 MB | 62 MB |
+| `print_text` | 283 MB | 236 MB | 17 MB |
+
+The peak is now **flat**: inference reaches 264 MB on its own and hands 91 MB back (the arena,
+the index tries), lowering and emit refill that space, and the run ends ~20 MB above it. So
+both bounds have to come down for the peak to: what is held at the end, and inference's own
+transient.
+
+- **Held at the end, 236 MB**: garbage nothing frees, 92 MB (inference 46, emit 23, lowering
+  22), and what is reachable — inference's types and their lists 75, lowering's IR 30, emit's
+  outputs 26, the type language's tables made at start 17.
+- **Inference's transient**: 67 MB of arena — `bind` 25 (environment cells), `solve_once` 24,
+  `ix_seg` 7, `env_take` 6.
+- Inference's root garbage, by site: `raw_block` 6.1, `bst`'s cells 4.1, `props_sort` 3.0,
+  `free_names` 2.3, `shty_tys` 2.3, `kshow_fields` 1.8, `t_func_x` 1.8, `upd_field` 1.5,
+  `put_field` 1.4, `param_names` 1.2.
+
+## An early solve solves only what is new: inference's high water 264 MB → 242 MB (2026-12-02)
+
+`solve_early` runs at every `$decl` completing a `$fwd` once no `$fwd` is open, and solved the
+block's whole list of answers for `length` rounds, each round rebuilding the list: 151 early
+solves over a self-emit, lists up to 63 long, ~90,000 cells, each holding a type node inline —
+the arena's 24 MB under `solve_once`. The answers solved before are final (closed then, and
+naming no `$fwd` completed since, or `res_open` would have stopped that solve), so solving them
+again changed nothing. Now an early solve takes the answers added since the last one (`bst`'s
+`nres`), solves those for as many rounds as there are of them, substituting the earlier answers
+too (`solve_once`'s `tl`), and keeps the rest of the list as it was.
+
+| self-emit | inference's high water (RSS) | peak | instructions |
+|---|---|---|---|
+| old compiler, new source | 264 MB | 284 MB | 13.05 billion |
+| new answers only | **242 MB** | 284 MB | 12.96 billion |
+
+The peak does not move: it is the run's end now (above), which this does not touch. Every
+output unchanged over 303 inputs; round 1 clean under ASan.
