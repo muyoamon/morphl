@@ -4729,3 +4729,20 @@ Every output unchanged over 303 inputs; round 1 clean under ASan both times.
   above (the environment 14.4 MB, module members 6.7, the environment index 4.3). Why is not
   measured: the peak is emit's, after the release, so what counts is how much of what the
   release gives back emit's own allocations reuse.
+
+## Rejected: emit's storage and lists from the scratch arena, released after emit (2026-12-01)
+
+The same change as lowering's: `$decl allocator P.scratch` in `emit.mpl` (the hits `mplc build`
+hands in kept above it, on the root), eight of its list families `P.slist`, and a mark and
+release around `emit_program` in `compiler.emit` and `emit_with`. Correct — round 1 clean under
+ASan once `chunks` stayed on the root (`ch_drop` gives its cells back one by one, and ASan
+caught a `raw_free` of arena memory), a fixed point — and worth nothing: a self-emit peaked at
+460 MB with it and without, instructions level.
+
+- **The peak is emit's end** ("Emit's share of the peak" above), so a release after
+  `emit_program` gives back memory only printing could reuse, and printing allocates little
+  since its de-duplication set was rewritten.
+- **Emit's garbage is not in its own families**: it is the runtime's strings (27 MB) and `strs`
+  lists (`c_bytes`, `emit_args`), which the parser, inference and the outputs share. Taking it
+  would need a release inside emit — per output or per function — over working lists of a
+  scratch string-list type, while the pieces an output keeps stay on the root.
