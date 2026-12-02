@@ -4981,3 +4981,24 @@ placeholder. The peak fell by more than any one rollback window (64 MB at most) 
 because the cascade's windows were nested inside one another. Every output unchanged over 303
 inputs; round 1 clean under ASan. What is left is specialisation members (`prelude_list_*`),
 which have no module type to be seeded from.
+
+## Rejected: seeding a specialisation's members from inference's memo (2026-12-02)
+
+After the two entries above, a self-emit's 103 remaining retries were all specialisation
+members (`prelude_list_*`), which have no module type to be seeded from. Inference memoises
+each specialisation's type under the key lowering builds for it as the module's `isctx`
+(`memo_key` + `ct_vals`, `L.spec_ictx`), so the memo, copied out like `mod_types`, seeds
+them the same way: `seed_ty` by path, then by `isctx`, a member found among the block's
+fields or props. 333 members seeded, no misses, and no retry left anywhere in a self-emit.
+
+| self-emit | peak | cycles | instructions | emitted C |
+|---|---|---|---|---|
+| without | 284 MB | 10.54 billion | 13.08 billion | 9,534,346 B |
+| specialisations seeded | 282 MB | 10.44 billion | 13.04 billion | 9,553,459 B |
+
+Not worth it. The retries left were of small members, so the peak moved 2 MB and the time
+within noise. And 24 of 303 outputs changed for the worse: a seeded member's result is
+inference's `μ` while its body still derives the unrolling — one C struct under two type
+indices — so emit puts an identity re-tag `switch` at the return (`proto_resolver`, `ctx`,
+the type tables). Correct (round 1 clean under ASan, `zig build test` passing) and not
+landed.
