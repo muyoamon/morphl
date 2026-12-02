@@ -4823,3 +4823,32 @@ Three sites from the census, each a value with one owner that nothing gave back:
 
 Every output unchanged over 303 inputs; round 1 clean under ASan. The instructions are the
 memo's: module names were worked out again at every identity.
+
+## Key strings made once or not at all: 391 MB → 362 MB, −7.4%, −0.9% instructions (2026-12-01)
+
+Re-run at 391 MB, the census put a self-emit's garbage at 162 MB, and the key strings were its
+largest text: inference's `fn_key_of` 5.4 MB, `check_one` 2.6, `alias_hit` 1.5, `root_mark`
+1.2; lowering's `keep_key` 4.2 and `alloc_ident` 1.4. Most were built only to be compared.
+
+- **Matched in place.** `Pa.site_is (k, file, line, col)` and `Pa.pos_is (k, line, col)` say
+  whether a key is `<file>:<line>:<col>` or `<line>:<col>` by reading its parts (`num_is`, a
+  sign then digits, as `int_to_str` writes them), making nothing. Inference's eleven
+  `in_strs (…, fn_key_of (cx, x))` lookups are `has_site`, `set_check`'s is too, and
+  lowering's four `eq_str (…, keep_key (…))` are `Pa.pos_is`.
+- **Made in one allocation.** A key that is kept (`Pa.site_key`, `Pa.pos_key`, lowering's
+  `alloc_ident`) is one `concat_all`, its `int_to_str` parts and the array given back. Each
+  used to be four nested `concat`s, three of them garbage.
+- **Not made where it is not said.** `check_one` built `"argument <i> is "` for every argument
+  it checked (§7.1: a `$decl` is evaluated whether or not anything reads it) and used it only
+  on a refusal or a deferred check; it is `arg_why (i)` there now. `alias_hit` built
+  `$al:<name>=` at every environment entry it passed, and compares slices instead.
+  `root_named` built `$r:<name>` at every entry, and makes it once per walk.
+
+| self-emit | peak | instructions |
+|---|---|---|
+| old compiler, new source | 391 MB | 16.49 billion |
+| keys matched or made once | **362 MB** | 16.35 billion |
+
+29 MB against the ~18 MB of text the census counted: a short string pays malloc's header and
+rounding about its own size again. Every output unchanged over 303 inputs; round 1 clean
+under ASan.

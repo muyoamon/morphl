@@ -21,6 +21,9 @@ $decl int_to_str $primitives.int_to_str
 $decl read_file  $primitives.read_file
 $decl box_ptr    $primitives.box_ptr
 $decl raw_free   $primitives.raw_free
+$decl str_ptr    $primitives.str_ptr
+$decl array_ptr  $primitives.array_ptr
+$decl concat_all $primitives.concat_all
 
 $decl not  P.not
 $decl and  P.and
@@ -2270,6 +2273,64 @@ $decl mn_key_parts $func ($decl rs pstrs.node, $decl acc pstrs.node) $match rs (
         $call pstrs.cons (rs.head, acc))),
   $case rs acc
 )
+// Keys naming a source position, made and matched (RECLAIM.md): `site_key` is
+// `<file>:<line>:<col>` and `pos_key` `<line>:<col>`, each one allocation, its parts given
+// back; `site_is` and `pos_is` say whether a key is one without making it. Lookups built a
+// key only to compare it, through nested `concat`s, and every string on the way was garbage.
+$decl str_free $func ($decl s "") $call raw_free ($call str_ptr (s))
+$decl pos_key $func ($decl line 0, $decl col 0) {
+  $decl a   $call int_to_str (line)
+  $decl b   $call int_to_str (col)
+  $decl xs  $array (a, ":", b)
+  $decl ret $call concat_all (xs)
+  $decl fr  $do ($call raw_free ($call array_ptr (xs)))
+                ($do ($call str_free (a)) ($call str_free (b)))
+}.ret
+$decl site_key $func ($decl f "", $decl line 0, $decl col 0) {
+  $decl a   $call int_to_str (line)
+  $decl b   $call int_to_str (col)
+  $decl xs  $array (f, ":", a, ":", b)
+  $decl ret $call concat_all (xs)
+  $decl fr  $do ($call raw_free ($call array_ptr (xs)))
+                ($do ($call str_free (a)) ($call str_free (b)))
+}.ret
+// The decimal integer at `k`'s byte `i` on, as `int_to_str` writes one: where it ends, and its
+// value; `e` is `i` when no digit is there.
+$decl num_got $func ($decl ee 0, $decl vv 0) { $decl e ee  $decl v vv }
+$decl num_digits $func ($decl k "", $decl i 0, $decl v 0)
+  $if ($and $call lt (i, $call len (k))
+       $and $call lt (47, $call byte (k, i)) $call lt ($call byte (k, i), 58))
+      ($call num_digits (k, $call add (i, 1),
+           $call add ($call mul (v, 10), $call sub ($call byte (k, i), 48))))
+      ($call num_got (i, v))
+// Whether `k` from byte `i` to its end is exactly `<n>` (a sign, then digits).
+$decl num_is $func ($decl k "", $decl i 0, $decl e 0, $decl n 0) {
+  $decl neg $and $call lt (i, e) $call eq_int ($call byte (k, i), 45)
+  $decl d0  $if neg ($call add (i, 1)) i
+  $decl got $call num_digits ($call slice (k, 0, e), d0, 0)
+  $decl ret $and $call eq_int (got.e, e) $and $call lt (d0, e)
+                 $call eq_int ($if neg ($call sub (0, got.v)) got.v, n)
+}.ret
+// The first `:` in `k` from `i` on, or `len (k)`.
+$decl colon_at $func ($decl k "", $decl i 0)
+  $if ($call lt (i, $call len (k)))
+      ($if ($call eq_int ($call byte (k, i), 58)) i ($call colon_at (k, $call add (i, 1))))
+      ($call len (k))
+$decl pos_at $func ($decl k "", $decl i 0, $decl line 0, $decl col 0) {
+  $decl c   $call colon_at (k, i)
+  $decl ret $and $call lt (c, $call len (k))
+                 $and $call num_is (k, i, c, line)
+                      $call num_is (k, $call add (c, 1), $call len (k), col)
+}.ret
+$decl pos_is $func ($decl k "", $decl line 0, $decl col 0) $call pos_at (k, 0, line, col)
+$decl site_is $func ($decl k "", $decl f "", $decl line 0, $decl col 0) {
+  $decl lf  $call len (f)
+  $decl ret $and $call lt (lf, $call len (k))
+                 $and $call eq_str ($call slice (k, 0, lf), f)
+                 $and $call eq_int ($call byte (k, lf), 58)
+                      $call pos_at (k, $call add (lf, 1), line, col)
+}.ret
+
 $decl mod_name $func ($decl path "", $decl base "", $decl rs pstrs.node) {
   $decl hit $call mn_find ($call pstrs.val (mn_memo), path, base, rs)
   $decl ret $match hit (

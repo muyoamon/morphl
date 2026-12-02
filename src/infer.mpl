@@ -1444,20 +1444,26 @@ $decl root_len $call env.length (root_env, 0)
 $decl root_mark $func ($decl nm "") $call concat ("$r:", nm)
 $decl bind_root $func ($decl e env.node, $decl n "", $decl r P.boolean)
   $if r ($call bind (e, $call root_mark (n), T.t_unit)) e
-$decl root_ix $func ($decl tr ixtrie, $decl n "") {
+$decl root_ix $func ($decl tr ixtrie, $decl n "", $decl rm "") {
   $decl p   ($call ix_find (tr, n)).pos
-  $decl ret $if ($call lt (p, ($call ix_find (tr, $call root_mark (n))).pos)) true
+  $decl ret $if ($call lt (p, ($call ix_find (tr, rm)).pos)) true
                 ($if ($call lt (-1, p)) ($call not ($call lt (root_len, p))) false)
 }.ret
-$decl root_named $func ($decl e env.node, $decl n "") $match e (
+// `rm` is `n`'s mark, made once for the walk rather than at every entry it passes.
+$decl root_named_go $func ($decl e env.node, $decl n "", $decl rm "") $match e (
   $case {$prop tag "cons"}
-    $if ($call eq_str (e.head.name, $call root_mark (n))) true
+    $if ($call eq_str (e.head.name, rm)) true
         ($if ($call eq_str (e.head.name, n))
              ($call not ($call lt (root_len, $call env.length (e, 0))))
-        ($if ($call eq_str (e.head.name, ix_mark)) ($call root_ix ($call ix_tr (e.head.ty), n))
-             ($call root_named (e.tail, n)))),
+        ($if ($call eq_str (e.head.name, ix_mark)) ($call root_ix ($call ix_tr (e.head.ty), n, rm))
+             ($call root_named_go (e.tail, n, rm)))),
   $case e false
 )
+$decl root_named $func ($decl e env.node, $decl n "") {
+  $decl rm  $call root_mark (n)
+  $decl ret $call root_named_go (e, n, rm)
+  $decl fr  $call Pa.str_free (rm)
+}.ret
 
 // ------------------------------------------------------------------ the walk
 
@@ -2182,8 +2188,21 @@ $decl proto_mres $call mres (env.nil, 0, 0, 0, "")
 
 $decl fn_key_of $func ($decl cx proto_ctx, $decl n Pa.proto_node) {
   $decl sp  $call P.span_of (n)
-  $decl ret $call concat ($call sval (cx.file), $call concat (":", $call concat (
-                $call int_to_str (sp.line), $call concat (":", $call int_to_str (sp.col)))))
+  $decl ret $call Pa.site_key ($call sval (cx.file), sp.line, sp.col)
+}.ret
+// Whether `n`'s key is among `xs`, or is `k`, without making it (`Pa.site_is`).
+$decl in_sites $func ($decl xs strs.node, $decl f "", $decl l 0, $decl c 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call Pa.site_is (xs.head, f, l, c)) true ($call in_sites (xs.tail, f, l, c)),
+  $case xs false
+)
+$decl has_site $func ($decl cx proto_ctx, $decl xs strs.node, $decl n Pa.proto_node) {
+  $decl sp  $call P.span_of (n)
+  $decl ret $call in_sites (xs, $call sval (cx.file), sp.line, sp.col)
+}.ret
+$decl site_of $func ($decl cx proto_ctx, $decl k "", $decl n Pa.proto_node) {
+  $decl sp  $call P.span_of (n)
+  $decl ret $call Pa.site_is (k, $call sval (cx.file), sp.line, sp.col)
 }.ret
 
 // A body starts: it takes the next serial and becomes the current one, and — only if it
@@ -2430,7 +2449,7 @@ $decl note_placed $func ($decl cx proto_ctx, $decl n Pa.proto_node, $decl t T.pr
       ($call strs.val (cx.placed))
 
 $decl placed_at $func ($decl cx proto_ctx, $decl n Pa.proto_node)
-  $call in_strs ($call strs.val (cx.placed), $call fn_key_of (cx, n))
+  $call has_site (cx, $call strs.val (cx.placed), n)
 
 // What the walk knows about a name: whether this activation binds it, and whether it is a
 // place this activation made.
@@ -2502,7 +2521,7 @@ $decl owns_any $func ($decl cx proto_ctx, $decl e owns.node, $decl xs Pa.nodes.n
 // storage: a name's slot, own when the name is bound here, or fresh frame storage, always
 // own. Anything else is what it holds.
 $decl owns_arg $func ($decl cx proto_ctx, $decl e owns.node, $decl x Pa.proto_node)
-  $if ($call in_strs ($call strs.val (cx.slotref), $call fn_key_of (cx, x)))
+  $if ($call has_site (cx, $call strs.val (cx.slotref), x))
       ($match x ($case {$prop tag "name"} ($call bound_here (e, x.text)), $case x true))
       ($call owns_x (cx, e, x))
 
@@ -2572,7 +2591,7 @@ $decl owns_form $func ($decl cx proto_ctx, $decl e owns.node, $decl x Pa.proto_n
       // own if the callee or an argument is: §R makes a callee's result places borrowed
       // from what it was given, never its own.
       ($if ($call eq_str (k, "call"))
-          ($if ($call in_strs ($call strs.val (cx.ctorcalls), $call fn_key_of (cx, x))) true
+          ($if ($call has_site (cx, $call strs.val (cx.ctorcalls), x)) true
           ($if ($call placed_at (cx, x))
                ($if ($call owns_x (cx, e, $call op (x, 0))) true
                     ($call owns_args (cx, e, $call group_items ($call op (x, 1)))))
@@ -2628,7 +2647,7 @@ $decl owner_check $func ($decl cx proto_ctx, $decl n proto_projn) {
   $decl tg  $call node_val (n.target)
   $decl ret $match tg (
       $case {$prop tag "block"}
-        $if ($call eq_str ($call fn_key_of (cx, n), $call sval (cx.fbody))) ()
+        $if ($call site_of (cx, $call sval (cx.fbody), n)) ()
         {
           $decl r    $call owns_items (cx, owns.nil, $call Pa.nodes.val (tg.items), false)
           $decl ret2 $if ($call own_of_name (r.env, n.field))
@@ -2655,7 +2674,7 @@ $decl tail_obj_err $func ($decl cx proto_ctx, $decl x Pa.proto_node)
 $decl tail_args $func ($decl cx proto_ctx, $decl e owns.node, $decl xs Pa.nodes.node) $match xs (
   $case {$prop tag "cons"}
     $do ($if ($and $call placed_at (cx, xs.head) $call owns_arg (cx, e, xs.head))
-             ($if ($call in_strs ($call strs.val (cx.slotref), $call fn_key_of (cx, xs.head)))
+             ($if ($call has_site (cx, $call strs.val (cx.slotref), xs.head))
                   ($call tail_obj_err (cx, xs.head)) ($call tail_arg_err (cx, xs.head))) ())
         ($call tail_args (cx, e, $call Pa.nodes.val (xs.tail))),
   $case xs ()
@@ -2711,22 +2730,21 @@ $decl fresh_x $func ($decl cx proto_ctx, $decl x Pa.proto_node)
   ($if ($or $call is_form (x, "mut") $call is_form (x, "const"))
        ($call fresh_x (cx, $call op (x, 0)))
   ($if ($call is_form (x, "call"))
-       ($call in_strs ($call strs.val (cx.ctorcalls), $call fn_key_of (cx, x)))
+       ($call has_site (cx, $call strs.val (cx.ctorcalls), x))
        false))
 $decl set_err $func ($decl cx proto_ctx, $decl x Pa.proto_node, $decl what "")
   $do ($call err (cx, $call concat ("storage cannot hold a place that may end before it: ", $call concat (what,
       " — $set stores a place only into storage this call made, and only a place lent to this call (§5.3a)")), x)) ()
 $decl set_check $func ($decl cx proto_ctx, $decl e owns.node, $decl f owns.node,
                        $decl x Pa.proto_node) {
-  $decl k   $call fn_key_of (cx, x)
   $decl tg  $call op (x, 0)
   $decl v   $call op (x, 1)
   $decl fr  $match tg ($case {$prop tag "name"} ($call own_of_name (f, tg.text)), $case tg false)
-  $decl ret $if ($call in_strs ($call strs.val (cx.setchk), k))
+  $decl ret $if ($call has_site (cx, $call strs.val (cx.setchk), x))
       ($if ($call not (fr)) ($call set_err (cx, x, "this storage is not one this call made"))
       ($if ($call owns_x (cx, e, v)) ($call set_err (cx, x, "this value holds a place made in this call"))
            ()))
-      ($if ($call in_strs ($call strs.val (cx.settrait), $call fn_key_of (cx, v)))
+      ($if ($call has_site (cx, $call strs.val (cx.settrait), v))
            ($if ($call not (fr))
                 ($call set_err (cx, v, "this trait object refers to frame storage, and the storage is not one this call made"))
            ($if ($call owns_arg (cx, e, v))
@@ -2879,7 +2897,7 @@ $decl root_res $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_nod
          ($if ($call root_res (cx, e, $call op (n, 1), rb, ds))
               ($call root_res (cx, e, $call op (n, 2), rb, ds)) false)
     ($if ($call eq_str (n.keyword, "call"))
-         ($call not ($call in_strs ($call strs.val (cx.nonroot), $call fn_key_of (cx, n))))
+         ($call not ($call has_site (cx, $call strs.val (cx.nonroot), n)))
          false))),
   $case {$prop tag "proj_name"} {
     $decl tg   $call node_val (n.target)
@@ -2929,10 +2947,11 @@ $decl alias_mark $func ($decl nm "", $decl tg "") $call concat ("$al:", $call co
 // `nm`'s target when it is the hidden `$al:<tx>=<target>` entry, or "". A helper, so that
 // `alias_of` recurses in tail position: the walk is as long as the environment.
 $decl alias_hit $func ($decl nm "", $decl tx "") {
-  $decl pre  $call concat ("$al:", $call concat (tx, "="))
-  $decl k    $call len (pre)
-  $decl hit  $if ($call lt ($call len (nm), k)) false
-                 ($call eq_str ($call slice (nm, 0, k), pre))
+  $decl k    $call add (5, $call len (tx))
+  $decl hit  $and $call lt (k, $call add ($call len (nm), 1))
+                  $and $call eq_str ($call slice (nm, 0, 4), "$al:")
+                  $and $call eq_str ($call slice (nm, 4, $call sub (k, 1)), tx)
+                       $call eq_int ($call byte (nm, $call sub (k, 1)), 61)
   $decl ret  $if hit ($call slice (nm, k, $call len (nm))) ""
 }.ret
 $decl alias_of $func ($decl e env.node, $decl tx "") $match e (
@@ -2972,7 +2991,7 @@ $decl same_ctor $func ($decl cx proto_ctx, $decl e env.node, $decl b Pa.proto_no
     $decl ret2 $call same_ctor_arms (cx, ea, $call group_items ($call op (b, 1)), "", sn)
   }.ret2
   ($if ($and $call is_form (b, "call")
-             $call in_strs ($call strs.val (cx.ctorcalls), $call fn_key_of (cx, b)))
+             $call has_site (cx, $call strs.val (cx.ctorcalls), b))
        ($call alias_of (e, $call callee_text ($call node_val ($call op (b, 0))))) ""))
 
 // §5.3a: a body that constructs — a `$new` of frame kind, through `$mut` or `$const`, or a
@@ -2983,7 +3002,7 @@ $decl ctor_body $func ($decl cx proto_ctx, $decl e env.node, $decl b Pa.proto_no
   ($if ($or $call is_form (b, "mut") $call is_form (b, "const"))
        ($call is_form ($call op (b, 0), "new"))
   ($if ($call is_form (b, "call"))
-       ($call in_strs ($call strs.val (cx.ctorcalls), $call fn_key_of (cx, b)))
+       ($call has_site (cx, $call strs.val (cx.ctorcalls), b))
   ($if ($or $call is_form (b, "if") $call is_form (b, "match"))
        ($call not ($call eq_str ($call same_ctor (cx, e, b), "")))
        false)))
@@ -3332,7 +3351,7 @@ $decl prov_of $func ($decl cx proto_ctx, $decl e env.node, $decl x Pa.proto_node
   // fallible constructor's allocated block, `<&^T, none>`, is named to be freed.
   ($if ($call is_form (x, "try")) ($call prov_of (cx, e, $call op (x, 0), t))
   ($if ($call is_form (x, "call"))
-       ($if ($call in_strs ($call strs.val (cx.nonroot), $call fn_key_of (cx, x))) -2
+       ($if ($call has_site (cx, $call strs.val (cx.nonroot), x)) -2
             ($if ($call root_callee (e, $call op (x, 0))) -1 -2))
   ($match x (
       $case {$prop tag "name"} ($call prov_named (e, x.text, $call ival (cx.fdepth))),
@@ -3993,6 +4012,10 @@ $decl inject_check $func ($decl cx proto_ctx, $decl a T.proto_ty, $decl p T.prot
 // One argument against its parameter: §6's coercion, §5.3a's escape, a deferred call
 // against a function still being typed, §4.8's overload resolution, and the subtype check
 // — or §5.5's deferral of it while a knot is open. False on an error.
+// What a refused or deferred argument check says first: made only where it is said, since
+// §7.1 builds a `$decl`'s value whether or not anything reads it.
+$decl arg_why $func ($decl i 0)
+  $call concat ("argument ", $call concat ($call int_to_str (i), " is "))
 $decl check_one $func ($decl cx proto_ctx, $decl e env.node, $decl p T.proto_ty,
                        $decl x Pa.proto_node, $decl raw T.proto_ty, $decl i 0,
                        $decl es T.cints.node, $decl pd -1) {
@@ -4004,7 +4027,6 @@ $decl check_one $func ($decl cx proto_ctx, $decl e env.node, $decl p T.proto_ty,
                     $case {$prop tag "over"} ($call cand_for ($call T.tys.val (at0.cands), p)),
                     $case at0 at0))
                 at0
-  $decl why $call concat ("argument ", $call concat ($call int_to_str (i), " is "))
   // What is passed holds a place when the parameter takes storage and the argument is
   // one, or when the value read through it holds one (§5.4) — recorded for `owns_x`.
   // A value coerced to a trait object passes the object, which refers to the value's own
@@ -4057,9 +4079,10 @@ $decl check_one $func ($decl cx proto_ctx, $decl e env.node, $decl p T.proto_ty,
       // now — otherwise every call inside a recursive group would fail against its own
       // placeholder.
       ($if ($or $call has_free_var (at) $call has_free_var (p))
-          ($do ($call defer_check (cx, at, p, why, x)) true)
+          ($do ($call defer_check (cx, at, p, $call arg_why (i), x)) true)
           ($do ($call T.explain (at, p))
-               ($do ($call err (cx, $call concat (why, $call concat ($call T.show (at),
+               ($do ($call err (cx, $call concat ($call arg_why (i),
+                         $call concat ($call T.show (at),
                          $call concat (", expected ", $call concat ($call T.show (p),
                              $call T.why_not (at, p))))), x))
                     false))))
@@ -7284,7 +7307,7 @@ $decl infer_free $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_form
 // A call that constructs (§5.3a), as `infer_call` recorded it.
 $decl alloc_ctor $func ($decl cx proto_ctx, $decl x Pa.proto_node)
   $if ($call is_form (x, "call"))
-      ($call in_strs ($call strs.val (cx.ctorcalls), $call fn_key_of (cx, x))) false
+      ($call has_site (cx, $call strs.val (cx.ctorcalls), x)) false
 
 // SPEC §5.3a, composition: `$alloc` of a constructing call allocates the block with the
 // storage its own call makes, so a frame place in the block is refused only when one could

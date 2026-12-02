@@ -379,4 +379,8 @@ above are the same file, edited.
    (`part_step`), module names memoised per path and resolver (`Pa.mod_name`), and the
    parser's reversed group and block lists turned round with `rev_free`. A self-emit peaks at
    **391 MB against 409**.
+   **Key strings** (2026-12-01): matched in place (`Pa.site_is`, `Pa.pos_is`) where they were
+   built only to be compared, made in one allocation where they are kept (`Pa.site_key`,
+   `Pa.pos_key`), and a diagnostic's prefix made only where it is said. A self-emit peaks at
+   **362 MB against 391**.
 

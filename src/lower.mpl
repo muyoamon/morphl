@@ -29,6 +29,7 @@ $decl Y  $import "tyio"
 
 // §8's operations that allocate a string, reached through `$primitives` (TEXT.md).
 $decl concat     $primitives.concat
+$decl concat_all $primitives.concat_all
 $decl int_to_str $primitives.int_to_str
 $decl read_file  $primitives.read_file
 $decl array      $primitives.array
@@ -2849,8 +2850,9 @@ $decl has_defer $func ($decl xs Pa.nodes.node) $match xs (
     $if ($call is_form (xs.head, "defer")) true ($call has_defer ($call Pa.nodes.val (xs.tail))),
   $case xs false
 )
-$decl keep_key $func ($decl line 0, $decl col 0)
-  $call concat ($call int_to_str (line), $call concat (":", $call int_to_str (col)))
+// `<line>:<col>`, one allocation (`Pa.pos_key`); a key only compared is matched in place
+// (`Pa.pos_is`), never made.
+$decl keep_key $func ($decl line 0, $decl col 0) $call Pa.pos_key (line, col)
 // SPEC §5.3a's `ctalloc` (`cta_ent`): the site it names, the allocator member it allocates
 // with, and that member read back, which the record holds only when it is not the root's.
 $decl cta_key $func ($decl x Pa.proto_node) {
@@ -8067,10 +8069,13 @@ $fwd lower_items
 $decl alloc_ident $func ($decl e benv.node) {
   $decl f   $call lookup (e, "allocator")
   $decl b   f.bnd
-  $decl ret $if f.hit
-      ($call concat (b.kind, $call concat (":", $call concat ($call int_to_str (b.slot),
-          $call concat (":", b.name)))))
-      ""
+  // One allocation, its parts given back (`Pa.site_key`'s way).
+  $decl ret $if f.hit {
+      $decl sl   $call int_to_str (b.slot)
+      $decl xs   $array (b.kind, ":", sl, ":", b.name)
+      $decl ret2 $call concat_all (xs)
+      $decl fr   $do ($call P.raw_free ($call P.array_ptr (xs))) ($call Pa.str_free (sl))
+    }.ret2 ""
 }.ret
 
 $decl is_alloc_init $func ($decl n Pa.proto_node)
@@ -8836,7 +8841,7 @@ $decl ctor_site $func ($decl st proto_lst, $decl n Pa.proto_node, $decl cr0 prot
   $decl ca   $call cta_val (st.ctalloc)
   $decl sp   $call P.span_of (n)
   $decl am   $if ($call eq_str (ca.key, "")) false
-                 ($call eq_str (ca.key, $call keep_key (sp.line, sp.col)))
+                 ($call Pa.pos_is (ca.key, sp.line, sp.col))
   $decl dn   $if am ($do ($set st.ctalloc ($call cta_ent ("", ca.user, ca.env, ca.mir, ca.mty,
                  ca.at, 1))) 0) 0
   $decl cr   $if am ($call ctor_alloc (cr0)) cr0
@@ -8933,7 +8938,7 @@ $decl ctor_rg_arg $func ($decl st proto_lst, $decl n Pa.proto_node, $decl cr pro
   $decl ca  $call cta_val (st.ctalloc)
   $decl sp  $call P.span_of (n)
   $decl am  $if ($call eq_str (ca.key, "")) false
-                ($call eq_str (ca.key, $call keep_key (sp.line, sp.col)))
+                ($call Pa.pos_is (ca.key, sp.line, sp.col))
   $decl pid $call intern (st, pt)
   $decl ret $if fwd ($call IR.e_local (pid, r.fs))
       ($if ($or am $call lt (r.slot, 0)) {
@@ -9329,7 +9334,7 @@ $decl flows_form $func ($decl st proto_lst, $decl n Pa.proto_node, $decl k "", $
        // §5.3a: a constructing call is the `$new` it stands for, keyed by its position
        // (`ctor_site`).
        $decl sp   $call P.span_of (n)
-       $decl ret2 $if ($call eq_str ($call keep_key (sp.line, sp.col), key)) 2
+       $decl ret2 $if ($call Pa.pos_is (key, sp.line, sp.col)) 2
            ($if ($call lt (0, $call flows_any (st, $call group_items ($call op (n, 1)), key, 0)))
                 1 0)
      }.ret2
@@ -9943,7 +9948,7 @@ $decl lower_block $func ($decl st proto_lst, $decl e benv.node, $decl xs Pa.node
   $decl dfs  $call dfr_list.val (st.defers)
   // Adopted by the declaring block: left on the stack, so its end and any `$try` run them.
   // Read on entry, since the literal's own `$decl`s set the mark afresh.
-  $decl kept $call eq_str ($call P.sval (st.keepat), $call keep_key (x.line, x.col))
+  $decl kept $call Pa.pos_is ($call P.sval (st.keepat), x.line, x.col)
   $decl kc   $if kept ($set st.keepat "") ($call P.sval (st.keepat))
   $decl isc  $call P.bval (st.nextscope)
   $decl ns0  $set st.nextscope false
