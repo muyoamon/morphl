@@ -6433,8 +6433,10 @@ $decl lower_form $func ($decl st proto_lst, $decl e benv.node, $decl n proto_for
       }.ret3
     }.ret2
     // §4.3: a view, not a value — no node, only a different type.
+    // The node is the operand's own, so it stands where the view does: in tail position when
+    // the view is (a call there, `alloc_in`'s included, is a tail call).
     ($if ($or $call eq_str (k, "mut") $call eq_str (k, "const")) {
-      $decl v  $call lval ($call lower (st, e, $call op (n, 0), false))
+      $decl v  $call lval ($call lower (st, e, $call op (n, 0), tail))
       // §5.3: a view preserves the kind. §8: `$const` of an array is `const [T]`, laid out
       // as `[T]`, so the node is the array's own.
       $decl au   $call T.unroll (v.ty)

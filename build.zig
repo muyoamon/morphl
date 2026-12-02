@@ -178,6 +178,9 @@ pub fn build(b: *std.Build) void {
         .{ .src = "tests/fixtures/array_view.mpl", .want = "213024\n", .stage0 = false },
         // §7.6: the root allocator conforms to a trait of its members, `M.any`'s among them.
         .{ .src = "tests/fixtures/root_alloc.mpl", .want = "4251\n", .stage0 = false },
+        // §4.3: a view of a local allocator's `$alloc` as a thunk's and a function's result,
+        // a call in tail position.
+        .{ .src = "tests/fixtures/alloc_view.mpl", .want = "3435\n", .stage0 = false },
         .{ .src = "tests/fixtures/ctor_recv.mpl", .want = "6652128997744", .stage0 = false },
         // §4.10: an `$overload` member whose candidates name the receiver, the chosen one a
         // closure over it called where it stands; and one of a constructor's block.
