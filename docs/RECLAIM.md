@@ -383,4 +383,7 @@ above are the same file, edited.
    built only to be compared, made in one allocation where they are kept (`Pa.site_key`,
    `Pa.pos_key`), and a diagnostic's prefix made only where it is said. A self-emit peaks at
    **362 MB against 391**.
+   **Subtyping's assumptions** (2026-12-01): a stack in one array, a context its `{base, n}`,
+   where a list consed one cell per goal in tail position. A self-emit peaks at **354 MB
+   against 361**.
 

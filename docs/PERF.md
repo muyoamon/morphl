@@ -4852,3 +4852,23 @@ largest text: inference's `fn_key_of` 5.4 MB, `check_one` 2.6, `alias_hit` 1.5, 
 29 MB against the ~18 MB of text the census counted: a short string pays malloc's header and
 rounding about its own size again. Every output unchanged over 303 inputs; round 1 clean
 under ASan.
+
+## Subtyping's assumptions as a stack in one array: 361 MB → 354 MB, −1.7% instructions (2026-12-01)
+
+`sub` records a goal before descending under a `rec` (`with_goal`), and the context it
+threads held them as a list: a cons per goal, made in tail position, so nothing could free it
+(`with_goal` 6.6 MB of the census's garbage across inference and lowering). A context is now
+`{base, n}` over one array of goals (`goal_arr`, doubled as it fills): assuming a goal writes
+it at `n`, and `mem_goal` scans `base` to `n`. A sibling branch has the same context and
+writes over what a finished one left — sound because the walk is strict, so a branch is done
+before the next starts. `sub` takes the stack's top (`goal_top`) as its base on entry and puts
+it back on exit, so a `sub` reached from inside another would start above it; none is today,
+since nothing the walk calls (`unroll`, `remap`, `subst`) calls `sub`.
+
+| self-emit | peak | instructions |
+|---|---|---|
+| old compiler, new source | 361 MB | 16.34 billion |
+| goals in one array | **354 MB** | 16.06 billion |
+
+The instructions are the allocation gone from subtyping's hot path. Every output unchanged
+over 303 inputs; round 1 clean under ASan.

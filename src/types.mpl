@@ -2607,24 +2607,55 @@ $decl unguarded_rec $func ($decl t proto_ty) $match t (
 
 $decl goal_ent   $func ($decl x proto_ty, $decl y proto_ty) { $decl l x  $decl r y }
 $decl proto_goal $call goal_ent (t_bot, t_bot)
-$decl goal_list  $specialize P.list proto_goal
 
-$decl actx $func ($decl gs goal_list.node) { $decl goals gs }
+// The assumptions are a stack in one array (RECLAIM.md): a context is where its `sub`'s start
+// (`base`) and where its own end (`n`), and assuming a goal writes it at `n` — no cell, where a
+// list consed one per goal and nothing freed it. A sibling branch has the same context, so it
+// writes over what a finished one left, which the walk being strict makes sound; `sub` takes
+// the stack's top (`goal_top`) on entry and puts it back on exit, so a `sub` reached from
+// inside another would start above it.
+$decl goal_arr $mut $alloc $call array (0, proto_goal)
+$decl goal_top $mut $alloc 0
+$decl actx $func ($decl b 0, $decl k 0) { $decl base b  $decl n k }
 
-$decl proto_actx $call actx (goal_list.nil)
+$decl proto_actx $call actx (0, 0)
 
-$decl with_goal $func ($decl st proto_actx, $decl x proto_ty, $decl y proto_ty)
-  $call actx ($call goal_list.cons ($call goal_ent (x, y), st.goals))
+$decl goal_val $func ($decl a $call array (0, proto_goal)) a
+$decl goal_copy $func ($decl a $call array (0, proto_goal), $decl b $call array (0, proto_goal),
+                       $decl i 0, $decl n 0)
+  $if ($call lt (i, n))
+      ($do ($set ($call at (b, i)) ($call at (a, i))) ($call goal_copy (a, b, $call add (i, 1), n)))
+      ()
+// The array, with room at `n`.
+$decl goal_room $func ($decl n 0) {
+  $decl a   $call goal_val (goal_arr)
+  $decl ret $if ($call lt (n, $call alen (a))) a {
+      $decl b    $call array ($call add ($call mul ($call alen (a), 2), 16), proto_goal)
+      $decl c    $call goal_copy (a, b, 0, $call alen (a))
+      $decl f    $call raw_free ($call P.array_ptr (a))
+      $decl w    $set goal_arr b
+      $decl ret2 b
+    }.ret2
+}.ret
+$decl with_goal $func ($decl st proto_actx, $decl x proto_ty, $decl y proto_ty) {
+  $decl g   $call goal_room (st.n)
+  $decl w   $set ($call at (g, st.n)) ($call goal_ent (x, y))
+  $decl k   $call add (st.n, 1)
+  $decl t   $if ($call lt ($call P.ival (goal_top), k)) ($set goal_top k) k
+  $decl ret $call actx (st.base, k)
+}.ret
 
 // `and` is strict (§8), and the left components differ far more often than the
 // right ones, so the cheap comparison has to be the one that can skip the other.
-$decl mem_goal $func ($decl gs goal_list.node, $decl x proto_ty, $decl y proto_ty) $match gs (
-  $case {$prop tag "cons"}
-    $if ($and $call same (gs.head.l, x) $call same (gs.head.r, y))
-        true
-        ($call mem_goal (gs.tail, x, y)),
-  $case gs false
-)
+$decl mem_goal_at $func ($decl g $call array (0, proto_goal), $decl i 0, $decl n 0,
+                         $decl x proto_ty, $decl y proto_ty)
+  $if ($call lt (i, n))
+      ($if ($and $call same (($call at (g, i)).l, x) $call same (($call at (g, i)).r, y))
+          true
+          ($call mem_goal_at (g, $call add (i, 1), n, x, y)))
+      false
+$decl mem_goal $func ($decl st proto_actx, $decl x proto_ty, $decl y proto_ty)
+  $call mem_goal_at (goal_arr, st.base, st.n, x, y)
 
 // --------------------------------------------------------------- subtyping
 //
@@ -3289,12 +3320,12 @@ $decl sub_step $func ($decl a proto_ty, $decl b proto_ty, $decl st proto_actx) $
   // re-entered. A placeholder is left to fall through to `false`: it is
   // unrelated to everything but itself, which `same` decided already.
   $case {$prop tag "rec"}
-    $if ($call mem_goal (st.goals, a, b)) true
+    $if ($call mem_goal (st, a, b)) true
         ($call sub_seen ($call unroll (a), b, $call with_goal (st, a, b))),
   $case {$prop tag "union"}  $call subs_all_left (a.members, b, st),
   $case a $match b (
       $case {$prop tag "rec"}
-        $if ($call mem_goal (st.goals, a, b)) true
+        $if ($call mem_goal (st, a, b)) true
             ($call sub_seen (a, $call unroll (b), $call with_goal (st, a, b))),
       // §4.12: a `with` is a subtype of its base, so of a union its base is a subtype of —
       // which no single member need be: `with (<ok, err>, P)` is in no member of `<ok, err>`.
@@ -3386,11 +3417,15 @@ $decl sub_seen $func ($decl a proto_ty, $decl b proto_ty, $decl st proto_actx)
   // hottest path in the checker.
   $if trace_on
       ($do ($call trace_line ($call concat ($call desc (a), $call concat (" <: ", $call desc (b))),
-                              $call goal_list.length (st.goals, 0)))
+                              $call isub (st.n, st.base)))
            ($if ($call same (a, b)) true ($call sub_step (a, b, st))))
       ($if ($call same (a, b)) true ($call sub_step (a, b, st)))
 
-$decl sub $func ($decl a proto_ty, $decl b proto_ty) $call sub_seen (a, b, proto_actx)
+$decl sub $func ($decl a proto_ty, $decl b proto_ty) {
+  $decl b0  $call P.ival (goal_top)
+  $decl ret $call sub_seen (a, b, $call actx (b0, b0))
+  $decl w   $set goal_top b0
+}.ret
 
 // Why `a <: b` failed, when the answer is §5.3's representation rule and not the types: a
 // reference to a subtype that a pointer cannot read as the supertype — at the top, or in the
