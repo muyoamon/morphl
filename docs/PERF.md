@@ -4700,3 +4700,32 @@ found (`sg_free`). Every output unchanged over 302 inputs; round 1 clean under A
 |---|---|---|
 | old compiler, new source | 492–493 MB | 16.70 billion |
 | names once, graph freed | **488–489 MB** | 16.65 billion |
+
+## Lowering from the scratch arena: a self-emit's peak 488 MB → 459 MB, −5.9% (2026-12-01)
+
+Lowering's own storage dies with the program it makes: the IR's nodes and lists are `ir.mpl`'s
+constructors', the types `types.mpl`'s, the diagnostics the parser's, and the strings the
+runtime's. So `lower.mpl` writes `$decl allocator P.scratch` after its imports — every `$alloc`
+in the file, the lowering state's cells, its tries, module entries, records and boxes, is the
+arena's — and `compiler.lower_ok` marks the arena before making the state and releases it once
+the program is lowered and the diagnostics read out. Then 28 of lowering's list families
+became `P.slist`: everything but `strs`, which it shares with the parser and inference, and the
+lowering records' lists, which `mplc build` keeps across loads (`lower_rec` marks nothing, so
+its state is never released). The checker reported no crossing.
+
+| self-emit | peak | instructions |
+|---|---|---|
+| old compiler, new source | 488–490 MB | 16.75–16.77 billion |
+| lowering's `$alloc`s from the arena | 467 MB | 16.67 billion |
+| and its lists | **459 MB** | 16.67 billion |
+
+Every output unchanged over 303 inputs; round 1 clean under ASan both times.
+
+- **It found a lowering bug first.** A top-level `$mut $alloc` from a non-root allocator is
+  `alloc_in`, a call, and `$mut` lowered its operand as not in tail position while handing
+  back the operand's node: `verify` refused 13 thunks. Fixed on its own first
+  (`alloc_view.mpl`), since the committed compiler had to know it to compile this.
+- **The lists were worth 8 MB**, less than their share of lowering's garbage in the table
+  above (the environment 14.4 MB, module members 6.7, the environment index 4.3). Why is not
+  measured: the peak is emit's, after the release, so what counts is how much of what the
+  release gives back emit's own allocations reuse.

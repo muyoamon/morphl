@@ -416,6 +416,9 @@ $decl infer $func ($decl p proto_parsed)
 
 $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl base "",
     $decl path "", $decl ua I.strs.node, $decl roots I.strs.node, $decl ms Pa.srcs.node) {
+  // Lowering's own storage is the scratch arena's (`lower.mpl`'s `allocator`), and none of it
+  // outlives the program it makes: released here, once the diagnostics are read out.
+  $decl sm    $call P.scratch.mark ()
   $decl st    $call L.lstate ()
   $decl uas   $set st.ualloc ua
   $decl srs   $set st.srcs ms
@@ -429,7 +432,8 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
   // which is a `T.field`, so one converter reads both (§5.1).
   $decl prims $call L.prims_from (I.root_list, L.benv.nil)
   $decl prog  $call L.lower_file (st, items, fty, prims, base)
-  $decl ret   $call checked (prog, st.errs)
+  $decl ret   $call checked (prog, $call Pa.diags.val (st.errs))
+  $decl sr    $call P.scratch.release (sm)
 }.ret
 
 // The modules' syntax inference parsed is read by lowering last, and nothing it hands on holds

@@ -41,6 +41,12 @@ $decl isub sub
 
 $decl strs $specialize P.list ""
 
+// Everything this file `$alloc`s is from the scratch arena (RECLAIM.md step 3): the lowering
+// state, its tries, module entries and records. Nothing lowering hands on holds any of it —
+// the program is the IR's, the types' and the parser's constructors', and its lists are
+// theirs — so `compiler.lower_ok` releases it all once the program is lowered.
+$decl allocator P.scratch
+
 // INCREMENTAL.md step 3b, the checking build's read log (`lcheck` sets `lc_on`): each hit
 // of a table finder as (table, the entry's position from the list's oldest end, the load
 // reading it), newest first, and each rank drawn as `module\trank\tload`. A load is its
@@ -94,7 +100,7 @@ $decl pbind $func ($decl n "", $decl k "", $decl s 0, $decl t T.proto_ty,
   $decl tmpl tm
 }
 $decl proto_pbind $call pbind ("", "", 0, T.t_bot, 0, 0)
-$decl pbinds      $specialize P.list proto_pbind
+$decl pbinds      $specialize P.slist proto_pbind
 
 // **An environment index.** `lookup` scanned the environment from the front, and a
 // module's environment is its members — hundreds — consed onto the root block's
@@ -160,7 +166,7 @@ $decl bind_ent $func ($decl n "", $decl k "", $decl s 0, $decl t T.proto_ty)
   $call bind_ent6 (n, k, s, t, -1, -1)
 
 $decl proto_bind $call bind_ent6 ("", "", 0, T.t_bot, 0, 0)
-$decl benv       $specialize P.list proto_bind
+$decl benv       $specialize P.slist proto_bind
 
 $decl found $func ($decl ok P.boolean, $decl b proto_pbind) { $decl hit ok  $decl bnd b }
 
@@ -234,7 +240,7 @@ $decl with_index $func ($decl e benv.node)
 $decl mprop $func ($decl nm "", $decl n Pa.proto_node, $decl k "")
   { $decl name nm  $decl node n  $decl kind k }
 $decl proto_mprop $call mprop ("", Pa.proto_node, "")
-$decl mprops      $specialize P.list proto_mprop
+$decl mprops      $specialize P.slist proto_mprop
 
 // A module's members by name (`mod_ent_g`'s `mix`): the first member of each name, its
 // position among them, and the member list from it on — what `find_mprop` and `prop_rank`
@@ -242,7 +248,7 @@ $decl mprops      $specialize P.list proto_mprop
 $decl mpent  $func ($decl n "", $decl p 0, $decl r mprops.node)
   { $decl name n  $decl pos p  $decl rest $alloc r }
 $decl proto_mpent $call mpent ("", -1, mprops.nil)
-$decl mpents $specialize P.list proto_mpent
+$decl mpents $specialize P.slist proto_mpent
 $decl mptrie $union (
   { $prop tag "leaf"   $decl items $alloc mpents.node },
   { $prop tag "branch" $decl lo $alloc mptrie  $decl hi $alloc mptrie }
@@ -311,7 +317,7 @@ $decl mdone $func ($decl nm "", $decl k "", $decl i 0, $decl t T.proto_ty,
   $decl seq sq
 }
 $decl proto_mdone $call mdone ("", "", 0, T.t_bot, 0, 0)
-$decl mdones      $specialize P.list proto_mdone
+$decl mdones      $specialize P.slist proto_mdone
 
 // `base` is the directory this module's own `$import`s resolve from, and
 // `path` the resolved file it was loaded from — empty for a block written in
@@ -471,7 +477,7 @@ $decl proto_mod $call mod_ent (0, mprops.nil, mdones.nil, benv.nil, "", "", benv
 // A module's lowered member by name: `find_mdone`'s answer, the list from that entry on.
 $decl find_mdone_m $func ($decl m proto_mod, $decl nm "")
   $call dx_find ($call dx_val (m.dix), $call dx_key (nm), nm)
-$decl mods_list $specialize P.list proto_mod
+$decl mods_list $specialize P.slist proto_mod
 
 // Every member of a module bound at once, which is what a `$prop` body and a
 // `$func` member's body both resolve against (§4.10).
@@ -526,7 +532,7 @@ $decl tmpl_rec_k $func ($decl i 0, $decl gs strs.node, $decl bd Pa.proto_node,
 $decl tmpl_rec $func ($decl i 0, $decl gs strs.node, $decl bd Pa.proto_node, $decl en benv.node)
   $call tmpl_rec_k (i, gs, bd, en, "", "", 0)
 $decl proto_tmpl $call tmpl_rec (0, strs.nil, Pa.proto_node, benv.nil)
-$decl tmpls_list $specialize P.list proto_tmpl
+$decl tmpls_list $specialize P.slist proto_tmpl
 
 // §4.9: "Typing is memoized per **argument type**." Lowering memoises the same
 // way and for a stronger reason — two uses of one specialisation must share
@@ -547,7 +553,7 @@ $decl spec_ent_v $func ($decl t 0, $decl ks IR.ints.node, $decl m 0, $decl bt T.
 $decl spec_ent $func ($decl t 0, $decl ks IR.ints.node, $decl m 0, $decl bt T.proto_ty)
   $call spec_ent_v (t, ks, m, bt, "")
 $decl proto_spec $call spec_ent (0, IR.ints.nil, 0, T.t_bot)
-$decl specs_list $specialize P.list proto_spec
+$decl specs_list $specialize P.slist proto_spec
 
 $decl same_keys $func ($decl a IR.ints.node, $decl b IR.ints.node) $match a (
   $case {$prop tag "cons"} $match b (
@@ -623,13 +629,13 @@ $decl find_mdone $func ($decl xs mdones.node, $decl n "") $match xs (
 
 $decl mrank       $func ($decl m "", $decl n 0) { $decl mod m  $decl next n }
 $decl proto_mrank $call mrank ("", 0)
-$decl mranks_list $specialize P.list proto_mrank
+$decl mranks_list $specialize P.slist proto_mrank
 
 // §4.10: a function-valued prop's identity — the `cv_opaque` id its block's *type*
 // carries — and the module whose source holds it. See `prop_by_id`.
 $decl opq_ent   $func ($decl i 0, $decl m 0, $decl nm "") { $decl id i  $decl mod m  $decl name nm }
 $decl proto_opq $call opq_ent (0, 0, "")
-$decl opq_list  $specialize P.list proto_opq
+$decl opq_list  $specialize P.slist proto_opq
 
 // The module list by id. `find_mod` used to scan `st.mods` comparing ids — 7.4% of a
 // self-emit once types compared in O(1) — so the entries are indexed by a trie on the id's
@@ -699,7 +705,7 @@ $decl mx_clear $func ($decl tr mxtrie, $decl i 0, $decl hi 0)
 $decl pend_ent $func ($decl i 0, $decl nm "", $decl k 0, $decl t T.proto_ty, $decl n Pa.proto_node)
   { $decl id i  $decl name nm  $decl idx k  $decl ty t  $decl node n }
 $decl proto_pend $call pend_ent (0, "", 0, T.t_bot, Pa.proto_node)
-$decl pend_list  $specialize P.list proto_pend
+$decl pend_list  $specialize P.slist proto_pend
 
 // §4.15a: a `$defer` registered and not yet run — its expression and the environment where
 // it stands, so it is lowered against the names it was written among however many blocks
@@ -713,7 +719,7 @@ $decl pend_list  $specialize P.list proto_pend
 $decl dfr_ent   $func ($decl n Pa.proto_node, $decl e benv.node, $decl k "", $decl f -1)
   { $decl node n  $decl env $alloc e  $decl key k  $decl flag f }
 $decl proto_dfr $call dfr_ent (Pa.proto_node, benv.nil, "")
-$decl dfr_list  $specialize P.list proto_dfr
+$decl dfr_list  $specialize P.slist proto_dfr
 
 // §5.3a's constructor (STORAGE.md R3): a function whose body is a `$new`, or a tail call to
 // one. It answers its block by value and its caller makes the storage, so the call is a
@@ -760,7 +766,7 @@ $decl ctor_as $func ($decl c proto_ctor, $decl k 0)
 $decl ctor_drop $func ($decl c proto_ctor, $decl d 0)
   $call ctor_ent (c.key, d, c.dty, c.vty, c.rty, c.res, c.out, c.fn, c.dyn, c.name, c.file,
       c.at, c.rg)
-$decl ctor_list  $specialize P.list proto_ctor
+$decl ctor_list  $specialize P.slist proto_ctor
 // SPEC §5.3a, composition: the storage a constructor's own call makes — a frame `$new`, or the
 // block of a constructing call — is built in place in its caller's frame, in a region the
 // caller provides and passes as a hidden last parameter. While a constructor's body is
@@ -786,14 +792,14 @@ $decl fdef_ent $func ($decl i 0, $decl ps Pa.nodes.node, $decl en benv.node,
   $decl bfile bf
 }
 $decl proto_fdef $call fdef_ent (0, Pa.nodes.nil, benv.nil, "", "", "", "", "")
-$decl fdef_list  $specialize P.list proto_fdef
+$decl fdef_list  $specialize P.slist proto_fdef
 
 // A wrapper `w` for calls to `g` that supply `k` arguments; `ty` and `node` are kept
 // while it is pending, for building it and for reporting.
 $decl wrap_ent $func ($decl g 0, $decl k 0, $decl w 0, $decl t T.proto_ty, $decl n Pa.proto_node)
   { $decl fn g  $decl nargs k  $decl idx w  $decl ty t  $decl node n }
 $decl proto_wrap $call wrap_ent (0, 0, 0, T.t_bot, Pa.proto_node)
-$decl wrap_list  $specialize P.list proto_wrap
+$decl wrap_list  $specialize P.slist proto_wrap
 
 // §4.9: "Two specializations whose arguments have the same types … share the same
 // code." A `$func` literal inside a specialisation is lifted once per memo key, and
@@ -803,7 +809,7 @@ $decl wrap_list  $specialize P.list proto_wrap
 $decl fnm_ent   $func ($decl k "", $decl i 0,
     $decl t T.proto_ty) { $decl key k  $decl idx i  $decl ty t }
 $decl proto_fnm $call fnm_ent ("", 0, T.t_bot)
-$decl fnm_list  $specialize P.list proto_fnm
+$decl fnm_list  $specialize P.slist proto_fnm
 
 // §4.10's receivers. A module whose props have one records its name and the type the
 // receiver is captured at: the block's own type for a value, a reference to it for `$mut`
@@ -811,7 +817,7 @@ $decl fnm_list  $specialize P.list proto_fnm
 $decl rcv_ent $func ($decl m 0, $decl n "", $decl t T.proto_ty)
   { $decl mid m  $decl name n  $decl ty t }
 $decl proto_rcv $call rcv_ent (0, "", T.t_bot)
-$decl rcv_list $specialize P.list proto_rcv
+$decl rcv_list $specialize P.slist proto_rcv
 
 // §4.9's template written in a frame reads that frame where it is *written*, and its
 // environment names that frame's slots — right where it was written, and wrong in a `$func`
@@ -821,25 +827,25 @@ $decl rcv_list $specialize P.list proto_rcv
 // template's frame bindings, which is what `frame_caps` answers.
 $decl tview_ent $func ($decl i 0, $decl en benv.node) { $decl id i  $decl env en }
 $decl proto_tview $call tview_ent (0, benv.nil)
-$decl tviews $specialize P.list proto_tview
+$decl tviews $specialize P.slist proto_tview
 // A value-bodied specialisation being lowered (`spec_expr`), by its key, with what a use of it
 // inside its own body types as: §5.5's placeholder on the first pass, the closed type after.
 $decl sx_ent   $func ($decl k "", $decl t T.proto_ty) { $decl key k  $decl ty t }
 $decl proto_sx $call sx_ent ("", T.t_bot)
-$decl sxs      $specialize P.list proto_sx
+$decl sxs      $specialize P.slist proto_sx
 // The body a value-bodied `$specialize` expanded, by its site (`spec_site`). SPEC §4.9 makes
 // a `$new` in it frame storage of the scope the `$specialize` stands in, so DEFER.md's flow
 // rule follows a place through it to the `$decl` that owns it (`flows_form`), as it does
 // through `$do`; without this the instance's deferrals ran as soon as it was built.
 $decl sb_ent   $func ($decl k "", $decl b Pa.proto_node) { $decl key k  $decl body $alloc b }
 $decl proto_sb $call sb_ent ("", Pa.proto_node)
-$decl sbs      $specialize P.list proto_sb
+$decl sbs      $specialize P.slist proto_sb
 // A member in progress whose trait its own body takes (`ltrait_of`), with the placeholder
 // that trait is on the first pass.
 $decl ts_ent   $func ($decl i 0, $decl v 0, $decl b T.proto_ty, $decl q "")
   { $decl idx i  $decl var v  $decl blk b  $decl qual q }
 $decl proto_ts $call ts_ent (0, 0, T.t_bot, "")
-$decl tsl      $specialize P.list proto_ts
+$decl tsl      $specialize P.slist proto_ts
 
 // §3.4's defaults of a `$func` a block's `$decl` binds — a *local* function, which has no
 // definition context of the `fdef_ent` kind, since it is a closure and no wrapper could hold
@@ -851,7 +857,7 @@ $decl tsl      $specialize P.list proto_ts
 $decl ldef_ent $func ($decl i 0, $decl ps Pa.nodes.node, $decl en benv.node)
   { $decl id i  $decl params ps  $decl env en }
 $decl proto_ldef $call ldef_ent (0, Pa.nodes.nil, benv.nil)
-$decl ldef_list $specialize P.list proto_ldef
+$decl ldef_list $specialize P.slist proto_ldef
 
 $decl find_rcv $func ($decl xs rcv_list.node, $decl m 0) $match xs (
   $case {$prop tag "cons"}
@@ -887,7 +893,7 @@ $decl find_fnm $func ($decl xs fnm_list.node, $decl k "") $match xs (
 $decl rq_ent $func ($decl kd "", $decl x "", $decl y "", $decl n 0, $decl ts T.tys.node)
   { $decl kind kd  $decl a x  $decl b y  $decl k n  $decl tys ts }
 $decl proto_rq $call rq_ent ("", "", "", 0, T.tys.nil)
-$decl rqs      $specialize P.list proto_rq
+$decl rqs      $specialize P.slist proto_rq
 
 // INCREMENTAL.md step 3's checking build (`lcheck`): each module's record as it was when
 // the module was loaded (`text`), and what its loading added to each whole-program table,
@@ -2716,7 +2722,7 @@ $decl finish_arg $func ($decl st proto_lst, $decl raw proto_lres, $decl x Pa.pro
                 ($call pick_at (st, r0, ix, $call T.tval ($call T.tys.nth (cs, ix))))
 }.ret
 
-$decl lres_list $specialize P.list proto_lres
+$decl lres_list $specialize P.slist proto_lres
 
 $decl lower_raws $func ($decl st proto_lst, $decl e benv.node, $decl xs Pa.nodes.node,
                         $decl acc lres_list.node) $match xs (
@@ -5100,7 +5106,7 @@ $decl lower_effect $func ($decl st proto_lst, $decl e benv.node, $decl n Pa.prot
 // list, which is what makes the two agree across §4.11's `$fwd`.
 $decl eff_item  $func ($decl a 0, $decl n Pa.proto_node) { $decl after a  $decl node n }
 $decl proto_eff_item $call eff_item (0, Pa.proto_node)
-$decl eff_items $specialize P.list proto_eff_item
+$decl eff_items $specialize P.slist proto_eff_item
 
 $decl binder_of $func ($decl n Pa.proto_node)
   $if ($or $call is_form (n, "decl") $call is_form (n, "fwd")) ($call name_of ($call op (n, 0))) ""
@@ -7828,7 +7834,7 @@ $decl sent $func ($decl k "", $decl cp $call array (0, 0), $decl x $call array (
   { $decl key k  $decl comp cp  $decl ext x  $decl full fl }
 $decl proto_sent $call sent ("", $call array (0, 0), $call array (0, strs.node),
     $call array (0, 0))
-$decl sents      $specialize P.list proto_sent
+$decl sents      $specialize P.slist proto_sent
 $decl mod_scc_memo   $call array (509, sents.node)
 $decl sm_scan $func ($decl xs sents.node, $decl k "") $match xs (
   $case {$prop tag "cons"}
@@ -9497,7 +9503,7 @@ $decl paths_ir $func ($decl st proto_lst, $decl ps strs.node, $decl sl 0, $decl 
 // A maybe-owned site: its key, the flags the item sets, and the guard its entries had.
 $decl mown $func ($decl k "", $decl o 0, $decl p 0, $decl g -1)
   { $decl key k  $decl ow o  $decl ep p  $decl guard g }
-$decl mowns $specialize P.list ($call mown ("", 0, 0, -1))
+$decl mowns $specialize P.slist ($call mown ("", 0, 0, -1))
 
 $decl find_mown $func ($decl xs mowns.node, $decl k "") $match xs (
   $case {$prop tag "cons"} $if ($call eq_str (xs.head.key, k)) xs
@@ -10290,7 +10296,7 @@ $decl self_tails $func ($decl e IR.proto_expr, $decl i 0) $match e (
 
 $decl edge       $func ($decl a 0, $decl b 0) { $decl from a  $decl to b }
 $decl proto_edge $call edge (0, 0)
-$decl edges      $specialize P.list proto_edge
+$decl edges      $specialize P.slist proto_edge
 
 $fwd tail_targets
 

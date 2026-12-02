@@ -362,4 +362,12 @@ above are the same file, edited.
    **A module's dependency graph** (2026-12-01): its members' free names found once
    (`fnms`), where `mod_sccs` asked twice, and the graph freed once its components are found
    (`sg_free`). A self-emit peaks at **488 MB against 493**.
+   **Lowering from the arena** (2026-12-01): `lower.mpl`'s `$alloc`s and its own list
+   families. Every `$alloc` written in `lower.mpl` is the arena's (`$decl allocator
+   P.scratch` after its imports), and so are 28 list families, now `P.slist`; `strs` and
+   the lowering records' lists stay on the root. `compiler.lower_ok` marks before making
+   the state and releases once the program is lowered: nothing lowering hands on holds
+   its storage, since the program is built by `ir.mpl`'s, `types.mpl`'s and the parser's
+   constructors, all the root's. `lower_rec` marks nothing, because `mplc build` keeps
+   its state for the records. A self-emit peaks at **459 MB against 488**.
 
