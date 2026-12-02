@@ -7317,6 +7317,7 @@ $decl knot_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "", $decl
 $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                              $decl pn Pa.proto_node, $decl n Pa.proto_node) {
   $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx, m.bfile)
+  $decl org   $call rg_off (st)
   // §4.10: a constructor's block is its members' receiver, as inference claims it.
   $decl rse   $call recv_enter (st, nm, pn)
   $decl pe0   $call later_members (st, $call mprops.val (m.props), nm, false,
@@ -7428,6 +7429,7 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
   $decl put $call put_lifted (st, idx, lf)
   $decl rsb $call recv_put (st, rse)
   $decl ret $call lres ($call IR.e_global ($call intern (st, fty1), idx), fty1)
+  $decl rgb $set st.rgn org
   // Restored after the result is computed, not before: a nested `$import` inside
   // this member has already moved `curmod` on, and everything this member lowers
   // must still be attributed to it.
@@ -7626,6 +7628,11 @@ $decl thunk_body $func ($decl st proto_lst, $decl pe benv.node, $decl pn Pa.prot
 $decl lower_prop_thunk $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                               $decl pn Pa.proto_node, $decl n Pa.proto_node) {
   $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx, m.bfile)
+  // A member is a function of its own, lowered wherever it is first reached — which may be
+  // inside a constructor's call, so the constructor's region is put aside (`rg_off`), as
+  // every other boundary that lowers a body does; reached there, `proto_st`'s `$new`s were
+  // placed in its caller's region.
+  $decl org   $call rg_off (st)
   $decl pe   $call later_members (st, $call mprops.val (m.props), nm, false,
                  $call benv.val (m.penv), $call pbinds.val (m.shadow),
                   $call mp_val (m.mix))
@@ -7669,6 +7676,7 @@ $decl lower_prop_thunk $func ($decl st proto_lst, $decl m proto_mod, $decl nm ""
   $decl put   $call put_lifted (st, idx, f)
   $decl cg    $call ctor_alias (st, idx, bd.val.ir, t)
   $decl ret   $call lres4 ($call IR.e_global (vty, idx), t, bd.val.mod, bd.val.tmpl)
+  $decl rgb   $set st.rgn org
   $decl mrest $call leave_mod (st, msave)
 }.ret
 
