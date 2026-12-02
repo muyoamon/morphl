@@ -4746,3 +4746,54 @@ caught a `raw_free` of arena memory), a fixed point — and worth nothing: a sel
   lists (`c_bytes`, `emit_args`), which the parser, inference and the outputs share. Taking it
   would need a release inside emit — per output or per function — over working lists of a
   scratch string-list type, while the pieces an output keeps stay on the root.
+
+## What a self-emit leaves at 459 MB, by phase and site (2026-12-01)
+
+A census of the seed: every allocation tagged with its phase (inference, lowering, verify,
+emit, from each phase's entry function) and 24 return addresses above `malloc`, through
+Boehm's allocator with the collector off; at `print_text`'s entry, where the peak is, one
+collection and a walk of what is still reachable. Output byte-identical to the seed's. MB
+below are real bytes: the census's own 32-byte header per object (138 MB of the raw total) is
+taken out.
+
+| | MB |
+|---|---|
+| still reachable (types and their tables, the IR, the outputs) | ~154 |
+| garbage | ~230 |
+| the rest of the 459 MB peak: malloc's headers and rounding, fragmentation | ~75 |
+
+| phase | garbage | of it |
+|---|---|---|
+| inference | 137 | list cells 58, its own boxes 50, text 19, type nodes 11 |
+| lowering | 65 | list cells 35 (other modules' lists), IR nodes 13, text 11, type nodes 5 |
+| emit | 28 | text 18, list cells 8 |
+
+The largest site by far was inference's **name sets**: `check_unique`'s `seen_add` 26 MB,
+`prebind_props` 5, `ix_set` 4, and most of 10 MB the frames could not attribute. They used
+the environment index's trie at generation -1, which always copies, so each insert copied a
+ten-node path and nothing freed one. Then the hidden entries' key strings (`fn_key_of`
+5.4, `check_one` 2.6, `alias_hit`, `root_mark`, `def_mark`, `glob_mark`; lowering's
+`keep_key` 4.2), the type language's rebuilt lists (`with_goal`, `props_insert`,
+`canon_*`, `strs_insert`, `shty_tys`, ~20) and never-kept type nodes (`raw_block`,
+`t_func_x`, `raw_union`, ~13), parser lists inference asks for again (`group_items` 5.9,
+`mod_name` 2.9 across both phases), lowering's IR from rolled-back retries (~13), and
+emit's text (`cut_ownd`'s join 5.1, which `with_decls` copies again).
+
+## Inference's name sets written in place: a self-emit's peak 460 MB → 406 MB, −12% (2026-12-01)
+
+A set of names is the index's trie at a generation of its own (`set_put`, `set_gen`), drawn
+from a range no index record's id reaches (`set_base`, 10⁹), so only its first insert
+copies, from `ix_nil`, and every later one writes in place (`ix_own`). The walk that made it
+gives it back (`set_free`, `ix_drop`): `check_unique` at its end, `prop_fn_cap` and
+`prop_caps_in` after `prop_cap_name`. `cx.ctset` grows for the whole typing and is not
+freed. The range matters twice: a context's `ctset` starts as the `ixtrie` union's first
+member, a global leaf at generation 0, which must not be written; and record ids appear
+in types (`$ix`'s `cv_opaque`), so the sets do not draw from `ixnext`.
+
+| self-emit | peak | instructions |
+|---|---|---|
+| old compiler, new source | 460–461 MB | 16.66 billion |
+| name sets in place | **406 MB** | 16.65 billion |
+
+54 MB against the census's ~45 MB of garbage: each copied node also paid malloc's header
+and rounding. Every output unchanged over 303 inputs; round 1 clean under ASan.

@@ -152,9 +152,22 @@ $decl ix_find $func ($decl tr ixtrie, $decl n "") $call ix_go (tr, $call ix_key 
 $decl ix_put  $func ($decl tr ixtrie, $decl n "", $decl p 0, $decl t T.proto_ty, $decl gn -1)
   $call ix_add (tr, $call ix_key (n), 0, $call ixent (n, p, t), gn)
 // A set of names is the same trie (`prop_cap_name`'s skipped names).
+// A set is written in place (RECLAIM.md): its nodes are a generation of its own, drawn from a
+// range no index record's id reaches (`set_next`), so only its first insert copies (from
+// `ix_nil`), and `set_free` gives it back when its walk is done. Path copies at generation -1
+// made every insert copy ten nodes and kept them all, ~45 MB of a self-emit's garbage. Its
+// nodes are never an index record's, nor the global `ixtrie` leaf a context starts from.
+$decl set_base 1000000000
+$decl set_next $mut $alloc set_base
+$decl set_gen $func ($decl tr ixtrie) $if ($call lt (tr.g, set_base)) {
+    $decl i   $call ival (set_next)
+    $decl w   $set set_next ($call add (i, 1))
+  }.i tr.g
+$decl set_put $func ($decl tr ixtrie, $decl n "", $decl p 0)
+  $call ix_put (tr, n, p, T.t_unit, $call set_gen (tr))
 $decl ix_set $func ($decl xs Pa.pstrs.node, $decl tr ixtrie) $match xs (
   $case {$prop tag "cons"}
-    $call ix_set ($call Pa.pstrs.val (xs.tail), $call ix_put (tr, xs.head, 1, T.t_unit)),
+    $call ix_set ($call Pa.pstrs.val (xs.tail), $call set_put (tr, xs.head, 1)),
   $case xs tr
 )
 $decl ix_has $func ($decl tr ixtrie, $decl n "") $call lt (-1, ($call ix_find (tr, n)).pos)
@@ -312,6 +325,9 @@ $decl xt_prune $func ($decl tr ixtab_t, $decl base 0) $match tr (
 $decl ix_release $func ($decl base 0)
   $if ($call lt (base, $call ival (ixnext)))
       ($do ($set ixtab ($call xt_prune ($call xt_val (ixtab), base))) ()) ()
+// A set's nodes given back (`set_put`); an empty one owns none.
+$decl set_free $func ($decl tr ixtrie)
+  $if ($call lt (tr.g, set_base)) () ($call ix_drop (tr, tr.g))
 
 // §3.4: a short call takes its omitted defaults from the callee's definition, so it needs
 // a callee that names one (`names_def`). A binding that does — a `$func` literal's name,
@@ -3494,7 +3510,7 @@ $decl has_earlier $func ($decl nm "", $decl k "", $decl seen ixtrie) {
 $decl seen_add $func ($decl seen ixtrie, $decl nm "", $decl k "") {
   $decl b   $call seen_bits (seen, nm)
   $decl bit $if ($call eq_str (k, "fwd")) 1 2
-  $decl ret $call ix_put (seen, nm, $call bor (b, bit), T.t_unit)
+  $decl ret $call set_put (seen, nm, $call bor (b, bit))
 }.ret
 
 $decl check_unique $func ($decl cx proto_ctx, $decl items Pa.nodes.node,
@@ -3512,7 +3528,7 @@ $decl check_unique $func ($decl cx proto_ctx, $decl items Pa.nodes.node,
     $decl next $if ($call eq_str (nm, "")) seen ($call seen_add (seen, nm, k))
     $decl ret  $call check_unique (cx, items.tail, next, what)
   }.ret,
-  $case items ()
+  $case items ($call set_free (seen))
 )
 
 // §4.11: "References to `name` before its completing `$decl` are allowed only
@@ -5011,7 +5027,7 @@ $decl hide_names $func ($decl cx proto_ctx, $decl e env.node, $decl ns Pa.pstrs.
     $decl cn  $call strs.val (cx.ctnames)
     $decl hit $call ct_has (cx, nm)
     $decl ct  $set cx.ctnames ($if hit ($call strs.cons (hn, cn)) cn)
-    $decl cs  $if hit ($set cx.ctset ($call ix_put ($call ix_val (cx.ctset), hn, 1, T.t_unit)))
+    $decl cs  $if hit ($set cx.ctset ($call set_put ($call ix_val (cx.ctset), hn, 1)))
                   ($call ix_val (cx.ctset))
     $decl ci  $call cf_named (e, nm)
     $decl b   $call bind_glob ($call bind_if (acc, hn, f.ty,
@@ -6130,7 +6146,7 @@ $decl prebind_props $func ($decl cx proto_ctx, $decl items Pa.nodes.node,
     $decl nm $call name_of ($call op (it, 0))
     $decl ct $if ($call is_form (it, "prop"))
         ($do ($set cx.ctnames ($call strs.cons (nm, cx.ctnames)))
-             ($do ($set cx.ctset ($call ix_put ($call ix_val (cx.ctset), nm, 1, T.t_unit))) ())) ()
+             ($do ($set cx.ctset ($call set_put ($call ix_val (cx.ctset), nm, 1))) ())) ()
     $decl e2 $if ($call is_form (it, "prop"))
         ($call bind_prop ($call bind_def (acc, nm, $call T.t_var ($call fresh (cx))), nm))
         acc
@@ -6608,8 +6624,9 @@ $decl prop_caps_in $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl rn "",
   // `strs` and `Pa.pstrs` are one specialisation of `P.list`, so one type (§4.9).
   $decl gs   $call strs.val (r.generics)
   $decl free $call Pa.free_names (r.body, Pa.pstrs.nil)
-  $decl ret  $call prop_cap_name (cx, $call env.val (r.env), free,
-                 $call ix_set ($call Pa.bound_names (r.body, gs), ix_nil), rn, seen, via)
+  $decl sk   $call ix_set ($call Pa.bound_names (r.body, gs), ix_nil)
+  $decl ret  $call prop_cap_name (cx, $call env.val (r.env), free, sk, rn, seen, via)
+  $decl fr   $call set_free (sk)
 }.ret
 // The parameters whose default reads a binding of the frame (`dfr_ent`): a frame read is what
 // would be a capture, so `prop_cap_name` answers. A default sees no parameter (§3.4), so none
@@ -6632,7 +6649,9 @@ $decl prop_fn_cap $func ($decl cx proto_ctx, $decl pe env.node, $decl n Pa.proto
   $decl ps   $call group_items ($call op (n, 0))
   $decl free $call Pa.free_names ($call op (n, 1), Pa.pstrs.nil)
   $decl shad $call Pa.bound_names ($call op (n, 1), $call param_names (ps, Pa.pstrs.nil))
-  $decl ret  $call prop_cap_name (cx, pe, free, $call ix_set (shad, ix_nil), rn, strs.nil, "")
+  $decl sk   $call ix_set (shad, ix_nil)
+  $decl ret  $call prop_cap_name (cx, pe, free, sk, rn, strs.nil, "")
+  $decl fr   $call set_free (sk)
 }.ret
 // The `$func` literals a constant expression evaluates, as `ct_form_why` walks it: an
 // `$overload`'s every candidate, a `$union`'s first member alone (§4.8a; the rest are

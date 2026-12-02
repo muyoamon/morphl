@@ -370,4 +370,9 @@ above are the same file, edited.
    its storage, since the program is built by `ir.mpl`'s, `types.mpl`'s and the parser's
    constructors, all the root's. `lower_rec` marks nothing, because `mplc build` keeps
    its state for the records. A self-emit peaks at **459 MB against 488**.
+   **Inference's name sets** (2026-12-01): written in place. `check_unique`, `prebind_props`
+   and the capture check's sets used the index trie at generation -1, copying a ten-node path
+   per insert and keeping every copy (~45 MB, PERF.md's census). Each set is now a generation
+   of its own from a range record ids never reach (`set_put`), so inserts write in place, and
+   the walk that made it frees it (`set_free`). A self-emit peaks at **406 MB against 460**.
 
