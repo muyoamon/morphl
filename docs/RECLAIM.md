@@ -386,4 +386,9 @@ above are the same file, edited.
    **Subtyping's assumptions** (2026-12-01): a stack in one array, a context its `{base, n}`,
    where a list consed one cell per goal in tail position. A self-emit peaks at **354 MB
    against 361**.
+   **Sorting without copying** (2026-12-01): the type language's insertion sorts insert into a
+   descending list and turn it round once, since their input is nearly always in order, and
+   `canon_set` rebuilds its member list only when a member absorbs one. A self-emit peaks at
+   **345 MB against 354**. Hash-consing type nodes by class was measured and rejected
+   (PERF.md): ~16 MB at most, and a class leaves out a function's `frame` and a prop's `ty`.
 

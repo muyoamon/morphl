@@ -1124,16 +1124,20 @@ $decl t_tmpl  $func ($decl i 0) {
 
 // Props have no layout (§4.10), so their order is not part of the type.
 // Sorting them at construction is what makes the rendering below canonical.
+// The sort inserts into a list kept *descending* and turns it round once at the end
+// (`rev_free`, which gives its cells back): props nearly always arrive in order already — a
+// type's own, rebuilt — and an ascending list made each of those inserts walk to its end and
+// copy every cell (RECLAIM.md). A later equal name still lands after the earlier.
 $decl props_insert $func ($decl p proto_prop, $decl xs props.node) $match xs (
   $case {$prop tag "cons"} $if ($call str_lt (p.name, xs.head.name))
-      ($call props.cons (p, xs))
-      ($call props.cons (xs.head, $call props_insert (p, xs.tail))),
+      ($call props.cons (xs.head, $call props_insert (p, xs.tail)))
+      ($call props.cons (p, xs)),
   $case xs ($call props.cons (p, props.nil))
 )
 
 $decl props_sort $func ($decl xs props.node, $decl acc props.node) $match xs (
   $case {$prop tag "cons"} $call props_sort (xs.tail, $call props_insert (xs.head, acc)),
-  $case xs acc
+  $case xs $call props.rev_free (acc, props.nil)
 )
 
 $decl t_block $func ($decl fs fields.node, $decl ps props.node)
@@ -1185,12 +1189,15 @@ $decl show_tys_to $func ($decl xs tys.node, $decl acc strs.node, $decl first P.b
 // Union and intersection members are a set, so the rendering sorts them — each
 // member rendered once, then the strings ordered. That keeps `show` canonical
 // (it is used as a cache key) without making construction pay for it.
+// Descending, as `props_insert` is and for its reason: a union's members are kept in this
+// very order (`t_union`), so each insert is one cell at the front; `strs_up` turns it round.
 $decl strs_insert $func ($decl x "", $decl xs strs.node) $match xs (
   $case {$prop tag "cons"} $if ($call str_lt (x, xs.head))
-      ($call strs.cons (x, xs))
-      ($call strs.cons (xs.head, $call strs_insert (x, xs.tail))),
+      ($call strs.cons (xs.head, $call strs_insert (x, xs.tail)))
+      ($call strs.cons (x, xs)),
   $case xs ($call strs.cons (x, strs.nil))
 )
+$decl strs_up $func ($decl xs strs.node) $call strs.rev_free (xs, strs.nil)
 
 // A member's rendering is its class's (`sort_key`): every member of a union passed through
 // it when the union was built, so a nested union's members come back from the cache rather
@@ -1199,7 +1206,7 @@ $fwd sort_key
 $decl show_sorted_add $func ($decl xs tys.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"}
     $call show_sorted_add (xs.tail, $call strs_insert ($call sort_key (xs.head), acc)),
-  $case xs acc
+  $case xs $call strs_up (acc)
 )
 
 $decl join_strs $func ($decl xs strs.node, $decl acc "", $decl first P.boolean) $match xs (
@@ -1216,8 +1223,12 @@ $decl push_strs $func ($decl xs strs.node, $decl acc strs.node, $decl first P.bo
   $case xs acc
 )
 
-$decl show_set_to $func ($decl xs tys.node, $decl acc strs.node)
-  $call push_strs ($call show_sorted_add (xs, strs.nil), acc, true)
+// The sorted keys are the cache's (`sort_key`); the cells holding them are given back.
+$decl show_set_to $func ($decl xs tys.node, $decl acc strs.node) {
+  $decl ks  $call show_sorted_add (xs, strs.nil)
+  $decl ret $call push_strs (ks, acc, true)
+  $decl fr  $call strs.free (ks)
+}.ret
 
 $decl show_fields_to $func ($decl xs fields.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"} $call show_fields_to (xs.tail,
@@ -1368,7 +1379,7 @@ $decl kshow_tys $func ($decl xs tys.node, $decl vs cints.node, $decl acc "",
 $decl kshow_sorted $func ($decl xs tys.node, $decl vs cints.node, $decl acc strs.node) $match xs (
   $case {$prop tag "cons"}
     $call kshow_sorted (xs.tail, vs, $call strs_insert ($call kshow_v (xs.head, vs), acc)),
-  $case xs acc
+  $case xs $call strs_up (acc)
 )
 $decl kshow_fields $func ($decl xs fields.node, $decl vs cints.node, $decl acc "") $match xs (
   $case {$prop tag "cons"} $call kshow_fields (xs.tail, vs,
@@ -3798,11 +3809,22 @@ $decl canon_keep $func ($decl ks tys.node, $decl t proto_ty, $decl ctx vsubs.nod
         $if ($call canon_into (ks.head, t, ctx)) acc ($call tys.cons (ks.head, acc))),
   $case ks acc
 )
+// Whether `t` absorbs any of `ks`, so that `canon_keep` has anything to drop: it rebuilt the
+// whole kept list at every member, nearly always to keep all of it (RECLAIM.md). The list is
+// a set here — `canon_go` hands it to `t_union`, which sorts it — so keeping it as it stands
+// rather than rebuilt and reversed changes nothing.
+$decl canon_drops $func ($decl ks tys.node, $decl t proto_ty, $decl ctx vsubs.node) $match ks (
+  $case {$prop tag "cons"}
+    $if ($call canon_into (ks.head, t, ctx)) true
+        ($call canon_drops ($call tys.val (ks.tail), t, ctx)),
+  $case ks false
+)
 $decl canon_set $func ($decl ms tys.node, $decl ctx vsubs.node, $decl acc tys.node) $match ms (
   $case {$prop tag "cons"}
     $call canon_set ($call tys.val (ms.tail), ctx,
         $if ($call canon_absorbed (ms.head, acc, ctx)) acc
-            ($call tys.cons (ms.head, $call canon_keep (acc, ms.head, ctx, tys.nil)))),
+            ($call tys.cons (ms.head, $if ($call canon_drops (acc, ms.head, ctx))
+                ($call canon_keep (acc, ms.head, ctx, tys.nil)) acc))),
   $case ms acc
 )
 // A node beneath a constructor that is the type an enclosing `μ` stands for. Only a `μ`

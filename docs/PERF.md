@@ -4872,3 +4872,40 @@ since nothing the walk calls (`unroll`, `remap`, `subst`) calls `sub`.
 
 The instructions are the allocation gone from subtyping's hot path. Every output unchanged
 over 303 inputs; round 1 clean under ASan.
+
+## Rejected: hash-consing type nodes by class (2026-12-01)
+
+Counted in `cid_for` over a self-emit: of 167,779 class-keyed constructions, 144,668 (86%)
+built a class that already existed — blocks 61,369 of 69,144, unions 42,342 of 45,588,
+references 23,441 of 26,764, functions 9,044 of 17,608, arrays 8,468 of 8,661. Handing back
+the class's first node would save little and is unsound:
+
+- **The duplicates' own storage is ~16 MB of garbage** (`raw_block` 9.8, `t_func_x` 2.6,
+  `raw_union` 1.2, `t_ref_k` 0.8). The lists a constructor is handed are its caller's, often
+  shared with other types, so sharing the node frees none of them.
+- **A class is not a node.** The key leaves out what `same` ignores — a function's `frame` and
+  `marks`, a prop's `ty` — so two nodes of one class can differ there, and the class's first
+  node would silently carry the wrong ones. A sound version needs a second table keyed on all
+  of it (as `same_full` compares), and would share fewer nodes.
+
+## Sorting without copying: 354 MB → 345 MB (2026-12-01)
+
+Three insertion sorts were quadratic in the case they nearly always met, input already in
+order: `props_sort` (a type's props, rebuilt), `show_sorted_add` and `kshow_sorted` (a union's
+members, which `t_union` keeps in the order they render in). Each insert into an ascending
+list walked to its end and copied every cell. They insert into a list kept descending now —
+an in-order insert is one cell at the front — and turn it round once with `rev_free`, which
+gives the cells back (`props_sort`, `strs_up`); the order is the same, equal names included.
+`show_set_to` gives back the sorted keys' cells after pushing them. And `canon_set` rebuilt
+its whole kept list, reversed, at every member to drop what the member absorbs, nearly
+always nothing: `canon_drops` asks first. The list is a set there, which `t_union` sorts.
+
+| self-emit | peak | instructions |
+|---|---|---|
+| old compiler, new source | 354 MB | 16.12 billion |
+| sorted without copying | **345 MB** | 16.11 billion |
+
+The census after it: `strs_insert` 5.0 MB of garbage → none, `canon_keep` 3.6 → none,
+`props_insert` 6.6 → 2.1 (props that do arrive out of order). A self-emit's garbage at its
+peak is 125 MB, against 230 MB at the first census (inference 47, lowering 55, emit 23).
+Every output unchanged over 303 inputs; round 1 clean under ASan.
