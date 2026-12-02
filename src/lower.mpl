@@ -1157,6 +1157,9 @@ $decl lstate $func () {
   $decl lfold   $mut $alloc IR.fns.node
   $decl nlflog  $mut $alloc 0
   $decl fnbase  $mut $alloc 0
+  // Inference's type of each module it loaded, by resolved path (`I.mod_types`): what a
+  // member's first pass is lowered against (`seed_ty`).
+  $decl imods   $mut $alloc T.fields.node
   $decl errs    $mut $alloc Pa.diags.node
   // §7.6: the `$alloc` sites inference found drawing from an allocator other than the
   // root's (`infer.mpl`'s `ualloc`). Empty unless a caller supplies it, so a direct
@@ -7314,6 +7317,34 @@ $decl knot_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "", $decl
   $case fty fty
 )
 
+// What a function member's first pass is lowered against: inference's type for it, read
+// off the module's type, when that is a function type with nothing left to solve; ⊥ when
+// there is none, as there is none for a specialisation's module. Lowering *derives* a
+// member's type, so a member reading itself while its body is lowered read ⊥ and had to be
+// lowered again — 1,698 of a self-emit's 1,711 retries (PERF.md). Against inference's
+// answer that read is settled, and the pass is kept when the type it derives is that type.
+$decl seed_mod $func ($decl xs T.fields.node, $decl p "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (xs.head.name, p)) ($call T.tval (xs.head.ty))
+        ($call seed_mod ($call T.fields.val (xs.tail), p)),
+  $case xs T.t_bot
+)
+$decl seed_field $func ($decl xs T.fields.node, $decl nm "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str (xs.head.name, nm)) ($call T.tval (xs.head.ty))
+        ($call seed_field ($call T.fields.val (xs.tail), nm)),
+  $case xs T.t_bot
+)
+$decl seed_ty $func ($decl st proto_lst, $decl path "", $decl nm "") {
+  $decl mt  $call T.unroll ($call seed_mod ($call T.fields.val (st.imods), path))
+  $decl ft  $match mt (
+      $case {$prop tag "block"} $call seed_field ($call T.fields.val (mt.fields), nm),
+      $case mt T.t_bot)
+  $decl ret $match ft (
+      $case {$prop tag "func"} $if ($call T.has_var (ft, 0)) T.t_bot ft,
+      $case ft T.t_bot)
+}.ret
+
 $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                              $decl pn Pa.proto_node, $decl n Pa.proto_node) {
   $decl msave $call enter_mod_in (st, $call mod_name (st, m.path), m.file, m.isctx, m.bfile)
@@ -7341,7 +7372,9 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
   $decl idx $call reserve_lifted (st)
   $decl rfn $set st.recvfns ($if ($call eq_str (rn, "")) ($call rcv_list.val (st.recvfns))
                 ($call rcv_list.cons ($call rcv_ent (idx, rn, rt), st.recvfns)))
-  $decl p0  $call note_prop (st, m.id, $call mdone (nm, "global", idx, T.t_bot, -1, -1))
+  $decl seed $call seed_ty (st, m.path, nm)
+  $decl sd    $call P.not ($call T.same (seed, T.t_bot))
+  $decl p0  $call note_prop (st, m.id, $call mdone (nm, "global", idx, seed, -1, -1))
   // §3.4: where a short call's omitted defaults are evaluated. Before the snapshot,
   // so a first pass that §5.5 rolls back does not take it with it.
   $decl fd    $call note_fdef (st, $call fdef_ent (idx, $call group_items ($call op (pn, 0)), pe,
@@ -7377,9 +7410,24 @@ $decl lower_prop_func $func ($decl st proto_lst, $decl m proto_mod, $decl nm "",
                   $call strs.val (st.lpstack)))
   $decl om    $call P.ival (st.minread)
   $decl mr0   $set st.minread 1000000000
-  $decl u0    $call P.ival (st.nunk)
-  $decl lf0   $call lower_prop_body (st, pe, nm, pn, T.t_bot, $call prop_rank (m, nm), ets,
-                  dpe)
+  $decl u00   $call P.ival (st.nunk)
+  $decl lfa   $call lower_prop_body (st, pe, nm, pn, seed, $call prop_rank (m, nm), ets, dpe)
+  // Seeded (`seed_ty`), the pass stands when the type it derives is the seed: lowered again
+  // against that type, it would be this pass. Otherwise it goes, and the member is lowered
+  // from ⊥ as it is without a seed, which is what the rest of this function expects.
+  $decl miss  $and sd $call P.not ($call T.same ($call with_facts (st, $call fn_ty_c (st, lfa),
+                  mkey), seed))
+  $decl rb0   $if miss
+      ($do ($call put_snap (st, sn))
+           ($do ($set st.errs er0)
+                ($do ($call note_prop (st, m.id, $call mdone (nm, "global", idx, T.t_bot, -1, -1)))
+                     ($do ($set st.minread 1000000000) ($set st.mfree mfr)))))
+      0
+  $decl u0    $if miss ($call P.ival (st.nunk)) u00
+  $decl lf0   $if miss
+                  ($call lower_prop_body (st, pe, nm, pn, T.t_bot, $call prop_rank (m, nm), ets,
+                       dpe))
+                  lfa
   $decl mr1   $call P.ival (st.minread)
   // Lowered again when this member itself was read unsettled — a descendant read has been
   // answered by that descendant's own retry, and an ancestor's will redo this one — or

@@ -391,4 +391,9 @@ above are the same file, edited.
    `canon_set` rebuilds its member list only when a member absorbs one. A self-emit peaks at
    **345 MB against 354**. Hash-consing type nodes by class was measured and rejected
    (PERF.md): ~16 MB at most, and a class leaves out a function's `frame` and a prop's `ty`.
+   **A member's first pass seeded** (2026-12-02): `lower_prop_func` registers a module
+   member at inference's type for it (`I.mod_types`, `seed_ty`) before lowering its body, so
+   a recursive member reading itself is settled and its pass kept, where it was rolled back
+   and lowered again. Not a free: garbage that is never made. Retries 1,711 → 149. A
+   self-emit peaks at **322 MB against 345**, with 14% fewer cycles.
 

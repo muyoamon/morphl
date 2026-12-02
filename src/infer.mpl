@@ -7509,6 +7509,17 @@ $decl stamp_file $func ($decl xs Pa.diags.node, $decl path "", $decl acc Pa.diag
 // §3.3: "A source file is a block."
 // With §9's interface cache in `dir` when it is not "" (`check_cached`'s): a module whose
 // interface is stored there for its source and imports is read, not typed.
+// Each module this typing loaded and its type, by resolved path (`name` the path, `ty` the
+// type), for lowering: a member's type there is what lowering's first pass is lowered
+// against (`L.seed_ty`), so a recursive member need not be lowered twice. Root lists, read
+// out of `cx.mods` before the typing's arena goes.
+$decl mod_types $mut $alloc T.fields.node
+$decl mods_done $func ($decl xs mod_list.node, $decl acc T.fields.node) $match xs (
+  $case {$prop tag "cons"}
+    $call mods_done (xs.tail, $if ($call eq_str (xs.head.state, "done"))
+        ($call T.fields.cons ($call T.field (xs.head.key, $call T.tval (xs.head.ty)), acc)) acc),
+  $case xs acc
+)
 $decl infer_file_c $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl base "",
     $decl path "", $decl roots strs.node, $decl dir "") {
   $decl ix0    $call ival (ixnext)
@@ -7521,6 +7532,7 @@ $decl infer_file_c $func ($decl items Pa.nodes.node, $decl e0 env.node, $decl ba
   $decl t      $call infer_block (cx, e0, items, P.proto_span)
   $decl ret    $call result (t, $call Pa.diags.reverse (cx.errs, Pa.diags.nil),
                    $call strs.val (cx.ualloc), $call Pa.srcs.val (cx.msrcs))
+  $decl mt     $set mod_types ($call mods_done ($call eval_mods (cx.mods), T.fields.nil))
   $decl fr     $call ix_release (ix0)
   $decl sr     $call P.scratch.release (sm0)
 }.ret

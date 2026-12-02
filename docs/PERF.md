@@ -4909,3 +4909,46 @@ The census after it: `strs_insert` 5.0 MB of garbage → none, `canon_keep` 3.6 
 `props_insert` 6.6 → 2.1 (props that do arrive out of order). A self-emit's garbage at its
 peak is 125 MB, against 230 MB at the first census (inference 47, lowering 55, emit 23).
 Every output unchanged over 303 inputs; round 1 clean under ASan.
+
+## A member's first pass lowered against inference's type: 345 MB → 322 MB, −14% cycles (2026-12-02)
+
+**What the retries were.** Counted in `lower_prop_func` over a self-emit: 1,711 members were
+lowered a second time, and 1,698 of those because the member had read *itself* unsettled
+(`mr1` its own depth) — a recursive call, typed ⊥ while its own body is lowered, since
+lowering derives a member's type and has no answer until the body is done. The other 13 read
+a sibling unsettled (`nunk` grew). With the other snapshot sites, 1,984 rollbacks; each throws
+away everything the first pass lowered beneath it, and the windows between a snapshot and its
+rollback were what a census of the peak charged to "IR from rolled-back retries".
+
+**Inference already had the answer.** A module's type is every member at its solved type, and
+inference kept it in `cx.mods` until `ix_release`. `infer_file_c` now copies each finished
+module's type out as a root list (`I.mod_types`, by resolved path), `compiler.lower_ok` hands
+it to lowering (`lstate.imods`), and `lower_prop_func` registers the member at that type
+(`seed_ty`: a function type with no placeholder left; ⊥ otherwise, as for a specialisation's
+module) before its first pass. A self-read is then settled. The pass is kept when the type it
+derives is the seed (`T.same` after `with_facts`) — lowered again against that type, it would
+be this pass. On a miss it is rolled back and the member is lowered from ⊥ exactly as before,
+so the rest of the function, the retry included, is unchanged. Over a self-emit: 3,600
+members seeded, no misses.
+
+| self-emit | peak | cycles | instructions | time |
+|---|---|---|---|---|
+| old compiler, new source | 345 MB | 13.69 billion | 16.15 billion | 3.9–4.0s |
+| seeded first pass | **322 MB** | **11.77 billion** | **14.50 billion** | 3.5–3.6s |
+
+`lower_prop_func`'s retries 1,711 → 149; all rollbacks 1,984 → 466.
+
+**Outputs change, and should.** 47 of 303 inputs emit different C: 57 members now carry
+inference's more precise type where the derived one was coarser — a ⊥ result inside mutual
+recursion, a `μ` where lowering had an unrolling. Byte-identity with the old compiler is
+therefore not the check; round 1 clean under ASan, the fixed point, and `zig build test`
+passing are.
+
+**It needed a region fix first** (the previous commit): a member reached first inside a
+constructor's call inherited the constructor's region (`st.rgn`). Today's order never reached
+one there; seeding did (`std/str`'s `proto_st`), and every program over `std/str` was refused.
+
+**What is left.** 118 of the 149 retries are specialisation members (`prelude_list_*`), which
+have no module type to seed from; 31 are an "unk" chain through `types:same` → `same_checked`
+→ `same_ref` → `same_deep` → `same_fields`, a sibling read while it is in progress, whose
+rollback windows are 64, 32 and 16 MB.

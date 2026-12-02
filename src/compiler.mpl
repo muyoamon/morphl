@@ -420,6 +420,7 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
   // outlives the program it makes: released here, once the diagnostics are read out.
   $decl sm    $call P.scratch.mark ()
   $decl st    $call L.lstate ()
+  $decl ims   $set st.imods ($call T.fields.val (I.mod_types))
   $decl uas   $set st.ualloc ua
   $decl srs   $set st.srcs ms
   $decl rts   $set st.roots roots
