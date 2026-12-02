@@ -341,14 +341,16 @@ $decl parse_group $func ($decl ps proto_parser) {
   $decl ret $if ($call at_kind (ps, "rparen"))
       // §2.3: `()` is unit, the top type. `{}` is the empty block, a different type.
       ($do ($call bump (ps)) ($call n_unit (open.line, open.col))) {
+        // The items newest first, turned round with their cells given back (`rev_free`).
         $decl rev   $call group_items (ps, nodes.nil, open)
-        $decl items $call nodes.reverse (rev, nodes.nil)
+        $decl items $call nodes.rev_free (rev, nodes.nil)
         $decl n     $call nodes.length (items, 0)
         // §2.3: "A one-element group is the element." There is no one-tuple,
-        // so a folded group never reaches the tree.
+        // so a folded group never reaches the tree, nor does its one cell.
         $decl ret2 $if ($call eq_int (n, 1)) ($call nodes.nth (items, 0))
                ($if ($call eq_int (n, 0)) ($call n_unit (open.line, open.col))
                     ($call n_group (items, open.line, open.col)))
+        $decl fr   $if ($call eq_int (n, 1)) ($call nodes.free (items)) ()
       }.ret2
 }.ret
 
@@ -363,7 +365,7 @@ $decl block_items $func ($decl ps proto_parser, $decl acc nodes.node, $decl open
 $decl parse_block $func ($decl ps proto_parser) {
   $decl open $call bump (ps)
   $decl rev $call block_items (ps, nodes.nil, open)
-  $decl ret $call n_block ($call nodes.reverse (rev, nodes.nil), open.line, open.col)
+  $decl ret $call n_block ($call nodes.rev_free (rev, nodes.nil), open.line, open.col)
 }.ret
 
 $decl parse_name_operand $func ($decl ps proto_parser, $decl kwt L.proto_token, $decl idx 0)
@@ -2213,7 +2215,7 @@ $decl ident_of $func ($decl s "", $decl i 0, $decl acc "")
       ($call ident_of (s, $call add (i, 1), $call concat (acc,
           $if ($call ident_byte ($call byte (s, i))) ($call slice (s, i, $call add (i, 1))) "_")))
       acc
-$decl mod_name $func ($decl path "", $decl base "", $decl rs pstrs.node) {
+$decl mod_name_of $func ($decl path "", $decl base "", $decl rs pstrs.node) {
   $decl np   $call norm_path (path)
   $decl n    $call len (np)
   $decl stem $if ($and $call lt (4, n)
@@ -2224,6 +2226,65 @@ $decl mod_name $func ($decl path "", $decl base "", $decl rs pstrs.node) {
   $decl rel  $if ($call lt (k, 0)) ($call slice (stem, $call add (sl, 1), $call len (stem)))
                  ($call slice (stem, k, $call len (stem)))
   $decl ret  $if ($call ident_ok (rel, 0)) rel ($call ident_of (rel, 0, ""))
+}.ret
+
+// `mod_name` asked again for one file under one resolver answers what it answered: `ct_id`
+// names every identity it mints by it, and working it out again — the path normalised, each
+// root normalised and joined to it — was ~6 MB of a self-emit's garbage (PERF.md). Kept as
+// pairs, newest first: a key `path\tbase\troot\t…\t`, then the name; no path holds a tab
+// (`resolve_from`). A lookup allocates nothing: it compares slices of the key.
+$decl mn_memo $mut $alloc pstrs.node
+// Where `s` and its tab end in `k` from `i`, or -1 if they are not there.
+$decl mn_part $func ($decl k "", $decl i 0, $decl s "") {
+  $decl j   $call add (i, $call len (s))
+  $decl ret $if ($and $call lt (j, $call len (k))
+                $and $call eq_str ($call slice (k, i, j), s) $call eq_int ($call byte (k, j), 9))
+                ($call add (j, 1)) -1
+}.ret
+$decl mn_roots $func ($decl k "", $decl i 0, $decl rs pstrs.node) $match rs (
+  $case {$prop tag "cons"} {
+    $decl j   $call mn_part (k, i, rs.head)
+    $decl ret $if ($call lt (j, 0)) false ($call mn_roots (k, j, $call pstrs.val (rs.tail)))
+  }.ret,
+  $case rs $call eq_int (i, $call len (k))
+)
+$decl mn_hit $func ($decl k "", $decl path "", $decl base "", $decl rs pstrs.node) {
+  $decl j1  $call mn_part (k, 0, path)
+  $decl j2  $if ($call lt (j1, 0)) -1 ($call mn_part (k, j1, base))
+  $decl ret $if ($call lt (j2, 0)) false ($call mn_roots (k, j2, rs))
+}.ret
+// The memo from the name of the pair whose key matches, or nil.
+$decl mn_find $func ($decl xs pstrs.node, $decl path "", $decl base "", $decl rs pstrs.node)
+    $match xs (
+  $case {$prop tag "cons"} {
+    $decl nx  $call pstrs.val (xs.tail)
+    $decl ret $if ($call mn_hit (xs.head, path, base, rs)) nx $match nx (
+        $case {$prop tag "cons"} $call mn_find ($call pstrs.val (nx.tail), path, base, rs),
+        $case nx nx)
+  }.ret,
+  $case xs xs
+)
+$decl mn_key_parts $func ($decl rs pstrs.node, $decl acc pstrs.node) $match rs (
+  $case {$prop tag "cons"}
+    $call mn_key_parts ($call pstrs.val (rs.tail), $call pstrs.cons ("\t",
+        $call pstrs.cons (rs.head, acc))),
+  $case rs acc
+)
+$decl mod_name $func ($decl path "", $decl base "", $decl rs pstrs.node) {
+  $decl hit $call mn_find ($call pstrs.val (mn_memo), path, base, rs)
+  $decl ret $match hit (
+    $case {$prop tag "cons"} hit.head,
+    $case hit {
+      $decl nm   $call mod_name_of (path, base, rs)
+      $decl ps   $call pstrs.reverse ($call mn_key_parts (rs, $call pstrs.cons ("\t",
+                     $call pstrs.cons (base, $call pstrs.cons ("\t",
+                         $call pstrs.cons (path, pstrs.nil))))), pstrs.nil)
+      $decl k    $call P.join_strs (ps)
+      $decl fp   $call pstrs.free (ps)
+      $decl w    $set mn_memo ($call pstrs.cons (k, $call pstrs.cons (nm,
+                     $call pstrs.val (mn_memo))))
+      $decl ret2 nm
+    }.ret2)
 }.ret
 
 // §8's `$array (e, …)` as what it means, which both passes type and lower rather than each

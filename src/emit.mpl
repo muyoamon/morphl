@@ -6008,24 +6008,36 @@ $decl say_all $func ($decl st proto_est, $decl xs strs.node)
   $if ($call P.bval (em_lgo)) ($call say (st, $call P.join_chunks (xs)))
       ($do ($set st.out ($call strs.rev_free ($call strs.rev_free (xs, strs.nil),
                                               $call strs.val (st.out)))) ())
-$decl pstate $func ($decl kk 0, $decl ys strs.node, $decl nn 0, $decl os IR.ofiles.node)
-  { $decl k kk  $decl xs ys  $decl n nn  $decl acc os }
-$decl proto_pstate $call pstate (0, strs.nil, 0, IR.ofiles.nil)
+// `ow` are the bodies in `xs` that `cut_ownd` joined, so this code's alone: given back once
+// the part holding them is cut, which copies them (`cut_file`).
+$decl pstate $func ($decl kk 0, $decl ys strs.node, $decl nn 0, $decl os IR.ofiles.node,
+                    $decl ws strs.node)
+  { $decl k kk  $decl xs ys  $decl n nn  $decl acc os  $decl ow ws }
+$decl proto_pstate $call pstate (0, strs.nil, 0, IR.ofiles.nil, strs.nil)
+$decl strs_free_all $func ($decl xs strs.node, $decl all strs.node) $match xs (
+  $case {$prop tag "cons"}
+    $do ($call str_free (xs.head)) ($call strs_free_all ($call strs.val (xs.tail), all)),
+  $case xs ($call strs.free (all))
+)
 $decl part_step $func ($decl st proto_est, $decl f IR.proto_fn, $decl i 0, $decl ts T.tys.node,
                        $decl gs IR.groups.node, $decl md "", $decl r proto_pstate) {
   $decl mine $if ($call eq_str (f.mod, md)) ($call not ($call in_a_group (gs, i))) false
   $decl d    $if mine ($call emit_fn (st, i, f, ts)) ()
-  $decl t    $call cut_out (st)
+  $decl oc   $call cut_ownd (st)
+  $decl t    oc.text
   $decl xs   $if ($call eq_str (t, "")) r.xs ($call strs.cons (t, r.xs))
+  $decl ow   $if ($and oc.own $call lt (0, $call len (t))) ($call strs.cons (t, r.ow)) r.ow
   $decl n    $call add (r.n, $call len (t))
   $decl cut  $if mine ($call part_cut (n, $call fn_name (st, i))) false
   $decl ret  $if cut {
       $decl w    $call say_all (st, xs)
       $decl nx   $call concat (md, $call concat ("__", $call int_to_str ($call add (r.k, 1))))
       $decl o    $call IR.ofile ($call part_path (md, r.k), $call cut_file (st, ts, nx, false))
-      $decl ret2 $call pstate ($call add (r.k, 1), strs.nil, 0, $call IR.ofiles.cons (o, r.acc))
+      $decl fr   $call strs_free_all (ow, ow)
+      $decl ret2 $call pstate ($call add (r.k, 1), strs.nil, 0, $call IR.ofiles.cons (o, r.acc),
+                     strs.nil)
     }.ret2
-    ($call pstate (r.k, xs, n, r.acc))
+    ($call pstate (r.k, xs, n, r.acc, ow))
 }.ret
 // Module `md`'s bodies, the finished parts consed onto `r.acc`, and the last part's bodies
 // said again for its groups and initialiser to follow.
@@ -6035,7 +6047,7 @@ $decl emit_parts $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.tys
   $case {$prop tag "cons"}
     $call emit_parts (st, $call IR.fns.val (fs.tail), ts, $call add (i, 1), gs, md,
         $call part_step (st, fs.head, i, ts, gs, md, r)),
-  $case fs $do ($call say_all (st, r.xs)) ($call pstate (r.k, strs.nil, 0, r.acc))
+  $case fs $do ($call say_all (st, r.xs)) ($call pstate (r.k, strs.nil, 0, r.acc, strs.nil))
 )
 
 // One output per module: that module's function bodies and its contified groups; the
@@ -6080,9 +6092,9 @@ $decl emit_mod_one $func ($decl st proto_est, $decl fs IR.fns.node, $decl ts T.t
     $decl pr $call emit_protos (st, fs, ts, 0, ms.head, false)
     $decl sp $call has_str ($call strs.val (st.splits), ms.head)
     $decl pt $if sp ($call emit_parts (st, fs, ts, 0, gs, ms.head,
-                         $call pstate (0, strs.nil, 0, acc)))
+                         $call pstate (0, strs.nil, 0, acc, strs.nil)))
                     ($do ($call emit_fns (st, fs, ts, 0, gs, ms.head))
-                         ($call pstate (0, strs.nil, 0, acc)))
+                         ($call pstate (0, strs.nil, 0, acc, strs.nil)))
     $decl d1 $call emit_groups (st, fs, gs, 0, ts, ms.head)
     // This module's own initialiser: §4.10's source order over *its* globals and
     // effects. It exists so a module's thunks and effect functions can stay private —

@@ -4797,3 +4797,29 @@ in types (`$ix`'s `cv_opaque`), so the sets do not draw from `ixnext`.
 
 54 MB against the census's ~45 MB of garbage: each copied node also paid malloc's header
 and rounding. Every output unchanged over 303 inputs; round 1 clean under ASan.
+
+## Three small owned frees: 409 MB → 391 MB, −4.4%, −1.1% instructions (2026-12-01)
+
+Three sites from the census, each a value with one owner that nothing gave back:
+
+- **A big module's part bodies** (`part_step`, 5.1 MB). A module split into parts (`lower`,
+  `emit`, `infer` here) cuts each function's text with `cut_ownd`, keeps the pieces, says them
+  into the part and `cut_file` copies them into its body. The pieces `cut_ownd` joined are
+  now kept apart (`pstate.ow`) and freed once the part is cut (`strs_free_all`); one it
+  answered without joining may be a literal or a chunk held elsewhere, and is kept.
+- **Module names** (`Pa.mod_name`, ~6 MB with `norm_path`'s and `name_under`'s text). `ct_id`
+  asks for the file's name at every identity it mints, and each call normalised the path and
+  every root again. A memo keyed by path, base and roots (`mn_memo`) answers the second time;
+  its entries are a tab-joined key and the name in the existing string list, so no list type
+  is added, and a lookup compares slices of the key and allocates nothing.
+- **The parser's reversed lists** (`group_items` 5.9 MB, `block_items` 0.9). A group or block
+  is parsed newest first and turned round; the turned-round copy is made with `rev_free` now,
+  which gives each cell back as it goes, and a one-item group frees its one cell.
+
+| self-emit | peak | instructions |
+|---|---|---|
+| old compiler, new source | 409 MB | 16.65 billion |
+| three frees | **391 MB** | 16.47 billion |
+
+Every output unchanged over 303 inputs; round 1 clean under ASan. The instructions are the
+memo's: module names were worked out again at every identity.

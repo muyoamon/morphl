@@ -375,4 +375,8 @@ above are the same file, edited.
    per insert and keeping every copy (~45 MB, PERF.md's census). Each set is now a generation
    of its own from a range record ids never reach (`set_put`), so inserts write in place, and
    the walk that made it frees it (`set_free`). A self-emit peaks at **406 MB against 460**.
+   **Three small owned frees** (2026-12-01): a big module's part bodies once the part is cut
+   (`part_step`), module names memoised per path and resolver (`Pa.mod_name`), and the
+   parser's reversed group and block lists turned round with `rev_free`. A self-emit peaks at
+   **391 MB against 409**.
 
