@@ -4952,3 +4952,32 @@ one there; seeding did (`std/str`'s `proto_st`), and every program over `std/str
 have no module type to seed from; 31 are an "unk" chain through `types:same` → `same_checked`
 → `same_ref` → `same_deep` → `same_fields`, a sibling read while it is in progress, whose
 rollback windows are 64, 32 and 16 MB.
+
+## A self-naming value member is in progress while its first pass runs: 322 MB → 284 MB, −10% instructions (2026-12-02)
+
+Logged over a self-emit (every read of an unsettled member that is not in progress, and every
+retry with its reason): the 31 retries counted as "unk" were one cascade, 16 + 8 + 4 + 2 + 1,
+of `types:same_fields`, `same_deep`, `same_ref`, `same_checked` and `same`, each nested in the
+next. Every one began with a read of `proto_ty`, `types.mpl`'s recursive `$decl`, while
+`lower_prop_thunk` was lowering it against its §5.5 placeholder. Only `$func` members were on
+`lpstack`, so the read was of something *not* in progress, which `lower_prop_func` answers by
+retrying the reader, and the count grew under every member around it, so each retried too.
+None of them could settle it: the placeholder is there until `proto_ty`'s pass ends, and since
+`proto_ty` names itself that pass is rolled back and done again anyway, taking all of theirs
+with it.
+
+`lower_prop_thunk` now pushes a self-naming member onto `lpstack` for its first pass, so a
+function beneath it reading it reads an ancestor, which the retry discipline already leaves to
+the ancestor ("Retries nested"). A read of it is not passed on to the members outside
+(`minread` put back when nothing shallower was read): none of them can see the placeholder.
+
+| self-emit | peak | cycles | instructions | time |
+|---|---|---|---|---|
+| old compiler, new source | 322 MB | 11.54 billion | 14.50 billion | 3.7s |
+| `proto_ty` in progress | **284 MB** | **10.45 billion** | **13.07 billion** | 3.3–3.4s |
+
+Retries 149 → 103: the cascade's 31, and 15 specialisation members' reads of the same
+placeholder. The peak fell by more than any one rollback window (64 MB at most) suggested,
+because the cascade's windows were nested inside one another. Every output unchanged over 303
+inputs; round 1 clean under ASan. What is left is specialisation members (`prelude_list_*`),
+which have no module type to be seeded from.

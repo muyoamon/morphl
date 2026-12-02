@@ -7703,7 +7703,20 @@ $decl lower_prop_thunk $func ($decl st proto_lst, $decl m proto_mod, $decl nm ""
   $decl p0   $call note_prop (st, m.id, $call mdone (nm, "global", idx, $call T.t_var (pv), -1, -1))
   $decl rs   $call recv_enter (st, nm, pn)
   $decl sn   $call take_snap (st)
+  // A self-naming member's first pass is rolled back and done again, so while it runs it is
+  // in progress as a `$func` member is (`lpstack`): a function lowered beneath it that reads
+  // it reads an ancestor, which `lower_prop_func` leaves to that ancestor. As a read of
+  // something not in progress it retried, and every member around it with it — 31 retries
+  // of `types.mpl`'s `same` group under `proto_ty`, none of which could settle the read.
+  // Such a read reaches no member outside the pass, so none is passed on (`minread`).
+  $decl dt   $call strs.length ($call strs.val (st.lpstack), 0)
+  $decl om   $call P.ival (st.minread)
+  $decl lpu  $if self ($do ($set st.lpstack ($call strs.cons ($call int_to_str (idx),
+                 $call strs.val (st.lpstack)))) 0) 0
   $decl b0   $call thunk_body (st, pe, pn, nm)
+  $decl lpo  $if self ($do ($set st.lpstack ($call lp_pop ($call strs.val (st.lpstack)))) 0) 0
+  $decl mr1  $call P.ival (st.minread)
+  $decl mrs  $if ($and self $call P.not ($call lt (mr1, dt))) ($set st.minread om) 0
   $decl und  $if self ($call put_snap (st, sn)) 0
   $decl t    $if ($call T.occurs (b0.val.ty, pv)) ($call T.close_var (b0.val.ty, pv))
                  ($call T.tval (b0.val.ty))
