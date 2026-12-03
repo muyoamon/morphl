@@ -5096,3 +5096,23 @@ there; both were `t_block (flds, s.prps)`).
 
 `bst`'s six cells per block (1.0 MB under projections, 1.5 MB in all) are still there. Every
 output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
+
+## A `$fwd`'s completion rebuilds no field list: inference 222 MB → 220 MB, peak 272 → 270 (2026-12-02)
+
+`upd_field` was 1.3 MB of inference's root garbage, nearly all of it in one place. A block's
+fields are kept newest first, and the `$decl` completing a `$fwd` replaced the field the `$fwd`
+reserved. That copied every field written between the two, through a non-tail recursion, once
+per `$fwd` in a file that has dozens. The completion now goes on the block's `$fwd` list
+instead, an entry marked `done` holding its type (`fwd_ent_d`). That list is in the scratch
+arena, so it leaves no root garbage. `apply_res_fields`, which rebuilds the field list in order
+at the block's end anyway, gives a reserved field its completion's type (`fwd_ty`, `fwd_done`).
+A name bound twice, which is an error, still goes through `put_field` as before.
+
+| self-emit | inference's high water (RSS) | end of run, in use | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|
+| before | 222 MB | 223.7 MB | 279 MB | 12.75 billion |
+| completion on the `$fwd`'s list | **220 MB** | **221.7 MB** | **277 MB** | 12.77 billion |
+
+The instructions rise 0.2%: each field of a block with a `$fwd` is looked up in that block's
+`$fwd` list, about a hundred entries in the largest files. Every output and diagnostic is
+unchanged over 303 inputs; round 1 is clean under ASan.

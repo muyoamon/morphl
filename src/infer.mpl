@@ -539,8 +539,12 @@ $decl mod_ent $func ($decl k "", $decl st "", $decl t T.proto_ty)
 $decl proto_mod $call mod_ent ("", "", T.t_bot)
 $decl mod_list  $specialize P.slist proto_mod
 
-// §4.11 + §5.5: a `$fwd` name and the placeholder standing for its result.
-$decl fwd_ent   $func ($decl n "", $decl i 0) { $decl name n  $decl id i }
+// §4.11 + §5.5: a `$fwd` name and the placeholder standing for its result. A completing
+// `$decl` adds a second entry, `done`, holding its type for the field the `$fwd` reserved
+// (`fwd_done`), so completing it rebuilds no field list.
+$decl fwd_ent_d $func ($decl n "", $decl i 0, $decl d P.boolean, $decl t T.proto_ty)
+  { $decl name n  $decl id i  $decl done d  $decl ty t }
+$decl fwd_ent   $func ($decl n "", $decl i 0) $call fwd_ent_d (n, i, false, T.t_bot)
 $decl proto_fwd $call fwd_ent ("", 0)
 $decl fwd_list  $specialize P.slist proto_fwd
 
@@ -606,6 +610,12 @@ $decl find_dfr $func ($decl xs dfr_list.node, $decl i 0) $match xs (
 
 $decl find_fwd $func ($decl xs fwd_list.node, $decl nm "") $match xs (
   $case {$prop tag "cons"} $if ($call eq_str (xs.head.name, nm)) xs.head ($call find_fwd (xs.tail, nm)),
+  $case xs ($call fwd_ent ("", -1))
+)
+// The completing `$decl`'s entry for `nm`, if there is one (`done`).
+$decl fwd_done $func ($decl xs fwd_list.node, $decl nm "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($and xs.head.done $call eq_str (xs.head.name, nm)) xs.head ($call fwd_done (xs.tail, nm)),
   $case xs ($call fwd_ent ("", -1))
 )
 
@@ -6316,12 +6326,20 @@ $decl solved_ty $func ($decl t T.proto_ty, $decl rs T.vsubs.node, $decl rv T.vsu
       t
 
 // `fs` newest first, as a block's state holds its fields, so the answer comes out in order.
+// A field a `$fwd` reserved takes its completing `$decl`'s type (`fwd_done`).
+$decl fwd_ty $func ($decl fw fwd_list.node, $decl nm "", $decl t T.proto_ty) $match fw (
+  $case {$prop tag "cons"} {
+    $decl d   $call fwd_done (fw, nm)
+    $decl ret $if ($call lt (-1, d.id)) d.ty t
+  }.ret,
+  $case fw t
+)
 $decl apply_res_fields $func ($decl fs T.fields.node, $decl rs T.vsubs.node,
-    $decl rv T.vsubs.node, $decl acc T.fields.node) $match fs (
+    $decl rv T.vsubs.node, $decl acc T.fields.node, $decl fw fwd_list.node) $match fs (
   $case {$prop tag "cons"}
     $call apply_res_fields (fs.tail, rs, rv,
-        $call T.fields.cons ($call T.field (fs.head.name, $call solved_ty (fs.head.ty, rs, rv)),
-            acc)),
+        $call T.fields.cons ($call T.field (fs.head.name,
+            $call solved_ty ($call fwd_ty (fw, fs.head.name, fs.head.ty), rs, rv)), acc), fw),
   $case fs acc
 )
 
@@ -6498,10 +6516,16 @@ $decl infer_decl_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl it Pa.
     $decl e3   $call site_bind (cx, $call eval_env (s.env), nm, $call op (it, 0))
     $decl ret2 $set s.env ($if ($call eq_str (mp, "")) e3 ($call mod_bind (cx, e3, nm, mp)))
   }.ret2 ()
-  // A `$fwd` already reserved this slot at its own position (§4.11), so
-  // complete that one rather than appending a second.
-  $decl added $set s.flds ($if ($or $call eq_str (s.keep, "") $call eq_str (s.keep, nm))
-                 ($call put_field (s.flds, nm, ty)) ($call T.fields.val (s.flds)))
+  // A `$fwd` already reserved this slot at its own position (§4.11): its type goes on the
+  // `$fwd`'s list, which `apply_res_fields` reads, rather than into a rebuilt field list.
+  $decl added $if ($call lt (-1, fe.id))
+      ($set s.fwds ($call fwd_list.cons ($call fwd_ent_d (nm, fe.id, true, ty),
+          $call eval_fwds (s.fwds))))
+      ($set s.fwds ($call eval_fwds (s.fwds)))
+  $decl kept  $set s.flds ($if ($and $call P.not ($call lt (-1, fe.id))
+                                $or $call eq_str (s.keep, "") $call eq_str (s.keep, nm))
+                  ($call put_field (s.flds, nm, ty))
+                  ($call T.fields.val (s.flds)))
 }
 
 $decl mem_str $func ($decl xs strs.node, $decl n "") $match xs (
@@ -7234,7 +7258,8 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl solved $call solve (cx, eqns, $call res_list.length (eqns, 0), x)
   $decl vsol   $call compose_res (solved)
   $decl flds   $call apply_res_fields ($call T.fields.val (s.flds), vsol,
-                                       $call T.rec_subs (vsol, T.vsubs.nil), T.fields.nil)
+                                       $call T.rec_subs (vsol, T.vsubs.nil), T.fields.nil,
+                                       $call eval_fwds (s.fwds))
   $decl late $call recheck_defers (cx, solved, ds0)
   $decl fwt  $set cx.ualloc ($if ($if ($call bval (cx.atfile)) false ($call has_fwd (items)))
                  ($call note_fwds (cx, items, flds, $call strs.val (cx.ualloc)))

@@ -409,4 +409,7 @@ above are the same file, edited.
    **A projected block keeps only the field read** (2026-12-02): `{ … }.ret` built a field per
    `$decl` and the block's type twice to read `ret`. Inference's high water **222 MB**, the peak
    **271 MB against 274**.
+   **A `$fwd`'s completion rebuilds no field list** (2026-12-02): the completing `$decl`'s type
+   goes on the `$fwd`'s scratch list, read when the fields are rebuilt at the block's end.
+   Inference's high water **220 MB**, the peak **2 MB lower**.
 
