@@ -6169,7 +6169,7 @@ $decl prebind_props $func ($decl cx proto_ctx, $decl items Pa.nodes.node,
   $case {$prop tag "cons"} {
     $decl it items.head
     $decl nm $call name_of ($call op (it, 0))
-    $decl ct $if ($call is_form (it, "prop"))
+    $decl ct $if ($and $call is_form (it, "prop") $call not ($call ct_has (cx, nm)))
         ($do ($set cx.ctnames ($call strs.cons (nm, cx.ctnames)))
              ($do ($set cx.ctset ($call set_put ($call ix_val (cx.ctset), nm, 1))) ())) ()
     $decl e2 $if ($call is_form (it, "prop"))
@@ -7261,6 +7261,57 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   }.ret2 t1
 }.ret
 
+// A block of literal props and nothing else — a pattern's `{$prop tag "cons"}`, nearly
+// always — has its type from its syntax: each prop's value (`const_of`) and base type (§3.1).
+// Typed as `infer_block` would, with what that leaves behind (the name in `ctset`, a
+// placeholder number per prop), but without its environment, passes and system, which were
+// garbage held to the end of the run (RECLAIM.md). Not for the index, which notes sites.
+$decl lit_ty $func ($decl n Pa.proto_node) $match n (
+  $case {$prop tag "int"}  T.t_int,
+  $case {$prop tag "str"}  T.t_str,
+  $case {$prop tag "bool"} $if n.value T.t_true T.t_false,
+  $case n T.t_unit
+)
+$decl name_after $func ($decl xs Pa.nodes.node, $decl nm "") $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_str ($call name_of ($call op (xs.head, 0)), nm)) true
+        ($call name_after ($call Pa.nodes.val (xs.tail), nm)),
+  $case xs false
+)
+$decl lit_items $func ($decl xs Pa.nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($and $call is_form (xs.head, "prop")
+         $and $call lit_node ($call op (xs.head, 1))
+              $call not ($call name_after ($call Pa.nodes.val (xs.tail),
+                  $call name_of ($call op (xs.head, 0)))))
+        ($call lit_items ($call Pa.nodes.val (xs.tail))) false,
+  $case xs true
+)
+// Not a block a `$decl` or an `$impl` claims (`infer_block`'s `mine`, `isimp`).
+$decl lit_block $func ($decl cx proto_ctx, $decl items Pa.nodes.node, $decl x P.proto_span)
+  $and $call not ($call bval (cx.index))
+  $and $call not ($call Pa.nodes.is_nil (items))
+  $and $call not ($and $call eq_int ($call ival (cx.rline), x.line)
+                       $call eq_int ($call ival (cx.rcol), x.col))
+  $and $call not ($and $call eq_int ($call ival (cx.rbline), x.line)
+                       $call eq_int ($call ival (cx.rbcol), x.col))
+       $call lit_items (items)
+$decl lit_prop $func ($decl cx proto_ctx, $decl it Pa.proto_node, $decl acc T.props.node) {
+  $decl nm  $call name_of ($call op (it, 0))
+  $decl ct  $if ($call ct_has (cx, nm)) ()
+                ($do ($set cx.ctnames ($call strs.cons (nm, cx.ctnames)))
+                     ($do ($set cx.ctset ($call set_put ($call ix_val (cx.ctset), nm, 1))) ()))
+  $decl v   $call fresh (cx)
+  $decl ret $call T.props.cons ($call T.prop_typed (nm, $call const_of (cx, $call op (it, 1)),
+                $call lit_ty ($call op (it, 1))), acc)
+}.ret
+$decl lit_props $func ($decl cx proto_ctx, $decl xs Pa.nodes.node, $decl acc T.props.node)
+    $match xs (
+  $case {$prop tag "cons"}
+    $call lit_props (cx, $call Pa.nodes.val (xs.tail), $call lit_prop (cx, xs.head, acc)),
+  $case xs acc
+)
+
 // §4.16: `$extern "symbol" sig` binds a C function and "evaluates to a callable
 // value". `sig` is a type-only position (§5.7) whose type — an example `$func` —
 // *is* the C signature, so the form's type is simply that, and §4.16's ABI
@@ -7447,7 +7498,9 @@ $decl infer $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node) 
                             ($call comp_env (cx, e)) ())) ()
   }.ret,
   $case {$prop tag "group"} $call T.t_group ($call infer_tys (cx, e, n.items, T.tys.nil)),
-  $case {$prop tag "block"} $call infer_block (cx, e, n.items, n),
+  $case {$prop tag "block"} $if ($call lit_block (cx, n.items, n))
+      ($call T.t_block (T.fields.nil, $call lit_props (cx, n.items, T.props.nil)))
+      ($call infer_block (cx, e, n.items, n)),
   $case {$prop tag "proj_name"}  $call infer_proj_name (cx, e, n),
   $case {$prop tag "proj_index"} $call infer_proj_index (cx, e, n),
   $case {$prop tag "form"}  $call infer_form (cx, e, n),

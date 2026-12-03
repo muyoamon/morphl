@@ -5049,3 +5049,26 @@ too (`solve_once`'s `tl`), and keeps the rest of the list as it was.
 
 The peak does not move: it is the run's end now (above), which this does not touch. Every
 output unchanged over 303 inputs; round 1 clean under ASan.
+
+## A block of literal props is typed from its syntax: inference 242 MB → 225 MB, peak 284 → 275 (2026-12-02)
+
+The census after the early-solve change put a sixth of inference's root garbage under one
+caller: a `$match` pattern, `{$prop tag "cons"}`, typed through `infer_block` like any block —
+two prop passes, a `bst`, an environment with each prop's marks, a solve, and the block's type
+built twice (`bt0` and `t1u`). 7.6 MB of it outlived inference as garbage (`raw_block`, `bst`'s
+cells, `props_sort`), and more was arena. Such a block's type is a function of its syntax: each
+prop's value (`const_of`) and base type (§3.1). `infer`'s block case now builds it directly
+(`lit_block`, `lit_props`) when every item is a `$prop` with an int, string, boolean or unit
+literal, the names are distinct, the block is not one a `$decl` or `$impl` claims, and the index
+is off. It leaves what `infer_block` leaves: the name in `ctset`, and one placeholder number per
+prop (`fresh`), so later placeholders are numbered as before. `prebind_props` no longer re-adds a
+name `ctset` already holds; `ctnames` is written and never read.
+
+| self-emit | inference's high water (RSS) | end of run, in use | peak | instructions |
+|---|---|---|---|---|
+| before | 242 MB | 236 MB | 283 MB | 13.03 billion |
+| literal props from syntax | **225 MB** | **226 MB** | **275 MB** | 12.81 billion |
+
+Pattern garbage 7.6 → 2.4 MB: what is left is the type itself, a block and its prop list per
+pattern, which a cache by content would remove. Every output unchanged over 303 inputs; round 1
+clean under ASan.

@@ -403,4 +403,7 @@ above are the same file, edited.
    **An early solve solves only what is new** (2026-12-02): `solve_early` re-solved every
    answer a block had for as many rounds as it had answers, a type node per cell. Inference's
    own high water **242 MB against 264**; the peak, now the run's end, stays 284 MB.
+   **A block of literal props is typed from its syntax** (2026-12-02): a pattern's
+   `{$prop tag "cons"}` went through `infer_block` whole. Inference's high water **225 MB**, the
+   run's end 226 MB in use against 236, the peak **275 MB against 283**.
 
