@@ -5248,3 +5248,29 @@ of them. Freeing those where the caller owns them is the next step.
 
 Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
 
+## A construction answering a stored node gives back the lists its caller built for it: peak 242 MB → 203 MB, in use at the end 183.0 MB → 144.9 MB (2026-12-03)
+
+Sharing left inference's garbage at 55.6 MB, 49 MB of it list cells. Nearly all were built
+inside `types.mpl` for one construction, which kept none of them when it answered a stored
+node: a union's sorted members (`shty_tys`, 10.8 MB), `remap`'s fields, members and props
+(20.2 MB) and `canon`'s (3.7 MB).
+
+The three sharing constructors have owning cores, `raw_block_o`, `raw_union_o` and
+`t_func_o`, with a flag per list saying the caller built it for this call. When they answer
+the stored node they free those lists' cells; the elements are inline, and the stored node
+has its own. `raw_block`, `raw_union` and `t_func_x` are the non-owning wrappers every other
+caller still uses. `t_union` passes its sorted list; `remap` its fields, props and parameters;
+`canon` its fields and parameters, not the props it carries over from the old node. `t_union`
+copies what it is given (`m0`), so `remap`'s and `canon`'s union lists are freed after it
+(`t_union_own`, and `canon_node`'s union arm).
+
+| self-emit | inference's garbage | inference's high water (RSS) | in use at `print_text` | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|---|
+| before | 55.6 MB | 195 MB | 183.0 MB | 242 MB | 12.79 billion |
+| lists given back | **18.8 MB** | **157 MB** | **144.9 MB** | **203 MB** | 12.80 billion |
+
+With the previous entry, the peak is 262 MB → 203 MB, −23%. Inference now leaves 45 MB in use
+(18.8 garbage, 26.3 reachable) against 99 MB, and every phase's garbage is under 21 MB again.
+
+Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
+

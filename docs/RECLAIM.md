@@ -429,4 +429,9 @@ above are the same file, edited.
    (`hn_arr`, `id_eq`) and allocate nothing. In use at the end **183.1 MB against 204.2**, the
    peak **242 MB against 262**. (The 59 MB above is free heap inference's releases leave, not
    lowering's.)
+   **A construction answering a stored node gives back its caller's lists** (2026-12-03):
+   `raw_block_o`, `raw_union_o` and `t_func_o` free the lists `t_union`, `remap` and `canon`
+   built for them; `t_union`'s argument is freed after it copies. Inference's garbage
+   **18.8 MB against 55.6**, in use at the end **144.9 MB against 183.0**, the peak **203 MB
+   against 242**.
 

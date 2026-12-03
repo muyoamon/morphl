@@ -951,7 +951,10 @@ $decl block_new $func ($decl fs fields.node, $decl ps props.node, $decl hv 0, $d
   $decl kp  $call hn_put (c, n)
   $decl ret n
 }.ret
-$decl raw_block $func ($decl fs fields.node, $decl ps props.node) {
+// `of`/`op`: the caller built `fs`/`ps` for this call alone, so a construction answering a
+// stored node, which keeps neither, gives their cells back.
+$decl raw_block_o $func ($decl fs fields.node, $decl ps props.node, $decl of P.boolean,
+                         $decl op P.boolean) {
   $decl hv $call hmix ($call hmix (13, $call hash_fields (fs, 0)), $call hash_props (ps, 0))
   $decl ks $call fkids_of (fs, cints.nil)
   $decl c  $call cid_for ($call kids_ok (ks), hv,
@@ -962,11 +965,15 @@ $decl raw_block $func ($decl fs fields.node, $decl ps props.node) {
   $decl ret $match got (
     $case {$prop tag "block"}
       $if ($and $call flds_id ($call fields.val (got.fields), fs)
-                $call prps_id ($call props.val (got.props), ps)) got
+                $call prps_id ($call props.val (got.props), ps))
+          ($do ($if of ($call fields.free (fs)) fields.nil)
+               ($do ($if op ($call props.free (ps)) props.nil) got))
           ($call block_new (fs, ps, hv, c)),
     $case got ($call block_new (fs, ps, hv, c))
   )
 }.ret
+$decl raw_block $func ($decl fs fields.node, $decl ps props.node)
+  $call raw_block_o (fs, ps, false, false)
 
 $decl union_new $func ($decl ms tys.node, $decl hv 0, $decl c 0) {
   $decl pvv $if ($call has_var_tys (ms, 0)) true false
@@ -979,7 +986,7 @@ $decl union_new $func ($decl ms tys.node, $decl hv 0, $decl c 0) {
   $decl kp  $call hn_put (c, n)
   $decl ret n
 }.ret
-$decl raw_union $func ($decl ms tys.node) {
+$decl raw_union_o $func ($decl ms tys.node, $decl own P.boolean) {
   $decl hv  $call hmix (18, $call hash_tys (ms, 0))
   $decl ks  $call kids_of (ms, cints.nil)
   $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (6, "", "", ks, strs.nil, strs.nil,
@@ -987,10 +994,12 @@ $decl raw_union $func ($decl ms tys.node) {
   $decl got $call hn_get (c)
   $decl ret $match got (
     $case {$prop tag "union"}
-      $if ($call tys_id ($call tys.val (got.members), ms)) got ($call union_new (ms, hv, c)),
+      $if ($call tys_id ($call tys.val (got.members), ms))
+          ($do ($if own ($call tys.free (ms)) tys.nil) got) ($call union_new (ms, hv, c)),
     $case got ($call union_new (ms, hv, c))
   )
 }.ret
+$decl raw_union $func ($decl ms tys.node) $call raw_union_o (ms, false)
 $decl raw_inter $func ($decl ms tys.node) {
   $decl hv $call hmix (19, $call hash_tys_comm (ms, 0))
   $decl ks $call kids_of (ms, cints.nil)
@@ -1065,8 +1074,9 @@ $decl func_new $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
   $decl kp  $call hn_put (c, n)
   $decl ret n
 }.ret
-$decl t_func_x $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
-    $decl rm P.boolean, $decl es cints.node, $decl mk cints.node) {
+// `own`: `ps` was built for this call alone (as `raw_block_o`'s flags).
+$decl t_func_o $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
+    $decl rm P.boolean, $decl es cints.node, $decl mk cints.node, $decl own P.boolean) {
   $decl hv0 $call hmix ($call hmix (15, $call hash_tys (ps, 0)), $call hash_of (r))
   // `rmut` and `esc` join the hash and the key only when set, so every function type
   // that existed before them keeps its hash, its class and its struct name.
@@ -1084,11 +1094,15 @@ $decl t_func_x $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
       $if ($and $call tys_id ($call tys.val (got.params), ps)
            $and $call id_eq ($call tval (got.result), r)
            $and $call bool_eq (got.frame, fr)
-                $call ci_eq ($call cints.val (got.marks), mk)) got
+                $call ci_eq ($call cints.val (got.marks), mk))
+          ($do ($if own ($call tys.free (ps)) tys.nil) got)
           ($call func_new (ps, r, fr, rm, es, mk, hv, c)),
     $case got ($call func_new (ps, r, fr, rm, es, mk, hv, c))
   )
 }.ret
+$decl t_func_x $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
+    $decl rm P.boolean, $decl es cints.node, $decl mk cints.node)
+  $call t_func_o (ps, r, fr, rm, es, mk, false)
 
 $decl t_func_rm $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
     $decl rm P.boolean)
@@ -1967,10 +1981,15 @@ $decl t_union $func ($decl xs tys.node) {
   $decl n  $call tys.length (m0, 0)
   $decl ret $if ($call eq_int (n, 0)) t_bot
            ($if ($call eq_int (n, 1)) ($call tys.nth (m0, 0))
-                ($call raw_union ($call sort_tys (m0))))
+                ($call raw_union_o ($call sort_tys (m0), true)))
   // `m0` is this call's own (`union_addall` conses fresh cells from nil); the union keeps
   // `sort_tys`'s list, not it.
   $decl fr  $call tys.free (m0)
+}.ret
+// `t_union` of a list built for it alone: it copies the members (`m0`), so the list goes.
+$decl t_union_own $func ($decl xs tys.node) {
+  $decl ret $call t_union (xs)
+  $decl fr  $call tys.free (xs)
 }.ret
 
 $decl union2 $func ($decl a proto_ty, $decl b proto_ty)
@@ -2280,15 +2299,15 @@ $decl remap_go $func ($decl t proto_ty, $decl o proto_rop, $decl d 0) $match t (
   // prop's value), but §6's conformance reads it — so a bound variable left in it by
   // `unroll` would make a recursive block fail to conform to its own trait.
   $case {$prop tag "block"}
-    $call raw_block ($call remap_fields (t.fields, o, d, fields.nil),
-        $call remap_props (t.props, o, d, props.nil)),
+    $call raw_block_o ($call remap_fields (t.fields, o, d, fields.nil),
+        $call remap_props (t.props, o, d, props.nil), true, true),
   $case {$prop tag "group"} $call t_group ($call remap_tys (t.items, o, d, tys.nil)),
   $case {$prop tag "func"}
-    $call t_func_x ($call remap_tys (t.params, o, d, tys.nil), $call remap (t.result, o, d),
-        t.frame, t.rmut, $call cints.val (t.esc), $call cints.val (t.marks)),
+    $call t_func_o ($call remap_tys (t.params, o, d, tys.nil), $call remap (t.result, o, d),
+        t.frame, t.rmut, $call cints.val (t.esc), $call cints.val (t.marks), true),
   $case {$prop tag "ref"}   $call t_ref_k (t.qual, $call remap (t.inner, o, d), t.kind),
   $case {$prop tag "array"} $call t_array_q ($call remap (t.elem, o, d), t.qual),
-  $case {$prop tag "union"} $call t_union ($call remap_tys (t.members, o, d, tys.nil)),
+  $case {$prop tag "union"} $call t_union_own ($call remap_tys (t.members, o, d, tys.nil)),
   $case {$prop tag "inter"} $call t_inter ($call remap_tys (t.members, o, d, tys.nil)),
   $case {$prop tag "over"}  $call t_over ($call remap_tys (t.cands, o, d, tys.nil)),
   $case {$prop tag "with"}
@@ -4032,24 +4051,26 @@ $decl canon_node $func ($decl t proto_ty, $decl ctx vsubs.node, $decl g P.boolea
                    ($call remap (b, $call rop_shift (-1), 0))
   }.ret2,
   $case {$prop tag "union"} {
-    $decl ms   $call canon_set ($call canon_tys ($call tys.val (t.members), ctx, g, tys.nil), ctx,
-                   tys.nil)
+    // Both lists are this arm's own: `canon_set` conses what it keeps, and `t_union` copies.
+    $decl cs   $call canon_tys ($call tys.val (t.members), ctx, g, tys.nil)
+    $decl ms   $call canon_set (cs, ctx, tys.nil)
     $decl ret2 $match ms (
         $case {$prop tag "cons"}
           $if ($call tys.is_nil ($call tys.val (ms.tail))) ($call tval (ms.head))
               ($call t_union (ms)),
         $case ms t)
+    $decl fr   $do ($call tys.free (cs)) ($call tys.free (ms))
   }.ret2,
   $case {$prop tag "block"}
-    $call canon_at ($call raw_block ($call canon_fields ($call fields.val (t.fields), ctx,
-        fields.nil), $call props.val (t.props)), ctx, g),
+    $call canon_at ($call raw_block_o ($call canon_fields ($call fields.val (t.fields), ctx,
+        fields.nil), $call props.val (t.props), true, false), ctx, g),
   $case {$prop tag "group"}
     $call canon_at ($call t_group ($call canon_tys ($call tys.val (t.items), ctx, true, tys.nil)),
         ctx, g),
   $case {$prop tag "func"}
-    $call canon_at ($call t_func_x ($call canon_tys ($call tys.val (t.params), ctx, true, tys.nil),
+    $call canon_at ($call t_func_o ($call canon_tys ($call tys.val (t.params), ctx, true, tys.nil),
         $call canon_go ($call tval (t.result), ctx, true), t.frame, t.rmut,
-        $call cints.val (t.esc), $call cints.val (t.marks)), ctx, g),
+        $call cints.val (t.esc), $call cints.val (t.marks), true), ctx, g),
   $case {$prop tag "ref"}
     $call canon_at ($call t_ref_k (t.qual, $call canon_go ($call tval (t.inner), ctx, true),
         t.kind), ctx, g),
