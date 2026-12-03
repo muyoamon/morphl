@@ -855,15 +855,92 @@ $decl ci_subset $func ($decl xs cints.node, $decl ys cints.node) $match xs (
   $case xs true
 )
 
+// One node per class (hash-consing). A constructor whose class exists hands back the node it
+// was first built as, when the parts `same` ignores agree too — every child the very node the
+// stored one has (`id_eq`), and a function's `frame` and `marks` — and allocates nothing: 86%
+// of a self-emit's type constructions rebuilt a class, and 99.9% of those exactly (PERF.md,
+// 2026-12-03). A node is never written or freed after it is built, which is what lets two
+// owners share it. `hn_arr` is indexed by class number; ⊥ is a class with no node kept — a
+// kind not shared, or one whose first node was not stored.
+$decl hn_arr  $mut $alloc $call array (0, proto_ty)
+$decl hn_n    $mut $alloc 0
+$decl hn_a    $func ($decl a $call array (0, proto_ty)) a
+$decl hn_ty   $func ($decl t proto_ty) t
+$decl hn_get  $func ($decl c 0)
+  $if ($and $call lt (-1, c) $call lt ($call div (c, 4), $call cival (hn_n)))
+      ($call hn_ty ($call at ($call hn_a (hn_arr), $call div (c, 4)))) t_bot
+$decl hn_fill $func ($decl a $call array (0, proto_ty), $decl b $call array (0, proto_ty),
+                     $decl i 0, $decl n 0, $decl m 0)
+  $if ($call lt (i, m))
+      ($do ($set ($call at (b, i)) ($if ($call lt (i, n)) ($call hn_ty ($call at (a, i))) t_bot))
+           ($call hn_fill (a, b, $call add (i, 1), n, m)))
+      ()
+// A new class's first node, kept. The array grows by doubling, the gaps ⊥.
+$decl hn_put  $func ($decl c 0, $decl t proto_ty) {
+  $decl i   $call div (c, 4)
+  $decl n   $call cival (hn_n)
+  $decl ret $if ($or $call lt (c, 0) $call lt (i, n)) () {
+    $decl a    $call hn_a (hn_arr)
+    $decl g    $if ($call lt (i, $call alen (a))) ($call hn_fill (a, a, n, n, i)) {
+      $decl b    $call array ($call add ($call mul (i, 2), 1024), proto_ty)
+      $decl cp   $call hn_fill (a, b, 0, n, i)
+      $decl f    $call raw_free ($call P.array_ptr (a))
+      $decl w    $set hn_arr b
+      $decl ret3 ()
+    }.ret3
+    $decl w    $set ($call at ($call hn_a (hn_arr), i)) t
+    $decl k    $set hn_n ($call add (i, 1))
+    $decl ret2 ()
+  }.ret2
+}.ret
+// Whether two types are the very same node: a compound one by its first box, a leaf (whose
+// class is all there is to it) by its class.
+$decl nd_box $func ($decl t proto_ty) $match t (
+  $case {$prop tag "block"} $call box_ptr (t.fields),
+  $case {$prop tag "union"} $call box_ptr (t.members),
+  $case {$prop tag "inter"} $call box_ptr (t.members),
+  $case {$prop tag "group"} $call box_ptr (t.items),
+  $case {$prop tag "func"}  $call box_ptr (t.params),
+  $case {$prop tag "ref"}   $call box_ptr (t.inner),
+  $case {$prop tag "array"} $call box_ptr (t.elem),
+  $case {$prop tag "rec"}   $call box_ptr (t.body),
+  $case {$prop tag "trait"} $call box_ptr (t.members),
+  $case {$prop tag "over"}  $call box_ptr (t.cands),
+  $case {$prop tag "with"}  $call box_ptr (t.base),
+  $case t 0
+)
+$decl id_eq $func ($decl a proto_ty, $decl b proto_ty) {
+  $decl x   $call nd_box (a)
+  $decl y   $call nd_box (b)
+  $decl ret $if ($and $call eq_int (x, 0) $call eq_int (y, 0))
+                ($call eq_int ($call cid_of (a), $call cid_of (b))) ($call eq_int (x, y))
+}.ret
+$decl tys_id $func ($decl xs tys.node, $decl ys tys.node) $match xs (
+  $case {$prop tag "cons"} $match ys (
+      $case {$prop tag "cons"} $if ($call id_eq ($call tval (xs.head), $call tval (ys.head)))
+          ($call tys_id ($call tys.val (xs.tail), $call tys.val (ys.tail))) false,
+      $case ys false),
+  $case xs ($call tys.is_nil (ys))
+)
+$decl flds_id $func ($decl xs fields.node, $decl ys fields.node) $match xs (
+  $case {$prop tag "cons"} $match ys (
+      $case {$prop tag "cons"} $if ($call id_eq ($call tval (xs.head.ty), $call tval (ys.head.ty)))
+          ($call flds_id ($call fields.val (xs.tail), $call fields.val (ys.tail))) false,
+      $case ys false),
+  $case xs ($call fields.is_nil (ys))
+)
+$decl prps_id $func ($decl xs props.node, $decl ys props.node) $match xs (
+  $case {$prop tag "cons"} $match ys (
+      $case {$prop tag "cons"} $if ($call id_eq ($call tval (xs.head.ty), $call tval (ys.head.ty)))
+          ($call prps_id ($call props.val (xs.tail), $call props.val (ys.tail))) false,
+      $case ys false),
+  $case xs ($call props.is_nil (ys))
+)
+$decl bool_eq $func ($decl a P.boolean, $decl b P.boolean) $if a b ($call not (b))
+
 // Raw constructors. `raw_union`/`raw_inter` are not for general use — build
 // unions with `t_union`, which normalises.
-$decl raw_block $func ($decl fs fields.node, $decl ps props.node) {
-  $decl hv $call hmix ($call hmix (13, $call hash_fields (fs, 0)), $call hash_props (ps, 0))
-  $decl ks $call fkids_of (fs, cints.nil)
-  $decl c  $call cid_for ($call kids_ok (ks), hv,
-               $call ckey (1, "", "", ks, $call fnames_of (fs, strs.nil), $call pnames_of (ps,
-                   strs.nil),
-                           $call pvals_of (ps, cvals.nil), 0))
+$decl block_new $func ($decl fs fields.node, $decl ps props.node, $decl hv 0, $decl c 0) {
   $decl pvv $if ($call has_var_fields (fs, 0)) true false
   $decl pav $if ($call has_pa_fields (fs, 0)) true ($call has_pa_props (ps, 0))
   $decl fbv $if ($call fb_fields (fs, 0)) true false
@@ -871,14 +948,27 @@ $decl raw_block $func ($decl fs fields.node, $decl ps props.node) {
     $prop tag "block" $decl fields $alloc fs  $decl props $alloc ps  $decl h hv  $decl cid c
     $decl pv pvv  $decl pa pav  $decl fb fbv  $decl pm $if ($call pm_fields (fs)) true false
   }
-  $decl ret  n
+  $decl kp  $call hn_put (c, n)
+  $decl ret n
+}.ret
+$decl raw_block $func ($decl fs fields.node, $decl ps props.node) {
+  $decl hv $call hmix ($call hmix (13, $call hash_fields (fs, 0)), $call hash_props (ps, 0))
+  $decl ks $call fkids_of (fs, cints.nil)
+  $decl c  $call cid_for ($call kids_ok (ks), hv,
+               $call ckey (1, "", "", ks, $call fnames_of (fs, strs.nil), $call pnames_of (ps,
+                   strs.nil),
+                           $call pvals_of (ps, cvals.nil), 0))
+  $decl got $call hn_get (c)
+  $decl ret $match got (
+    $case {$prop tag "block"}
+      $if ($and $call flds_id ($call fields.val (got.fields), fs)
+                $call prps_id ($call props.val (got.props), ps)) got
+          ($call block_new (fs, ps, hv, c)),
+    $case got ($call block_new (fs, ps, hv, c))
+  )
 }.ret
 
-$decl raw_union $func ($decl ms tys.node) {
-  $decl hv $call hmix (18, $call hash_tys (ms, 0))
-  $decl ks $call kids_of (ms, cints.nil)
-  $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (6, "", "", ks, strs.nil, strs.nil,
-      cvals.nil, 0))
+$decl union_new $func ($decl ms tys.node, $decl hv 0, $decl c 0) {
   $decl pvv $if ($call has_var_tys (ms, 0)) true false
   $decl pav $if ($call has_pa_tys (ms, 0)) true false
   $decl fbv $if ($call fb_tys (ms, 0)) true false
@@ -886,7 +976,20 @@ $decl raw_union $func ($decl ms tys.node) {
     $prop tag "union" $decl members $alloc ms  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
     $decl fb fbv  $decl pm $if ($call pm_tys (ms)) true false
   }
+  $decl kp  $call hn_put (c, n)
   $decl ret n
+}.ret
+$decl raw_union $func ($decl ms tys.node) {
+  $decl hv  $call hmix (18, $call hash_tys (ms, 0))
+  $decl ks  $call kids_of (ms, cints.nil)
+  $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (6, "", "", ks, strs.nil, strs.nil,
+      cvals.nil, 0))
+  $decl got $call hn_get (c)
+  $decl ret $match got (
+    $case {$prop tag "union"}
+      $if ($call tys_id ($call tys.val (got.members), ms)) got ($call union_new (ms, hv, c)),
+    $case got ($call union_new (ms, hv, c))
+  )
 }.ret
 $decl raw_inter $func ($decl ms tys.node) {
   $decl hv $call hmix (19, $call hash_tys_comm (ms, 0))
@@ -949,6 +1052,19 @@ $decl ci_str_half $func ($decl xs cints.node, $decl band 0, $decl acc "") $match
   $case xs acc
 )
 
+$decl func_new $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
+    $decl rm P.boolean, $decl es cints.node, $decl mk cints.node, $decl hv 0, $decl c 0) {
+  $decl pvv $if ($or $call has_var_tys (ps, 0) $call has_var (r, 0)) true false
+  $decl pav $if ($or $call has_pa_tys (ps, 0) $call has_pa (r, 0)) true false
+  $decl n  {
+    $prop tag "func" $decl params $alloc ps  $decl result $alloc r  $decl frame fr  $decl rmut rm
+    $decl esc $alloc es  $decl marks $alloc mk  $decl h hv  $decl cid c  $decl pv pvv
+    $decl pa pav  $decl fb $if fr true false
+    $decl pm $if ($call cints.is_nil (mk)) ($call pm_of (r)) true
+  }
+  $decl kp  $call hn_put (c, n)
+  $decl ret n
+}.ret
 $decl t_func_x $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
     $decl rm P.boolean, $decl es cints.node, $decl mk cints.node) {
   $decl hv0 $call hmix ($call hmix (15, $call hash_tys (ps, 0)), $call hash_of (r))
@@ -962,15 +1078,16 @@ $decl t_func_x $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
   $decl ks  $call cints.cons ($call cid_of (r), $call kids_of (ps, cints.nil))
   $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (3, $if rm "m" "", ess, ks, strs.nil,
       strs.nil, cvals.nil, 0))
-  $decl pvv $if ($or $call has_var_tys (ps, 0) $call has_var (r, 0)) true false
-  $decl pav $if ($or $call has_pa_tys (ps, 0) $call has_pa (r, 0)) true false
-  $decl n  {
-    $prop tag "func" $decl params $alloc ps  $decl result $alloc r  $decl frame fr  $decl rmut rm
-    $decl esc $alloc es  $decl marks $alloc mk  $decl h hv  $decl cid c  $decl pv pvv
-    $decl pa pav  $decl fb $if fr true false
-    $decl pm $if ($call cints.is_nil (mk)) ($call pm_of (r)) true
-  }
-  $decl ret n
+  $decl got $call hn_get (c)
+  $decl ret $match got (
+    $case {$prop tag "func"}
+      $if ($and $call tys_id ($call tys.val (got.params), ps)
+           $and $call id_eq ($call tval (got.result), r)
+           $and $call bool_eq (got.frame, fr)
+                $call ci_eq ($call cints.val (got.marks), mk)) got
+          ($call func_new (ps, r, fr, rm, es, mk, hv, c)),
+    $case got ($call func_new (ps, r, fr, rm, es, mk, hv, c))
+  )
 }.ret
 
 $decl t_func_rm $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean,
@@ -1001,11 +1118,7 @@ $decl is_alloc $func ($decl k "") $call eq_str (k, k_alloc)
 // parameter's type, not its presence) but lowering emits exactly the arguments
 // written and `verify` rejects the mismatch. So the common case keeps its
 // arity and the kinded case gets a name.
-$decl t_ref_k $func ($decl q "", $decl t proto_ty, $decl k "") {
-  $decl hv $call hmix ($call hash_str (k, 0, $call hash_str (q, 0, 16)), $call hash_of (t))
-  $decl ks $call kid1 (t)
-  $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (4, q, k, ks, strs.nil, strs.nil,
-      cvals.nil, 0))
+$decl ref_new $func ($decl q "", $decl t proto_ty, $decl k "", $decl hv 0, $decl c 0) {
   $decl pvv $if ($call has_var (t, 0)) true false
   $decl pav $if ($call has_pa (t, 0)) true false
   // Storage holds no place (§5.3a's A0), so the walk stops at a reference: frame storage
@@ -1015,7 +1128,20 @@ $decl t_ref_k $func ($decl q "", $decl t proto_ty, $decl k "") {
     $prop tag "ref" $decl qual q  $decl inner $alloc t  $decl kind k  $decl h hv  $decl cid c
     $decl pv pvv  $decl pa pav  $decl fb fbv  $decl pm $if ($call pm_of (t)) true false
   }
-  $decl ret  n
+  $decl kp  $call hn_put (c, n)
+  $decl ret n
+}.ret
+$decl t_ref_k $func ($decl q "", $decl t proto_ty, $decl k "") {
+  $decl hv $call hmix ($call hash_str (k, 0, $call hash_str (q, 0, 16)), $call hash_of (t))
+  $decl ks $call kid1 (t)
+  $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (4, q, k, ks, strs.nil, strs.nil,
+      cvals.nil, 0))
+  $decl got $call hn_get (c)
+  $decl ret $match got (
+    $case {$prop tag "ref"}
+      $if ($call id_eq ($call tval (got.inner), t)) got ($call ref_new (q, t, k, hv, c)),
+    $case got ($call ref_new (q, t, k, hv, c))
+  )
 }.ret
 
 $decl t_ref   $func ($decl q "", $decl t proto_ty) $call t_ref_k (q, t, "")
@@ -1037,18 +1163,27 @@ $decl t_array_q $func ($decl e proto_ty, $decl q "") {
   $decl ret n
 }.ret
 $decl t_array $func ($decl e proto_ty) $call t_array_q (e, "")
-$decl t_rec   $func ($decl b proto_ty) {
-  $decl hv $call hmix (20, $call hash_of (b))
-  $decl ks $call kid1 (b)
-  $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (8, "", "", ks, strs.nil, strs.nil,
-      cvals.nil, 0))
+$decl rec_new $func ($decl b proto_ty, $decl hv 0, $decl c 0) {
   $decl pvv $if ($call has_var (b, 0)) true false
   $decl pav $if ($call has_pa (b, 0)) true false
   $decl n   {
     $prop tag "rec" $decl body $alloc b  $decl h hv  $decl cid c  $decl pv pvv  $decl pa pav
     $decl fb $if ($call fb_of (b, 0)) true false  $decl pm $if ($call pm_of (b)) true false
   }
+  $decl kp  $call hn_put (c, n)
   $decl ret n
+}.ret
+$decl t_rec   $func ($decl b proto_ty) {
+  $decl hv $call hmix (20, $call hash_of (b))
+  $decl ks $call kid1 (b)
+  $decl c   $call cid_for ($call kids_ok (ks), hv, $call ckey (8, "", "", ks, strs.nil, strs.nil,
+      cvals.nil, 0))
+  $decl got $call hn_get (c)
+  $decl ret $match got (
+    $case {$prop tag "rec"}
+      $if ($call id_eq ($call tval (got.body), b)) got ($call rec_new (b, hv, c)),
+    $case got ($call rec_new (b, hv, c))
+  )
 }.ret
 // §6. Members are sorted by name: props are unordered (§4.10), and one canonical order
 // is what lets `same`, the key and the hash all be positional. Key tag 11: the member

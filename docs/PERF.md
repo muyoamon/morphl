@@ -5198,3 +5198,53 @@ at the end instead. The high water stays where `malloc` placed the blocks that o
 Garbage freed during emit lowers the peak only if it changes that placement.
 
 Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
+
+## A type's class keeps its first node, and a rebuild of it is that node: peak 262 MB → 242 MB, in use at the end 204.2 MB → 183.1 MB (2026-12-03)
+
+**Where the peak is set, corrected.** The previous entry said lowering leaves 59 MB free in
+the heap. The phase marks are at each phase's *entry*, so the 60 MB of free heap read at
+`lower_ok` is what *inference's* scratch releases leave, and it is still free when lowering
+ends. The peak is the end of emit: in use there plus about 25 MB of holes. So anything still
+allocated at the end — reachable or garbage, since nothing collects garbage — raises it one
+for one.
+
+**What is allocated there.** A dominator tree over the census's object graph at
+`print_text` (every reachable object, every pointer between them, roots the globals and the
+stack) put 72.6 MB of what inference allocated still reachable, nearly all types: 464 `μ`s
+retaining 33.5 MB and block types 22.5 MB, besides the class table's keys (18.4 MB).
+
+**Interning gave types a class, not one node per class.** Counting each constructor's
+`cid_for` hits:
+
+| self-emit | type constructions | class already existed | of those, exact |
+|---|---|---|---|
+| through inference | 121,888 | 104,667 (86%) | 104,657 |
+| lowering | 20,668 | 16,465 (80%) | 16,368 |
+
+"Exact" was measured in an instrumented copy: each node given an id interned from its class,
+its children's ids (a prop's `ty` included) and a function's `frame` and `marks` — what the
+class key leaves out — with a child found by its first box's address. 58 MB of the 146 MB
+reachable at the end sat under duplicate nodes: 19 MB their own boxes, the rest the lists
+their callers had built for them.
+
+**So the five constructors that make 99% of the duplicates share** (`raw_block`,
+`raw_union`, `t_func_x`, `t_ref_k`, `t_rec`). `hn_arr` keeps each class's first node by class
+number. A construction whose class is kept and whose children are the stored node's very
+children (`id_eq`: the same first box, or for a leaf the same class), with the same `frame`
+and `marks`, answers the stored node and allocates nothing. It computes none of the node's
+flags either. Anything else is built as before (`block_new` and its siblings), and kept if it
+is the class's first. A node is never written or freed after it is built, which is what makes
+sharing one sound.
+
+| self-emit | inference's high water (RSS) | in use at `print_text` | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|
+| before | 211 MB | 204.2 MB | 262 MB | 12.82 billion |
+| one node per class | **195 MB** | **183.1 MB** | **242 MB** | 12.80 billion |
+
+The census agrees: what inference allocated and still holds at the end is 82 MB against 99
+(reachable 26.8 against 72.6). Its garbage rose 26.5 → 55.6 MB, almost all list cells (49
+MB): the lists a caller built for a construction that now answers a stored node and keeps none
+of them. Freeing those where the caller owns them is the next step.
+
+Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
+

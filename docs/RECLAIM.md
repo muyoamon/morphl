@@ -424,4 +424,9 @@ above are the same file, edited.
    frees its argument temporaries' list, a string literal is one list joined and freed, and
    `own_fwd` compares in place. Emit's garbage **16.5 MB against 23.1**, 8.8 MB less in use at
    its end. The peak stays 268 MB: emit grows into the 59 MB lowering leaves free.
+   **A type's class keeps its first node** (2026-12-03): 86% of inference's type constructions
+   rebuilt a class, 99.9% of those exactly; the five main constructors answer the stored node
+   (`hn_arr`, `id_eq`) and allocate nothing. In use at the end **183.1 MB against 204.2**, the
+   peak **242 MB against 262**. (The 59 MB above is free heap inference's releases leave, not
+   lowering's.)
 
