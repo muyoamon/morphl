@@ -7299,6 +7299,16 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl su2  $set cx.stuse ($if ($call eq_str (rn, "")) ($call bval (cx.stuse)) so_u)
   $decl sb3  $set cx.stblk so_b
   $decl raf  $set cx.atfile oaf
+  // The block's state given back (RECLAIM.md): nothing typed from it keeps a cell — each is
+  // read into a parameter — and the field list was copied in order by `apply_res_fields`.
+  // `fwds` and `res` are scratch lists, released with the arena; their cells are the root's.
+  $decl frl  $call T.fields.free ($call T.fields.val (s.flds))
+  $decl fr1  $call raw_free ($call box_ptr (s.env))
+  $decl fr2  $call raw_free ($call box_ptr (s.flds))
+  $decl fr3  $call raw_free ($call box_ptr (s.prps))
+  $decl fr4  $call raw_free ($call box_ptr (s.fwds))
+  $decl fr5  $call raw_free ($call box_ptr (s.res))
+  $decl fr6  $call raw_free ($call box_ptr (s.nres))
   // §5.3a, for mutual recursion: a parameter found to escape only after its function had
   // closed — a `$fwd` member passing its own to a later one, or a body nested in a
   // recursive one — leaves a hint, and everything typed after that function saw its

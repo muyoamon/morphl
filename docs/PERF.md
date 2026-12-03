@@ -5155,3 +5155,21 @@ built as before.
 | tag types cached | **214 MB** | **129.7 MB** | **270 MB** | 12.75 billion |
 
 Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
+
+## A block's typing state is given back at its end: inference 129.7 MB → 126.6 MB in use, peak 3 MB lower (2026-12-02)
+
+`infer_block`'s state (`bst`) is six cells: the environment, the fields, the props, the
+`$fwd`s, the equations and the solved count. They were allocated per block and never freed,
+1.5 MB of root garbage. Each holds its list value inline, so the environment's cell carries a
+binding and its type. Everything typed from them reads a cell into a parameter. Nothing keeps
+`s` or a cell. So `infer_block` gives the six cells back at its end (`raw_free` of `box_ptr`),
+and with them the field list in its building order. `apply_res_fields` has already copied
+that list in order, and its cells hold the field records inline. The `$fwd` and equation lists
+are scratch lists and are left to the arena.
+
+| self-emit | inference's high water (RSS) | in use there | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|
+| before | 214 MB | 129.7 MB | 270 MB | 12.75 billion |
+| state given back | **211 MB** | **126.6 MB** | **268 MB** | 12.75 billion |
+
+Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.

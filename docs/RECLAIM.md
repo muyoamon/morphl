@@ -418,4 +418,6 @@ above are the same file, edited.
    **A pattern's tag type is built once per tag** (2026-12-02): `{$prop tag "…"}`'s type kept
    by its text (`tagc`), a trie never released. Inference's high water **214 MB**, the peak
    **3 MB lower**.
+   **A block's typing state is given back at its end** (2026-12-02): `bst`'s six cells and its
+   field list in building order. Inference's high water **211 MB**, the peak **3 MB lower**.
 
