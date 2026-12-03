@@ -415,4 +415,7 @@ above are the same file, edited.
    **Capture checks give their name lists back** (2026-12-02): `func_close` and its siblings
    free the mentioned, bound and parameter names they built once read. Inference's high water
    **216 MB**, the peak **4 MB lower**.
+   **A pattern's tag type is built once per tag** (2026-12-02): `{$prop tag "…"}`'s type kept
+   by its text (`tagc`), a trie never released. Inference's high water **214 MB**, the peak
+   **3 MB lower**.
 

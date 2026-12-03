@@ -5136,3 +5136,22 @@ built onto the template's own generics, so they stay.
 | name lists freed | **216 MB** | **217.9 MB** | **273 MB** | 12.78 billion |
 
 Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
+
+## A pattern's tag type is built once per tag: inference 132 MB → 130 MB in use, peak 3 MB lower (2026-12-02)
+
+After literal-prop blocks were typed from their syntax (above), each pattern still built its
+own type: a block node, its prop list, and the sort's copy, 2.4 MB of garbage. Nearly every
+pattern is `{$prop tag "…"}`, whose type is a function of the tag text alone. `const_of` of a
+literal reads no context. So `lit_type` keeps those in `tagc`, an index trie keyed by the text
+and holding the type. It has a generation of its own (`set_gen`), is written in place, and is
+never released, since `ix_release` drops only index records. A hit still runs `lit_note`, the
+name in `ctset` and one placeholder number, so later placeholders are numbered as before.
+Other literal blocks (more than one prop, a prop not named `tag`, a non-string value) are
+built as before.
+
+| self-emit | inference's high water (RSS) | in use there | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|
+| before | 217 MB | 132.3 MB | 274 MB | 12.78 billion |
+| tag types cached | **214 MB** | **129.7 MB** | **270 MB** | 12.75 billion |
+
+Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.

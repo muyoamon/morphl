@@ -7360,12 +7360,16 @@ $decl lit_block $func ($decl cx proto_ctx, $decl items Pa.nodes.node, $decl x P.
   $and $call not ($and $call eq_int ($call ival (cx.rbline), x.line)
                        $call eq_int ($call ival (cx.rbcol), x.col))
        $call lit_items (items)
-$decl lit_prop $func ($decl cx proto_ctx, $decl it Pa.proto_node, $decl acc T.props.node) {
-  $decl nm  $call name_of ($call op (it, 0))
+// What typing a literal prop leaves: its name in `ctset`, and one placeholder number.
+$decl lit_note $func ($decl cx proto_ctx, $decl nm "") {
   $decl ct  $if ($call ct_has (cx, nm)) ()
                 ($do ($set cx.ctnames ($call strs.cons (nm, cx.ctnames)))
                      ($do ($set cx.ctset ($call set_put ($call ix_val (cx.ctset), nm, 1))) ()))
   $decl v   $call fresh (cx)
+}.v
+$decl lit_prop $func ($decl cx proto_ctx, $decl it Pa.proto_node, $decl acc T.props.node) {
+  $decl nm  $call name_of ($call op (it, 0))
+  $decl v   $call lit_note (cx, nm)
   $decl ret $call T.props.cons ($call T.prop_typed (nm, $call const_of (cx, $call op (it, 1)),
                 $call lit_ty ($call op (it, 1))), acc)
 }.ret
@@ -7375,6 +7379,30 @@ $decl lit_props $func ($decl cx proto_ctx, $decl xs Pa.nodes.node, $decl acc T.p
     $call lit_props (cx, $call Pa.nodes.val (xs.tail), $call lit_prop (cx, xs.head, acc)),
   $case xs acc
 )
+// A pattern's `{$prop tag "cons"}` is one type per tag text, so it is built once and kept
+// (`tagc`), keyed by the text: a trie of its own generation, written in place and never
+// released, since nothing about the type depends on the typing (`const_of` of a literal reads
+// no context). Only that shape — one prop, named `tag`, a non-empty string — which is nearly
+// every pattern. `lit_note` still runs, so `ctset` and placeholder numbers are as before.
+$decl str_text $func ($decl n Pa.proto_node) $match n ($case {$prop tag "str"} n.text, $case n "")
+$decl tag_text $func ($decl xs Pa.nodes.node) $match xs (
+  $case {$prop tag "cons"}
+    $if ($and $call Pa.nodes.is_nil ($call Pa.nodes.val (xs.tail))
+              $call eq_str ($call name_of ($call op (xs.head, 0)), "tag"))
+        ($call str_text ($call op (xs.head, 1))) "",
+  $case xs ""
+)
+$decl tagc   $mut $alloc ixtrie
+$decl tagc_g $call set_gen (ix_nil)
+$decl lit_type $func ($decl cx proto_ctx, $decl xs Pa.nodes.node) {
+  $decl k   $call tag_text (xs)
+  $decl hit $if ($call eq_str (k, "")) proto_ixent ($call ix_find ($call ix_val (tagc), k))
+  $decl ret $if ($call lt (-1, hit.pos)) ($do ($call lit_note (cx, "tag")) hit.ty) {
+    $decl t    $call T.t_block (T.fields.nil, $call lit_props (cx, xs, T.props.nil))
+    $decl w    $if ($call eq_str (k, "")) ()
+                   ($do ($set tagc ($call ix_put ($call ix_val (tagc), k, 1, t, tagc_g))) ())
+  }.t
+}.ret
 
 // §4.16: `$extern "symbol" sig` binds a C function and "evaluates to a callable
 // value". `sig` is a type-only position (§5.7) whose type — an example `$func` —
@@ -7562,8 +7590,7 @@ $decl infer $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_node) 
                             ($call comp_env (cx, e)) ())) ()
   }.ret,
   $case {$prop tag "group"} $call T.t_group ($call infer_tys (cx, e, n.items, T.tys.nil)),
-  $case {$prop tag "block"} $if ($call lit_block (cx, n.items, n))
-      ($call T.t_block (T.fields.nil, $call lit_props (cx, n.items, T.props.nil)))
+  $case {$prop tag "block"} $if ($call lit_block (cx, n.items, n)) ($call lit_type (cx, n.items))
       ($call infer_block (cx, e, n.items, n)),
   $case {$prop tag "proj_name"}  $call infer_proj_name (cx, e, n),
   $case {$prop tag "proj_index"} $call infer_proj_index (cx, e, n),
