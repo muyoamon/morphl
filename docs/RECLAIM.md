@@ -406,4 +406,7 @@ above are the same file, edited.
    **A block of literal props is typed from its syntax** (2026-12-02): a pattern's
    `{$prop tag "cons"}` went through `infer_block` whole. Inference's high water **225 MB**, the
    run's end 226 MB in use against 236, the peak **275 MB against 283**.
+   **A projected block keeps only the field read** (2026-12-02): `{ … }.ret` built a field per
+   `$decl` and the block's type twice to read `ret`. Inference's high water **222 MB**, the peak
+   **271 MB against 274**.
 

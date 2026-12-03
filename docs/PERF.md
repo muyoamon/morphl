@@ -5072,3 +5072,27 @@ name `ctset` already holds; `ctnames` is written and never read.
 Pattern garbage 7.6 → 2.4 MB: what is left is the type itself, a block and its prop list per
 pattern, which a cache by content would remove. Every output unchanged over 303 inputs; round 1
 clean under ASan.
+
+## A projected block keeps only the field read: inference 225 MB → 222 MB, peak 274 → 271 (2026-12-02)
+
+After the patterns, the next caller in the census was `infer_proj_rest`: 6.0 MB of inference's
+root garbage under the `{ … }.ret` idiom. Most of that is the block's code, typed as any code
+is. About 3.5 MB was the block's own bookkeeping: a field record and cell per `$decl`
+(`put_field`), the list rebuilt in order with the answers substituted (`apply_res_fields`), and
+the block's type built twice (`raw_block`). Nothing reads that type but the projection, and
+the projection reads one field. So `infer_proj_rest` notes the target's span and field
+(`cx.pjline`, `pjcol`, `pjfld`). When `infer_block` types the block at that span, it records
+only that field (`bst`'s `keep`). That holds only when no receiver claims the block, no `$impl`
+is over it, and it has no `$fwd`, whose completion and `note_fwds` read every field. The index
+(`cx.index`) keeps every field for hover and completion.
+
+Every block that is neither claimed nor an `$impl`'s also builds its type once (`t1u` is `bt0`
+there; both were `t_block (flds, s.prps)`).
+
+| self-emit | inference's high water (RSS) | end of run, in use | peak | instructions |
+|---|---|---|---|---|
+| before | 225 MB | 226 MB | 274 MB | 12.78 billion |
+| projected blocks keep one field | **222 MB** | **223 MB** | **271 MB** | 12.72 billion |
+
+`bst`'s six cells per block (1.0 MB under projections, 1.5 MB in all) are still there. Every
+output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.

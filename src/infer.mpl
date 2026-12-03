@@ -778,6 +778,12 @@ $decl ctx $func () {
   // §4.12a: whether that form is an `$override`, whose result replaces props, not an
   // `$impl`, whose result adds them.
   $decl rbov    $mut $alloc $union (false, true)
+  // A block literal typed only to be projected, `{ … }.ret`: its span and the field. Its
+  // type is read for that field alone, so `infer_block` keeps that field alone (`bst`'s
+  // `keep`), and the rest of its fields are never made into a type.
+  $decl pjline  $mut $alloc -1
+  $decl pjcol   $mut $alloc -1
+  $decl pjfld   $mut $alloc ""
   // TRAITS.md, design point 7: while a block with a receiver name is typed, `$traitsof` of
   // that name is §5.5's placeholder `stid` — not a trait built from members still being
   // typed, which captured them as ⊥. `stblk` is the block so far, which a projection off
@@ -1236,6 +1242,10 @@ $decl proto_proji $call Pa.n_proji (Pa.proto_node, 0, 0, 0)
 
 $decl is_form $func ($decl n Pa.proto_node, $decl k "") $match n (
   $case {$prop tag "form"} $call eq_str (n.keyword, k),
+  $case n false
+)
+$decl is_blocklit $func ($decl n Pa.proto_node) $match n (
+  $case {$prop tag "block"} true,
   $case n false
 )
 
@@ -1790,7 +1800,11 @@ $decl infer_proj_name $func ($decl cx proto_ctx, $decl e env.node, $decl n proto
   $if ($call is_primitives (n.target)) ($call infer_primitive (cx, n))
       ($call infer_proj_rest (cx, e, n))
 $decl infer_proj_rest $func ($decl cx proto_ctx, $decl e env.node, $decl n proto_projn) {
+  $decl pj  $if ($and $call is_blocklit (n.target) $call not ($call bval (cx.index)))
+                ($do ($set cx.pjline n.target.line)
+                ($do ($set cx.pjcol n.target.col) ($do ($set cx.pjfld n.field) ()))) ()
   $decl t   $call deref_ty ($call infer (cx, e, n.target))
+  $decl pjx $set cx.pjline -1
   $decl oc  $call owner_check (cx, n)
   $decl ret $if ($call T.same (t, T.ffi_alloc))
       ($if ($call eq_str (n.field, "alloc")) ralloc_t
@@ -6111,8 +6125,10 @@ $decl infer_import $func ($decl cx proto_ctx, $decl n proto_form) {
 
 // ------------------------------------------------------------------- blocks
 
-$decl bst $func ($decl e0 env.node) {
+$decl bst $func ($decl e0 env.node, $decl k "") {
   $decl env  $mut $alloc e0
+  // The one field a projected block's type needs (`pjfld`), or "" for all of them.
+  $decl keep k
   $decl flds $mut $alloc T.fields.node
   $decl prps $mut $alloc T.props.node
   // §5.5: "`$fwd` slots share one system of equations."
@@ -6484,7 +6500,8 @@ $decl infer_decl_item $func ($decl cx proto_ctx, $decl s proto_bst, $decl it Pa.
   }.ret2 ()
   // A `$fwd` already reserved this slot at its own position (§4.11), so
   // complete that one rather than appending a second.
-  $decl added $set s.flds ($call put_field (s.flds, nm, ty))
+  $decl added $set s.flds ($if ($or $call eq_str (s.keep, "") $call eq_str (s.keep, nm))
+                 ($call put_field (s.flds, nm, ty)) ($call T.fields.val (s.flds)))
 }
 
 $decl mem_str $func ($decl xs strs.node, $decl n "") $match xs (
@@ -7176,6 +7193,14 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
                    $call eq_int ($call ival (cx.rbcol), x.col)
   $decl rbase  $call T.tval (cx.rbase)
   $decl isov   $call bval (cx.rbov)
+  // Projected and nothing else asks for the whole type: no receiver, no `$impl`, and no
+  // `$fwd`, whose completion and `note_fwds` read every field.
+  $decl pjm    $and $call eq_int ($call ival (cx.pjline), x.line)
+                   $call eq_int ($call ival (cx.pjcol), x.col)
+  $decl pjc    $set cx.pjline -1
+  $decl keep   $if ($and pjm $and $call eq_str (rn, "") $and $call not (isimp)
+                        $call not ($call has_fwd (items)))
+                   ($call sval (cx.pjfld)) ""
   // Restored, not cleared: this block may itself sit inside a quiet pass — a member's
   // provisional typing (`prop_pass`), whose body is a `{ … }.ret` — and clearing the flag
   // made the rest of that pass report the placeholder errors it exists to swallow.
@@ -7200,7 +7225,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   // What loading a module specialised stays: that was typed aloud (`load_module`).
   $decl unmemo $set cx.memo ($call memo_back (cx, q0, mm0, lq0))
   $decl pe     $call prop_pass (cx, pe0, items, peA, rn)
-  $decl s      $call bst (pe)
+  $decl s      $call bst (pe, keep)
   $decl walked $call infer_items (cx, s, pe, items, items)
   // §5.5: the group is solved as one system, then its answers are substituted
   // everywhere — a sibling typed before the group closed still mentions the
@@ -7225,7 +7250,7 @@ $decl infer_block $func ($decl cx proto_ctx, $decl e0 env.node, $decl items Pa.n
   $decl prps $if ($call eq_str (rn, "")) ($call T.props.val (s.prps))
                  ($call recv_props (cx, pe, items, rn, bt0, $call eq_str (rq, "mut"),
                      $call T.props.val (s.prps)))
-  $decl t1u  $call T.t_block (flds, prps)
+  $decl t1u  $if ($and $call eq_str (rn, "") $call not (isimp)) bt0 ($call T.t_block (flds, prps))
   // The placeholder closed: the trait of the finished block, with `stid` as the bound
   // variable of a μ around it, substituted back into the block's props (§5.5).
   $decl used $if ($call eq_str (rn, "")) false ($call bval (cx.stuse))
