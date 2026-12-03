@@ -5173,3 +5173,28 @@ are scratch lists and are left to the arena.
 | state given back | **211 MB** | **126.6 MB** | **268 MB** | 12.75 billion |
 
 Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
+
+## Emit's argument lists, literals and forward-declaration test give back what they build: emit's garbage 23.1 MB → 16.5 MB, in use at its end 212.5 MB → 203.7 MB, peak unchanged (2026-12-03)
+
+The census on HEAD put emit's garbage at 23.1 MB (text 13.9, list cells 8.2), spread thin.
+Three sites were a third of it. `emit_args` built each call's list of argument temporaries
+(2.5 MB of cells), which every user of it in `emit_call` only reads, so `emit_call` frees the
+cells once the call is emitted. `c_bytes` consed one octal piece per byte of a string literal
+(1.9 MB of cells; the pieces are `oct_tab`'s) and `c_str_lit` wrapped the result in four
+`concat`s (0.9 MB of text). Now the literal is one list, joined once and its cells freed
+(`c_bytes_on`, `joined_free`). `own_fwd` built `typedef struct <nm> ` to test a forward
+declaration's prefix (2.2 MB of text). It compares slices in place now, and `slice` copies
+nothing.
+
+| self-emit | emit's garbage | in use at `print_text` | free in heap there | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|---|
+| before | 23.1 MB | 212.5 MB | 16.6 MB | 268 MB | 12.765 billion |
+| given back | **16.5 MB** | **203.7 MB** | 25.5 MB | 268 MB | 12.763 billion |
+
+**The peak did not move, and the reason holds for the rest of emit's garbage.** Lowering
+releases its scratch arena and leaves 59 MB free in the heap. Emit grows 48 MB in use into
+that space, and RSS rises only 16 MB across it. The 8.8 MB no longer in use is now free heap
+at the end instead. The high water stays where `malloc` placed the blocks that outlast emit.
+Garbage freed during emit lowers the peak only if it changes that placement.
+
+Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.

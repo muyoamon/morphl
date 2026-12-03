@@ -1269,14 +1269,21 @@ $decl oct3 $func ($decl b 0) $call P.sval ($call at (oct_tab, b))
 // Collected and joined once (`P.join_chunks`), never appended: a left fold over `concat`
 // copies O(L n) for an L-byte literal, and the runtime's own text is one, so this was
 // 116 MB of a self-emit's 2.5 GB (PERF.md).
+// The pieces are `oct_tab`'s, so only the list's cells are given back.
+$decl c_bytes_on $func ($decl s "", $decl i 0, $decl acc strs.node)
+  $if ($call not ($call lt (i, $call len (s)))) acc ($call c_bytes_on (s, $call add (i, 1),
+      $call strs.cons ($call oct3 ($call byte (s, i)), acc)))
+$decl joined_free $func ($decl xs strs.node) {
+  $decl ret $call P.join_chunks (xs)
+  $decl fr  $call strs.free (xs)
+}.ret
 $decl c_bytes $func ($decl s "", $decl i 0, $decl acc strs.node)
-  $if ($call not ($call lt (i, $call len (s))))
-      ($call P.join_chunks (acc))
-      ($call c_bytes (s, $call add (i, 1), $call strs.cons ($call oct3 ($call byte (s, i)), acc)))
+  $call joined_free ($call c_bytes_on (s, i, acc))
 
 $decl c_str_lit $func ($decl s "")
-  $call concat ("(mpl_str){\"", $call concat ($call c_bytes (s, 0, strs.nil),
-      $call concat ("\", ", $call concat ($call int_to_str ($call len (s)), "}"))))
+  $call joined_free ($call strs.cons ("}", $call strs.cons ($call int_to_str ($call len (s)),
+      $call strs.cons ("\", ", $call c_bytes_on (s, 0, $call strs.cons ("(mpl_str){\"",
+      strs.nil))))))
 
 // ------------------------------------------------------------- expressions
 
@@ -4046,6 +4053,8 @@ $decl emit_call $func ($decl st proto_est, $decl fi 0, $decl e proto_call,
           }.ret3
       }.ret2
     ))
+  // Every use above reads the temporaries' names; the list itself is spent.
+  $decl fra $call strs.free (as)
 }.ret
 
 // §7.2: "Groups are laid out elementwise." Each item is evaluated into a
@@ -5853,10 +5862,13 @@ $decl needs $func ($decl x proto_dctx, $decl c proto_dent, $decl d 0) {
 $fwd take_one
 // Whether a forward declaration is a type's own struct, `typedef struct N N;`, rather than a
 // `μ`'s alias of its unrolling's (`rec_tag`).
+// Compared in place: building the prefix was 2.2 MB of a self-emit's text.
 $decl own_fwd $func ($decl t "", $decl nm "") {
-  $decl p   $call concat ("typedef struct ", $call concat (nm, " "))
-  $decl n   $call len (p)
-  $decl ret $if ($call lt ($call len (t), n)) false ($call eq_str ($call slice (t, 0, n), p))
+  $decl n   $call add (16, $call len (nm))
+  $decl ret $if ($call lt ($call len (t), n)) false
+      ($and $call eq_str ($call slice (t, 0, 15), "typedef struct ")
+       $and $call eq_str ($call slice (t, 15, $call sub (n, 1)), nm)
+            $call eq_int ($call byte (t, $call sub (n, 1)), 32))
 }.ret
 // A struct holding an alias by value (`typedef struct mpl_tJ mpl_tI;`, `rec_tag`) needs the
 // struct the alias names defined first: the alias's own `d_` references.

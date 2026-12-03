@@ -420,4 +420,8 @@ above are the same file, edited.
    **3 MB lower**.
    **A block's typing state is given back at its end** (2026-12-02): `bst`'s six cells and its
    field list in building order. Inference's high water **211 MB**, the peak **3 MB lower**.
+   **Emit's argument lists, literals and forward-declaration test** (2026-12-03): `emit_call`
+   frees its argument temporaries' list, a string literal is one list joined and freed, and
+   `own_fwd` compares in place. Emit's garbage **16.5 MB against 23.1**, 8.8 MB less in use at
+   its end. The peak stays 268 MB: emit grows into the 59 MB lowering leaves free.
 
