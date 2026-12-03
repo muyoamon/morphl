@@ -412,4 +412,7 @@ above are the same file, edited.
    **A `$fwd`'s completion rebuilds no field list** (2026-12-02): the completing `$decl`'s type
    goes on the `$fwd`'s scratch list, read when the fields are rebuilt at the block's end.
    Inference's high water **220 MB**, the peak **2 MB lower**.
+   **Capture checks give their name lists back** (2026-12-02): `func_close` and its siblings
+   free the mentioned, bound and parameter names they built once read. Inference's high water
+   **216 MB**, the peak **4 MB lower**.
 

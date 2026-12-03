@@ -5116,3 +5116,23 @@ A name bound twice, which is an error, still goes through `put_field` as before.
 The instructions rise 0.2%: each field of a block with a `$fwd` is looked up in that block's
 `$fwd` list, about a hundred entries in the largest files. Every output and diagnostic is
 unchanged over 303 inputs; round 1 is clean under ASan.
+
+## Capture checks give their name lists back: inference 220 MB → 216 MB, peak 4 MB lower (2026-12-02)
+
+`Pa.free_names` (2.3 MB) and `param_names` (1.2 MB) were the next lines of inference's root
+garbage. They were not wasteful as walks. Each `$func` literal's close (`func_close`) asks
+three things of its body: the names it mentions, the names it binds, and its parameters'
+names. Those lists, a body's worth of cells each, were read once and dropped. A nested function's
+body is walked again by every function around it. Nothing those lists answer holds a cell of
+one: `first_cap` and `prop_cap_name` answer a name, `owns_names` a flag, `caps_marks` and
+`own_params` lists of their own, and `ix_set` a trie of the strings. So each is given back after
+its last read (`Pa.pstrs.free`). The places are `func_close`, `lit_caps`, `owns_func`,
+`prop_fn_cap`, `prop_caps_in`'s free names and `dfr_need`'s. `prop_caps_in`'s bound names are
+built onto the template's own generics, so they stay.
+
+| self-emit | inference's high water (RSS) | end of run, in use | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|
+| before | 220 MB | 221.8 MB | 277 MB | 12.78 billion |
+| name lists freed | **216 MB** | **217.9 MB** | **273 MB** | 12.78 billion |
+
+Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.

@@ -2104,6 +2104,8 @@ $decl lit_caps $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_nod
   $decl free $call Pa.free_names ($call op (n, 1), Pa.pstrs.nil)
   $decl shad $call Pa.bound_names ($call op (n, 1), $call param_names (ps, Pa.pstrs.nil))
   $decl ret  $call first_cap (cx, e, free, shad)
+  $decl fr1  $call Pa.pstrs.free (free)
+  $decl fr2  $call Pa.pstrs.free (shad)
 }.ret
 
 // "Can the compiler see which `$func` literal this came from?" A literal, yes. A
@@ -2599,6 +2601,8 @@ $decl owns_func $func ($decl e owns.node, $decl x Pa.proto_node) {
   $decl free $call Pa.free_names ($call op (x, 1), Pa.pstrs.nil)
   $decl shad $call Pa.bound_names ($call op (x, 1), $call param_names (ps, Pa.pstrs.nil))
   $decl ret  $call owns_names (e, free, shad)
+  $decl fr1  $call Pa.pstrs.free (free)
+  $decl fr2  $call Pa.pstrs.free (shad)
 }.ret
 
 $decl owns_form $func ($decl cx proto_ctx, $decl e owns.node, $decl x Pa.proto_node) {
@@ -3144,7 +3148,11 @@ $decl func_close $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_n
   // §5.3a with §R's borrowing: a result may hold a place only if this call did not make
   // it, and (A4) a tail call may not pass one it did. Both read the body's provenance,
   // with the parameters bound here and borrowed.
-  $decl own0 $call own_params ($call param_names (ps, Pa.pstrs.nil), owns.nil)
+  // The name lists here are read and given back (`Pa.pstrs.free`): nothing they answer
+  // holds a cell of one, and a function's are a body's worth of names.
+  $decl pn0  $call param_names (ps, Pa.pstrs.nil)
+  $decl own0 $call own_params (pn0, owns.nil)
+  $decl frp  $call Pa.pstrs.free (pn0)
   // A function whose body is a `$new`, or a call to a constructor, constructs (§5.3a): its
   // result is a place its caller provides, so R2 does not ask and the type says so.
   $decl ctor $call ctor_body (cx, e, $call op (n, 1))
@@ -3170,6 +3178,8 @@ $decl func_close $func ($decl cx proto_ctx, $decl e env.node, $decl n Pa.proto_n
   $decl capf $call caps_frame (cx, e, free, shad)
   $decl on   $call lt (0, $call ival (cx.nmark))
   $decl capm $if on ($call caps_marks (cx, e, free, shad, T.cints.nil)) T.cints.nil
+  $decl frf  $call Pa.pstrs.free (free)
+  $decl frs  $call Pa.pstrs.free (shad)
   $decl took  $call esc_take (cx, d)
   $decl mine0 $if ($call lt (0, mk))
                   ($call T.ci_sort ($call hints_for ($call hint_list.val (cx.hints), mr.key, took),
@@ -6717,6 +6727,7 @@ $decl prop_caps_in $func ($decl cx proto_ctx, $decl r proto_tmpl, $decl rn "",
   $decl sk   $call ix_set ($call Pa.bound_names (r.body, gs), ix_nil)
   $decl ret  $call prop_cap_name (cx, $call env.val (r.env), free, sk, rn, seen, via)
   $decl fr   $call set_free (sk)
+  $decl frf  $call Pa.pstrs.free (free)
 }.ret
 // The parameters whose default reads a binding of the frame (`dfr_ent`): a frame read is what
 // would be a capture, so `prop_cap_name` answers. A default sees no parameter (§3.4), so none
@@ -6725,10 +6736,11 @@ $decl dfr_need $func ($decl cx proto_ctx, $decl pe env.node, $decl ps Pa.nodes.n
                       $decl acc proto_dfr) $match ps (
   $case {$prop tag "cons"} {
     $decl p   ps.head
-    $decl c   $if ($call is_form (p, "decl"))
-                  ($call prop_cap_name (cx, pe, $call Pa.free_names ($call op (p, 1), Pa.pstrs.nil),
-                       ix_nil, "", strs.nil, ""))
-                  ""
+    $decl c   $if ($call is_form (p, "decl")) {
+                  $decl fn   $call Pa.free_names ($call op (p, 1), Pa.pstrs.nil)
+                  $decl ret2 $call prop_cap_name (cx, pe, fn, ix_nil, "", strs.nil, "")
+                  $decl frf  $call Pa.pstrs.free (fn)
+                }.ret2 ""
     $decl ret $call dfr_need (cx, pe, $call Pa.nodes.val (ps.tail), $call add (i, 1),
                   $if ($call eq_str (c, "")) acc ($call dfr_ent (acc.id, $call add (i, 1), c)))
   }.ret,
@@ -6742,6 +6754,8 @@ $decl prop_fn_cap $func ($decl cx proto_ctx, $decl pe env.node, $decl n Pa.proto
   $decl sk   $call ix_set (shad, ix_nil)
   $decl ret  $call prop_cap_name (cx, pe, free, sk, rn, strs.nil, "")
   $decl fr   $call set_free (sk)
+  $decl frf  $call Pa.pstrs.free (free)
+  $decl frs  $call Pa.pstrs.free (shad)
 }.ret
 // The `$func` literals a constant expression evaluates, as `ct_form_why` walks it: an
 // `$overload`'s every candidate, a `$union`'s first member alone (§4.8a; the rest are
