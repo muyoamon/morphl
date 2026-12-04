@@ -572,6 +572,7 @@ $decl fe_fill $func ($decl a fe_empty, $decl fs IR.fns.node, $decl ks strs.node,
 $decl fe_arr $func ($decl a fe_empty) a
 
 $decl em_fnix $mut $alloc $call array (0, proto_fent)
+$decl em_fnm  $mut $alloc $call array (0, "")
 // The type table by index, and by content in 1,021 buckets of entries, both arrays filled
 // once per program in place: they were tries, whose leaf boxes each insert replaced.
 $decl em_tyix $mut $alloc $call array (0, T.proto_ty)
@@ -635,12 +636,24 @@ $decl c_ident_at $func ($decl s "", $decl i 0, $decl acc strs.node)
     $decl ret2 $call c_ident_at (s, $call add (i, 1),
                    $call strs.cons ($if ok ($call slice (s, i, $call add (i, 1))) "_", acc))
   }.ret2
-$decl fn_name   $func ($decl st proto_est, $decl i 0)
+$decl fn_name0  $func ($decl st proto_est, $decl i 0)
   $if ($call P.bval (em_lgo)) {
     $decl e    $call em_at (i)
     $decl ret2 $call concat ("mpl_f", $call concat (e.key, $call concat ("_",
                    $call c_ident_at (e.fn.name, 0, strs.nil))))
   }.ret2 ($call concat ("mpl_f", $call key_at (st, i)))
+// Made once per function and kept (`em_fnm`, by index, "" until asked): a name was a new
+// string at every call site naming it, 0.75 MB of a self-emit's garbage. A said piece is
+// never given back, so sharing one is sound.
+$decl fn_name  $func ($decl st proto_est, $decl i 0)
+  $if ($and $call lt (-1, i) $call lt (i, $call alen (em_fnm))) {
+    $decl c    $call P.sval ($call at (em_fnm, i))
+    $decl ret2 $if ($call eq_str (c, "")) {
+      $decl n    $call fn_name0 (st, i)
+      $decl w    $set ($call at (em_fnm, i)) n
+      $decl ret3 n
+    }.ret3 c
+  }.ret2 ($call fn_name0 (st, i))
 
 // The C side of §8's string intrinsics.
 //
@@ -5931,7 +5944,7 @@ $decl ch_keyed $func ($decl cs chunks.node, $decl k 0, $decl acc chunks.node) $m
 $decl kinds_of $func ($decl cs chunks.node, $decl acc IR.ints.node) $match cs (
   $case {$prop tag "cons"}
     $call kinds_of ($call chunks.val (cs.tail), $call IR.ints.cons (cs.head.kind, acc)),
-  $case cs ($call IR.ints.reverse (acc, IR.ints.nil))
+  $case cs ($call IR.ints.rev_free (acc, IR.ints.nil))
 )
 $decl ty_chunks $func ($decl ts T.tys.node, $decl xs IR.ints.node, $decl acc chunks.node)
     $match xs (
@@ -6582,6 +6595,8 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   $decl fx $set em_fnix ($call fe_fill ($call array ($call IR.fns.length (fs, 0), proto_fent), fs,
                $call strs.val (st.fnames), 0))
   $decl fr $call P.raw_free ($call P.array_ptr (fo))
+  $decl fnm $do ($call P.raw_free ($call P.array_ptr (em_fnm)))
+                ($set em_fnm ($call array ($call IR.fns.length (fs, 0), "")))
   $decl tyo $call ty_arr (em_tyix)
   $decl hbo $call hb_arr (em_tyhx)
   $decl tx $set em_tyix ($call ty_fill ($call array ($call T.tys.length (ts, 0), T.proto_ty), ts,
@@ -6724,15 +6739,22 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
   // The entry file's output holds `mpl_init` and `main`, which is why it is last and
   // why it is the one place `runtime_state` is defined.
   $decl bdy $call cut_file (st, ts, "h", false)
-  $decl cs  $call chunks.reverse ($call chunks.val (st.chs), chunks.nil)
+  // The chunks in cut order, read into `dx` and given back: this is the end of emit, a
+  // self-emit's peak, and the list, its copy in key order and the sort's were 2.6 MB there.
+  // Nothing reads `st.chs` after it.
+  $decl cs  $call chunks.rev_free ($call chunks.val (st.chs), chunks.nil)
+  $decl cz  $set st.chs chunks.nil
   $decl dm  $call build_map ($call nm_new (), cs, 0)
   $decl xsy $call xsyms_of (cs, $call nm_new ())
   $decl anx $call has_xchunk (cs)
   $decl nch $call chunks.length (cs, 0)
+  $decl ks  $call ch_keyed (cs, 0, chunks.nil)
+  $decl srt $call ch_sort (ks, nch)
+  $decl kd  $call kinds_of (srt, IR.ints.nil)
+  $decl fk  $do ($call chunks.free (ks)) ($call chunks.free (srt))
   $decl dx  $call dctx ($call build_store (dm, cs, 0, $call array (nch, proto_dent), xsy, anx),
-                dm, $call always_of (cs, 0, IR.ints.nil), nch, xsy, anx,
-                $call kinds_of ($call ch_sort ($call ch_keyed (cs, 0, chunks.nil), nch),
-                    IR.ints.nil))
+                dm, $call always_of (cs, 0, IR.ints.nil), nch, xsy, anx, kd)
+  $decl fc  $call chunks.free (cs)
   $decl ret   $if ($call P.bval (em_lazy)) {
       $decl sx   $do ($set em_ldx dx) ($set em_lhit ($call strs.val (st.hitps)))
       $decl ret2 $call IR.ofiles.cons ($call IR.ofile ("mpl.h", hdr),

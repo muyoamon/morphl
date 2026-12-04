@@ -5387,3 +5387,27 @@ keeps its own.
 | arrays | **138.0 MB** | **160 MB** | **165 MB** | 12.78 billion |
 
 The peak is emit's end again, 4–5 MB above lowering's.
+
+## Emit gives back its chunk lists and names each function once: in use at the end 127.3 MB → 122.2 MB, peak unchanged (2026-12-04)
+
+Two of emit's garbage sites (15.7 MB in all, the largest 1.7 MB) were at its very end or at
+every call:
+
+- **The chunk lists** (2.6 MB). `emit_program` copied `st.chs` reversed, copied that again
+  keyed by name, and sorted the copy into a third list, only to read them into the
+  declaration context. The first is `rev_free`d now, and all three are given back once
+  read.
+- **Function names** (0.75 MB). `fn_name` concatenated `mpl_f` and the key at every call
+  site naming a function. Each name is made once now and kept by index (`em_fnm`); a said
+  piece is never given back, so sharing one is sound.
+
+| self-emit | in use at `print_text` | high water at `print_text` | peak (`VmHWM`) |
+|---|---|---|---|
+| before | 127.3 MB | 164 MB | 165 MB |
+| given back | **122.2 MB** | 164 MB | 165 MB |
+
+The peak does not move. Emit ends 4 MB above lowering's top with 19 MB free in the heap: what
+it adds there is its large pieces (each output's joined body, the tables' arrays), which do
+not fit the holes the smaller garbage leaves. Most of the rest of emit's garbage is `concat`
+reached through tail calls, which the census charges to the caller (`emit_call`'s 1.6 MB,
+`emit_cases`' 1.0 MB, `c_str_lit`'s 0.4 MB, all under `emit_expr0`).

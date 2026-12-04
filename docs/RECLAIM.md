@@ -451,4 +451,7 @@ above are the same file, edited.
    persistent ten-level tries, `mix_of`'s and `with_index`'s, were 13 MB of path copies in the
    36 MB scratch arena. Root arrays now, given back when lowering ends (`tab_release`).
    Lowering's high water **160 MB against 168**, the peak **165 MB against 172**.
+   **Emit's chunk lists and function names** (2026-12-04): the reversed, keyed and sorted
+   copies of the chunk list at emit's end are given back, and `fn_name` makes each name once
+   (`em_fnm`). In use at the end **122.2 MB against 127.3**; the peak stays 165 MB.
 
