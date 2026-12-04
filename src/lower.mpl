@@ -108,40 +108,47 @@ $decl pbinds      $specialize P.slist proto_pbind
 // intrinsics, so every reference to `add` or `concat` walked past every member: 19.5% of
 // a self-emit. Environments stay lists, because they are extended one binding at a time
 // and shadowing is "the first match"; but a long-lived one gets an *index entry* on top
-// (`with_index`), whose trie answers for everything below it. A lookup that reaches one
-// stops there. The trie keeps each bucket newest first, so its first match is the list's.
+// (`with_index`), which answers for everything below it. A lookup that reaches one stops
+// there. A bucket is newest first, so its first match is the list's.
+// An index entry holds a bucket array of its own segment, by the name's hash, and the index
+// below it (`next`), which answers for the rest. It was one binary trie ten levels deep holding
+// the segment and everything below, built by path copies on top of the one below, every copy
+// kept in the scratch arena until lowering ends: 8 MB of a self-emit's 34 MB arena. An array is
+// the root's, so each one made is noted (`tab_live`) and given back when lowering ends
+// (`tab_release`). The list is newest first and `tab_mark` answers its length, so a release
+// gives back what was made after its mark and nothing a lowering kept for its records
+// (`lcheck.mpl`, `lower_rec`) made before it.
+$decl tab_live $mut $alloc IR.ints.node
+$decl tab_n    $mut $alloc 0
+$decl tab_note $func ($decl a 0) $do ($set tab_n ($call add ($call P.ival (tab_n), 1)))
+  ($set tab_live ($call IR.ints.cons (a, $call IR.ints.val (tab_live))))
+$decl tab_mark $func () $call P.ival (tab_n)
+$fwd tab_drop_at
+$decl tab_drop $func ($decl xs IR.ints.node, $decl k 0) $match xs (
+  $case {$prop tag "cons"}
+    $if ($call eq_int (k, 0)) xs
+        ($do ($call P.raw_free (xs.head))
+             ($call tab_drop_at ($call IR.ints.val (xs.tail), $call P.box_ptr (xs.tail), k))),
+  $case xs xs
+)
+$decl tab_drop_at $func ($decl xs IR.ints.node, $decl a 0, $decl k 0)
+  $do ($call P.raw_free (a)) ($call tab_drop (xs, $call isub (k, 1)))
+$decl tab_release $func ($decl m 0) {
+  $decl k   $call isub ($call P.ival (tab_n), m)
+  $decl ret $set tab_live ($call tab_drop ($call IR.ints.val (tab_live), k))
+  $decl n   $set tab_n m
+}.n
+$decl pt_none $call array (0, pbinds.node)
 $decl ptrie $union (
-  { $prop tag "leaf"   $decl items $alloc pbinds.node },
-  { $prop tag "branch" $decl lo $alloc ptrie  $decl hi $alloc ptrie }
+  { $prop tag "none" },
+  { $prop tag "ix" $decl tbl pt_none  $decl next $alloc ptrie }
 )
-$decl pt_leaf $func ($decl xs pbinds.node) { $prop tag "leaf" $decl items $alloc xs }
-$decl pt_branch $func ($decl l ptrie, $decl h ptrie) {
-  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
+$decl pt_empty { $prop tag "none" }
+$decl pt_ix  $func ($decl a pt_none, $decl n ptrie) {
+  $prop tag "ix" $decl tbl a  $decl next $alloc n
 }
-$decl pt_val   $func ($decl x ptrie) x
-$decl pt_items $func ($decl tr ptrie)
-    $match tr ($case {$prop tag "leaf"} ($call pbinds.val (tr.items)), $case tr pbinds.nil)
-// One empty leaf for every absent child. A leaf boxes its list, and the list node holds
-// a binding inline, so a fresh empty one is 152 bytes — and building a path asked for two
-// at each of `pt_depth` levels, which made this trie 102 MB of a self-emit (PERF.md). The
-// trie is persistent, so the empty leaf is never written and one serves them all.
-$decl pt_empty $call pt_leaf (pbinds.nil)
-$decl pt_kid $func ($decl tr ptrie, $decl hi P.boolean) $match tr (
-  $case {$prop tag "branch"} ($call pt_val ($if hi tr.hi tr.lo)),
-  $case tr pt_empty
-)
-$decl pt_depth 10
-$decl pt_key   $func ($decl nm "") $call mod ($call T.key_hash (nm), 1021)
-$decl pt_add $func ($decl tr ptrie, $decl k 0, $decl d 0, $decl b proto_pbind)
-  $if ($call not ($call lt (d, pt_depth))) ($call pt_leaf ($call pbinds.cons (b,
-      $call pt_items (tr)))) {
-    $decl lo $call pt_kid (tr, false)
-    $decl hi $call pt_kid (tr, true)
-    $decl up $call eq_int ($call mod (k, 2), 0)
-    $decl ret  $if up ($call pt_branch ($call pt_add (lo, $call div (k, 2), $call add (d, 1), b),
-        hi))
-                    ($call pt_branch (lo, $call pt_add (hi, $call div (k, 2), $call add (d, 1), b)))
-  }.ret
+$decl pt_val $func ($decl x ptrie) x
+$decl pt_bucket $func ($decl a pt_none, $decl n "") $call mod ($call T.key_hash (n), $call alen (a))
 // The slot an index entry carries, and the name: a slot no binding has, so telling one
 // apart is an integer test, and a name no identifier can be (§2: none starts with `$`),
 // since `lower_name` looks up "" for a node that is not a name.
@@ -176,12 +183,15 @@ $decl pt_scan $func ($decl xs pbinds.node, $decl n "") $match xs (
       xs.head)) ($call pt_scan ($call pbinds.val (xs.tail), n)),
   $case xs ($call found (false, proto_pbind))
 )
-$decl pt_find $func ($decl tr ptrie, $decl k 0, $decl n "") $match tr (
-  $case {$prop tag "branch"}
-    $if ($call eq_int ($call mod (k, 2), 0)) ($call pt_find ($call pt_val (tr.lo), $call div (k, 2),
-        n))
-        ($call pt_find ($call pt_val (tr.hi), $call div (k, 2), n)),
-  $case tr ($call pt_scan ($call pt_items (tr), n))
+// Through the entries below on a miss: a segment's own bucket first, as the list is newest
+// first.
+$decl pt_find $func ($decl tr ptrie, $decl n "") $match tr (
+  $case {$prop tag "ix"} {
+    $decl f   $if ($call eq_int ($call alen (tr.tbl), 0)) ($call found (false, proto_pbind))
+                  ($call pt_scan ($call at (tr.tbl, $call pt_bucket (tr.tbl, n)), n))
+    $decl ret $if f.hit f ($call pt_find ($call pt_val (tr.next), n))
+  }.ret,
+  $case tr ($call found (false, proto_pbind))
 )
 
 $decl as_pbind $func ($decl b proto_bind)
@@ -190,7 +200,7 @@ $decl as_pbind $func ($decl b proto_bind)
 $decl lookup $func ($decl e benv.node, $decl n "") $match e (
   $case {$prop tag "cons"}
     $if ($call eq_int (e.head.slot, ix_slot))
-        ($call pt_find ($call pt_val (e.head.ix), $call pt_key (n), n))
+        ($call pt_find ($call pt_val (e.head.ix), n))
         ($if ($call eq_str (e.head.name, n)) ($call found (true,
             $call as_pbind (e.head))) ($call lookup (e.tail, n))),
   $case e ($call found (false, proto_pbind))
@@ -211,14 +221,28 @@ $decl ix_base $func ($decl e benv.node) $match e (
 )
 // `ix_segment` hands the segment back oldest first, so consing each onto its bucket leaves
 // the newest at the front — the binding the list would have found.
-$decl ix_fill $func ($decl tr ptrie, $decl xs pbinds.node) $match xs (
-  $case {$prop tag "cons"} $call ix_fill ($call pt_add (tr, $call pt_key (xs.head.name), 0,
-      xs.head), $call pbinds.val (xs.tail)),
-  $case xs tr
+$decl ix_fill $func ($decl a pt_none, $decl xs pbinds.node) $match xs (
+  $case {$prop tag "cons"} {
+    $decl b   $call pt_bucket (a, xs.head.name)
+    $decl w   $set ($call at (a, b)) ($call pbinds.cons (xs.head, $call at (a, b)))
+    $decl ret $call ix_fill (a, $call pbinds.val (xs.tail))
+  }.ret,
+  $case xs ()
 )
+// The segment's own table, none when the segment is empty.
+$decl ix_table $func ($decl xs pbinds.node) {
+  $decl n   $call pbinds.length (xs, 0)
+  $decl ret $if ($call eq_int (n, 0)) pt_none {
+    $decl a    $call array (n, pbinds.node)
+    $decl lv   $call tab_note ($call P.array_ptr (a))
+    $decl f    $call ix_fill (a, xs)
+    $decl ret2 a
+  }.ret2
+}.ret
 $decl with_index $func ($decl e benv.node)
   $call benv.cons ($call bind_ent7 ("$index", "index", ix_slot, T.t_bot, -1, -1,
-                       $call ix_fill ($call ix_base (e), $call ix_segment (e, pbinds.nil))), e)
+                       $call pt_ix ($call ix_table ($call ix_segment (e, pbinds.nil)),
+                           $call ix_base (e))), e)
 
 // ------------------------------------------------- the compile-time environment
 //
@@ -250,56 +274,49 @@ $decl mpent  $func ($decl n "", $decl p 0, $decl r mprops.node)
   { $decl name n  $decl pos p  $decl rest $alloc r }
 $decl proto_mpent $call mpent ("", -1, mprops.nil)
 $decl mpents $specialize P.slist proto_mpent
-$decl mptrie $union (
-  { $prop tag "leaf"   $decl items $alloc mpents.node },
-  { $prop tag "branch" $decl lo $alloc mptrie  $decl hi $alloc mptrie }
-)
-$decl mp_leaf   $func ($decl xs mpents.node) { $prop tag "leaf" $decl items $alloc xs }
-$decl mp_branch $func ($decl l mptrie, $decl h mptrie) {
-  $prop tag "branch" $decl lo $alloc l  $decl hi $alloc h
-}
-$decl mp_val   $func ($decl x mptrie) x
-$decl mp_items $func ($decl tr mptrie)
-    $match tr ($case {$prop tag "leaf"} ($call mpents.val (tr.items)), $case tr mpents.nil)
-$decl mp_nil $call mp_leaf (mpents.nil)
-$decl mp_kid $func ($decl tr mptrie, $decl hi P.boolean) $match tr (
-  $case {$prop tag "branch"} ($call mp_val ($if hi tr.hi tr.lo)),
-  $case tr mp_nil
-)
-$decl mp_add $func ($decl tr mptrie, $decl k 0, $decl d 0, $decl e proto_mpent)
-  $if ($call not ($call lt (d, pt_depth))) ($call mp_leaf ($call mpents.cons (e,
-      $call mp_items (tr)))) {
-    $decl lo  $call mp_kid (tr, false)
-    $decl hi  $call mp_kid (tr, true)
-    $decl ret $if ($call eq_int ($call mod (k, 2), 0))
-        ($call mp_branch ($call mp_add (lo, $call div (k, 2), $call add (d, 1), e), hi))
-        ($call mp_branch (lo, $call mp_add (hi, $call div (k, 2), $call add (d, 1), e)))
-  }.ret
+// The index is a bucket array sized to the members, by the name's hash. It was a binary
+// trie ten levels deep built by path copies, every copy kept in the scratch arena until
+// lowering ends: 5 MB of a self-emit's 34 MB arena. An array is the root's, so each one made
+// is noted (`tab_live`) and given back when lowering ends (`tab_release`).
+$decl mp_none $call array (0, mpents.node)
+$decl mp_val  $func ($decl x mp_none) x
 $decl mp_scan $func ($decl xs mpents.node, $decl n "") $match xs (
   $case {$prop tag "cons"}
     $if ($call eq_str (xs.head.name, n)) xs.head ($call mp_scan ($call mpents.val (xs.tail), n)),
   $case xs proto_mpent
 )
-$decl mp_go $func ($decl tr mptrie, $decl k 0, $decl n "") $match tr (
-  $case {$prop tag "branch"}
-    $if ($call eq_int ($call mod (k, 2), 0))
-        ($call mp_go ($call mp_val (tr.lo), $call div (k, 2), n))
-        ($call mp_go ($call mp_val (tr.hi), $call div (k, 2), n)),
-  $case tr ($call mp_scan ($call mp_items (tr), n))
-)
-$decl mp_find $func ($decl tr mptrie, $decl n "") $call mp_go (tr, $call pt_key (n), n)
-$decl mix_add $func ($decl tr mptrie, $decl xs mprops.node, $decl i 0) $match xs (
+$decl mp_bucket $func ($decl tr mp_none, $decl n "")
+  $call mod ($call T.key_hash (n), $call alen (tr))
+$decl mp_find $func ($decl tr mp_none, $decl n "")
+  $if ($call eq_int ($call alen (tr), 0)) proto_mpent
+      ($call mp_scan ($call at (tr, $call mp_bucket (tr, n)), n))
+$decl mp_add $func ($decl tr mp_none, $decl e proto_mpent) {
+  $decl b   $call mp_bucket (tr, e.name)
+  $decl ret $set ($call at (tr, b)) ($call mpents.cons (e, $call at (tr, b)))
+}.ret
+// Only a name's first member is entered, so a bucket's match is the list's.
+$decl mix_add $func ($decl tr mp_none, $decl xs mprops.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
     $if ($or $call eq_str (xs.head.name, "") $call lt (-1, ($call mp_find (tr, xs.head.name)).pos))
-        tr ($call mp_add (tr, $call pt_key (xs.head.name), 0, $call mpent (xs.head.name, i, xs))),
-  $case xs tr
+        () ($do ($call mp_add (tr, $call mpent (xs.head.name, i, xs))) ()),
+  $case xs ()
 )
-$decl mix_go $func ($decl tr mptrie, $decl xs mprops.node, $decl i 0) $match xs (
+$decl mix_go $func ($decl tr mp_none, $decl xs mprops.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
-    $call mix_go ($call mix_add (tr, xs, i), $call mprops.val (xs.tail), $call add (i, 1)),
+    $do ($call mix_add (tr, xs, i))
+        ($call mix_go (tr, $call mprops.val (xs.tail), $call add (i, 1))),
   $case xs tr
 )
-$decl mix_of $func ($decl ps mprops.node) $call mix_go (mp_nil, ps, 0)
+// No members, no array: a prototype entry made while the module initialises has none, and
+// so holds nothing `lf_free` gives back.
+$decl mix_of $func ($decl ps mprops.node) {
+  $decl n   $call mprops.length (ps, 0)
+  $decl ret $if ($call eq_int (n, 0)) mp_none {
+    $decl a    $call array (n, mpents.node)
+    $decl lv   $call tab_note ($call P.array_ptr (a))
+    $decl ret2 $call mix_go (a, ps, 0)
+  }.ret2
+}.ret
 
 // A prop already lowered. `kind` is "global" for a function — lifted once, and
 // every projection onto it is a fresh reference to the same index — or "pend"
@@ -443,7 +460,7 @@ $decl dx_drop $func ($decl tr dxtrie, $decl k 0, $decl d 0, $decl n 0) $match tr
 $decl mod_ent_g $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
                        $decl en benv.node, $decl bs "", $decl pt "", $decl pe benv.node,
                        $decl fl "", $decl rc no_mrec, $decl ic "", $decl dx dxtrie,
-                       $decl bf "", $decl sh pbinds.node, $decl mp mptrie) {
+                       $decl bf "", $decl sh pbinds.node, $decl mp mp_none) {
   // `done`, `rec` and `dix` change as the module's members are lowered, in place
   // (`note_prop`, `rec_set`), and every copy of the entry shares them. A rollback takes back
   // what was added since its snapshot by number (`md_undo`); `recseq` is `rec`'s.
@@ -458,7 +475,7 @@ $decl mod_ent_g $func ($decl i 0, $decl ps mprops.node, $decl ds mdones.node,
   $decl dix  $mut $alloc dx
   // The `$decl` members whose names the root also binds (`shadows_of`), each with its
   // position among the members as its `slot`, which are all `later_members` has to look at
-  // (`"$all"` when the root was not known yet); and its members by name (`mptrie`).
+  // (`"$all"` when the root was not known yet); and its members by name (`mix_of`).
   $decl shadow $alloc sh
   $decl mix    $alloc mp
 }
@@ -7057,7 +7074,7 @@ $decl later_sh $func ($decl st proto_lst, $decl sh pbinds.node, $decl at 0, $dec
   )
 $decl later_members $func ($decl st proto_lst, $decl xs mprops.node, $decl nm "",
                            $decl seen P.boolean, $decl e benv.node, $decl sh pbinds.node,
-                           $decl mp mptrie)
+                           $decl mp mp_none)
   $match sh (
     $case {$prop tag "cons"}
       $if ($call eq_str (sh.head.name, "$all")) ($call later_go (st, xs, nm, seen, e))
@@ -7792,13 +7809,13 @@ $decl not_lowered $func ($decl m proto_mod, $decl y "")
 $decl sgraph $func ($decl nm $call array (0, ""), $decl ss $call array (0, mprops.node),
                     $decl ix $call array (0, 0), $decl lo $call array (0, 0),
                     $decl on $call array (0, 0), $decl cp $call array (0, 0),
-                    $decl sk $call array (0, 0), $decl ct $call array (0, 0), $decl mx mptrie,
+                    $decl sk $call array (0, 0), $decl ct $call array (0, 0), $decl mx mp_none,
                     $decl fn $call array (0, Pa.pstrs.node))
   { $decl names nm  $decl srcs ss  $decl idx ix  $decl low lo  $decl onst on  $decl comp cp
     $decl stk sk  $decl ctr ct  $decl mix mx  $decl fnms fn }
 $decl proto_sgraph $call sgraph ($call array (0, ""), $call array (0, mprops.node),
     $call array (0, 0), $call array (0, 0), $call array (0, 0), $call array (0, 0),
-    $call array (0, 0), $call array (0, 0), mp_nil, $call array (0, Pa.pstrs.node))
+    $call array (0, 0), $call array (0, 0), mp_none, $call array (0, Pa.pstrs.node))
 $decl sg_fill $func ($decl g proto_sgraph, $decl xs mprops.node, $decl i 0) $match xs (
   $case {$prop tag "cons"}
     $do ($set ($call at (g.names, i)) xs.head.name)

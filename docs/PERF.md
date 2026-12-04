@@ -5355,3 +5355,35 @@ goes. `mplc -o`, `mplc build` and every other caller of `C.emit` are as they wer
 | lazy | **126.9 MB** | **171 MB** | **172 MB** |
 
 Emit now ends 3–4 MB above lowering's high water (168 MB), which sets the peak again.
+
+## Lowering's member and environment indexes are bucket arrays: lowering's high water 168 MB → 160 MB, peak 172 MB → 165 MB (2026-12-03)
+
+With emit's outputs printed as they are assembled, lowering's top set the peak: 146 MB in
+use and no free heap at `lf_free`, 36 MB of it the scratch arena. Nothing in the arena is
+given back before `lower_ok` releases it, so lowering's garbage there counts in full, and
+over half of it was path copies of two persistent binary tries (the census's scratch
+records, phase 10, without the header correction):
+
+| arena, self-emit | MB |
+|---|---|
+| the environment index (`pt_add`'s branches and leaves, `ix_segment`) | 8.0 |
+| a module's members by name (`mp_add`, `mix_of`) | 5.1 |
+| `find_mdone`'s index (`dx_write`, `dx_add`), written in place already | 4.8 |
+
+Both were ten levels deep, and every addition copied a path. A module's index is built
+once (`mix_of`), so every copy but the last was garbage; an environment's (`with_index`)
+was persistent over the index below it, so it copied that one's paths too.
+
+Each is a bucket array now, sized to what it holds, by the name's hash. An index entry
+holds its own segment's table and the entry below (`next`), which a miss falls through to;
+the entries stacked are few (the root's, a module's, a file's). The arrays are the root's,
+noted as they are made (`tab_note`) and given back when lowering ends (`tab_release`, from
+the mark `lower_ok` takes), so a lowering kept for its records (`lcheck.mpl`, `lower_rec`)
+keeps its own.
+
+| self-emit | in use at `lf_free` | lowering's high water | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|
+| before | 146.1 MB | 168 MB | 172 MB | 12.85 billion |
+| arrays | **138.0 MB** | **160 MB** | **165 MB** | 12.78 billion |
+
+The peak is emit's end again, 4–5 MB above lowering's.

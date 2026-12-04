@@ -447,4 +447,8 @@ above are the same file, edited.
    output with its declarations in front, 14.9 MB for 9.2 MB of printed C. `C.emit_lazy`
    hands back the bodies and `print_text` gives each its declarations, prints it and gives
    it back. The peak **172 MB against 182**; lowering's high water (168 MB) sets it now.
+   **Lowering's member and environment indexes are bucket arrays** (2026-12-03): two
+   persistent ten-level tries, `mix_of`'s and `with_index`'s, were 13 MB of path copies in the
+   36 MB scratch arena. Root arrays now, given back when lowering ends (`tab_release`).
+   Lowering's high water **160 MB against 168**, the peak **165 MB against 172**.
 

@@ -435,6 +435,7 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
   // Lowering's own storage is the scratch arena's (`lower.mpl`'s `allocator`), and none of it
   // outlives the program it makes: released here, once the diagnostics are read out.
   $decl sm    $call P.scratch.mark ()
+  $decl tm    $call L.tab_mark ()
   $decl st    $call L.lstate ()
   $decl ims   $set st.imods ($call T.fields.val (I.mod_types))
   $decl uas   $set st.ualloc ua
@@ -450,7 +451,7 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
   $decl prims $call L.prims_from (I.root_list, L.benv.nil)
   $decl prog  $call L.lower_file (st, items, fty, prims, base)
   $decl ret   $call checked (prog, $call Pa.diags.val (st.errs))
-  $decl lf    $call L.lf_free (st)
+  $decl lf    $do ($call L.lf_free (st)) ($call L.tab_release (tm))
   $decl sr    $call P.scratch.release (sm)
 }.ret
 
