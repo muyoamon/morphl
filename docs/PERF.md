@@ -5334,3 +5334,24 @@ a class. A lookup that hits, most of them, allocates four boxes fewer.
 
 `rtable` and `ktable` (a `cid` and a `Str`, 40 bytes a bucket, 0.6 MB each) are left as they
 are.
+
+## `mplc`'s stdout puts each output's declarations in front as it prints it: peak 182 MB → 172 MB (2026-12-03)
+
+A self-emit's peak is the end of emit, and the largest thing emit held there was its own
+answer: every output with the declarations it names in front (`with_decls`), 14.9 MB, for C
+that prints as 9.2 MB — 7.6 MB of bodies and 1.65 MB of declarations, each declaration printed
+once (`print_text` drops the repeats). The other 5–6 MB were declarations repeated in every
+output naming them, and every output was held until the first was printed.
+
+`mplc` writing to stdout emits lazily now (`C.emit_lazy`): emit hands back the bodies and
+keeps its declaration context (`E.em_ldx`), and `print_text` gives each output its
+declarations as it reaches it (`E.finish_one`), prints it without the repeats and gives it
+back. The keys of the repeats it has seen are copies, since the text they were sliced from
+goes. `mplc -o`, `mplc build` and every other caller of `C.emit` are as they were.
+
+| self-emit | in use at `print_text` | high water at `print_text` | peak (`VmHWM`) |
+|---|---|---|---|
+| before | 134.4 MB | 182 MB | 182 MB |
+| lazy | **126.9 MB** | **171 MB** | **172 MB** |
+
+Emit now ends 3–4 MB above lowering's high water (168 MB), which sets the peak again.

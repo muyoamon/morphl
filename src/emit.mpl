@@ -5973,6 +5973,23 @@ $decl decls_all $func ($decl x proto_dctx, $decl fs IR.ofiles.node, $decl hit st
     $case fs ($call IR.ofiles.reverse (acc, IR.ofiles.nil))
   )
 
+// `mplc`'s stdout (`C.emit_lazy`, `C.print_text`): an emit whose outputs are their bodies,
+// each given its declarations only when it is printed (`finish_one`) and given back after.
+// Every output with its declarations in front was 14.9 MB of a self-emit whose C is 9.2 MB,
+// all of it held at the peak, which is the end of emit: a declaration is in every output
+// that names it, and printing drops the repeats again.
+$decl em_lazy $mut $alloc $union (false, true)
+$decl em_ldx  $mut $alloc proto_dctx
+$decl em_lhit $mut $alloc strs.node
+$decl lazy_on $func ($decl b P.boolean) $do ($set em_lazy b) ()
+$decl fin $func ($decl t "", $decl o P.boolean) { $decl text t  $decl own o }
+// An output of the last lazy emit with its declarations in front, as `decls_all` makes it;
+// `own` when the text is the caller's to give back. `mpl.h` and a cache's hit are as they were.
+$decl finish_one $func ($decl f IR.proto_ofile)
+  $if ($or $call eq_str (f.path, "mpl.h") $call has_str ($call strs.val (em_lhit), f.path))
+      ($call fin (f.text, false))
+      ($call fin (($call decl_one (em_ldx, f.path, f.text)).text, true))
+
 // ------------------------------------------------------- a big module in parts
 //
 // `cc` takes a module's output whole, so the largest one bounds a cold build however many
@@ -6716,9 +6733,14 @@ $decl emit_program $func ($decl st proto_est, $decl p IR.proto_program) {
                 dm, $call always_of (cs, 0, IR.ints.nil), nch, xsy, anx,
                 $call kinds_of ($call ch_sort ($call ch_keyed (cs, 0, chunks.nil), nch),
                     IR.ints.nil))
-  $decl ret   $call IR.ofiles.cons ($call IR.ofile ("mpl.h", hdr),
+  $decl ret   $if ($call P.bval (em_lazy)) {
+      $decl sx   $do ($set em_ldx dx) ($set em_lhit ($call strs.val (st.hitps)))
+      $decl ret2 $call IR.ofiles.cons ($call IR.ofile ("mpl.h", hdr),
+                     $call append_ofiles (mfs, $call IR.ofiles.cons ($call IR.ofile ("main.c",
+                         bdy), IR.ofiles.nil)))
+    }.ret2 ($call IR.ofiles.cons ($call IR.ofile ("mpl.h", hdr),
                 $call append_ofiles ($call decls_all (dx, mfs, $call strs.val (st.hitps),
                     IR.ofiles.nil),
                     $call IR.ofiles.cons ($call decl_one (dx, "main.c", bdy),
-                                          IR.ofiles.nil)))
+                                          IR.ofiles.nil))))
 }.ret

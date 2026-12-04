@@ -443,4 +443,8 @@ above are the same file, edited.
    key or types inline, 16.6 MB resident from the start and nearly all empty buckets. The
    wide field is boxed, and `ckey` holds its lists inline. RSS at the start **12 MB against
    23**, the peak **182 MB against 194**.
+   **`mplc`'s stdout assembles each output as it prints it** (2026-12-03): emit held every
+   output with its declarations in front, 14.9 MB for 9.2 MB of printed C. `C.emit_lazy`
+   hands back the bodies and `print_text` gives each its declarations, prints it and gives
+   it back. The peak **172 MB against 182**; lowering's high water (168 MB) sets it now.
 

@@ -270,14 +270,18 @@ $decl seen_in $func ($decl xs E.strs.node, $decl k "") $match xs (
   $case xs false
 )
 // Whether `k` was seen already; it is from now on.
-$decl seen_add $func ($decl a seen_proto, $decl k "") {
+// A copy (`cp`) when the output the key is a slice of is given back before the end.
+$decl seen_add $func ($decl a seen_proto, $decl k "", $decl cp P.boolean) {
   $decl b   $call mod ($call T.key_hash (k), seen_nb)
   $decl ret $call seen_in ($call at (a, b), k)
-  $decl s   $if ret () ($do ($set ($call at (a, b)) ($call E.strs.cons (k, $call at (a, b)))) ())
+  $decl s   $if ret () ($do ($set ($call at (a, b)) ($call E.strs.cons ($if cp ($call concat (k,
+                "")) k, $call at (a, b)))) ())
 }.ret
-$decl seen_free $func ($decl a seen_proto, $decl i 0)
+$decl seen_free $func ($decl a seen_proto, $decl i 0, $decl cp P.boolean)
   $if ($call lt (i, seen_nb))
-      ($do ($call E.strs.free ($call at (a, i))) ($call seen_free (a, $call add (i, 1))))
+      ($do ($if cp ($call E.strs_free_all ($call at (a, i), $call at (a, i)))
+                   ($call E.strs.free ($call at (a, i))))
+           ($call seen_free (a, $call add (i, 1), cp)))
       ($do ($call P.raw_free ($call P.array_ptr (a))) ())
 // A piece of the text, printed now (`pr`) or kept, newest first.
 $decl put_piece $func ($decl pr P.boolean, $decl p "", $decl acc E.strs.node)
@@ -294,7 +298,7 @@ $fwd dedup_go
 $decl dedup_blk $func ($decl s "", $decl n 0, $decl i 0, $decl from 0, $decl seen seen_proto,
                        $decl acc E.strs.node, $decl key "", $decl be 0, $decl more IR.ofiles.node,
                        $decl pr P.boolean)
-  $if ($call seen_add (seen, key))
+  $if ($call seen_add (seen, key, pr))
       ($call dedup_go (s, n, be, be, seen, $call put_piece (pr, $call slice (s, from, i), acc),
            more, pr))
       ($call dedup_go (s, n, be, from, seen, acc, more, pr))
@@ -324,15 +328,27 @@ $decl sole_text $func ($decl e proto_emitted) {
   $decl ps  $call dedup_next ($call IR.ofiles.val (e.files), sn, E.strs.nil, false)
   $decl ret $call P.join_chunks (ps)
   $decl fr  $call E.strs.free (ps)
-  $decl fs  $call seen_free (sn, 0)
+  $decl fs  $call seen_free (sn, 0, false)
 }.ret
 // `sole_text` printed as it is read, piece by piece (`pr`): joining it first made one more
 // copy of the program's C at the moment the compiler holds the most (a self-emit's peak is
-// its end), and so did keeping the pieces to print after.
+// its end), and so did keeping the pieces to print after. The outputs are `emit_lazy`'s,
+// each given its declarations as it is reached and given back once printed, so a key `seen`
+// keeps is a copy.
+$decl print_one $func ($decl f IR.proto_ofile, $decl sn seen_proto) {
+  $decl g   $call E.finish_one (f)
+  $decl ps  $call dedup_go (g.text, $call len (g.text), 0, 0, sn, E.strs.nil, IR.ofiles.nil, true)
+  $decl ret $if g.own ($call E.str_free (g.text)) ()
+}.ret
+$decl print_files $func ($decl fs IR.ofiles.node, $decl sn seen_proto) $match fs (
+  $case {$prop tag "cons"}
+    $do ($call print_one (fs.head, sn)) ($call print_files ($call IR.ofiles.val (fs.tail), sn)),
+  $case fs ()
+)
 $decl print_text $func ($decl e proto_emitted) {
   $decl sn  $call seen_new ()
-  $decl ps  $call dedup_next ($call IR.ofiles.val (e.files), sn, E.strs.nil, true)
-  $decl ret $call seen_free (sn, 0)
+  $decl ps  $call print_files ($call IR.ofiles.val (e.files), sn)
+  $decl ret $call seen_free (sn, 0, true)
 }.ret
 
 $decl artifact $func ($decl p "", $decl d Pa.diags.node)
@@ -522,6 +538,14 @@ $decl emit $func ($decl pr IR.proto_program) {
   $decl st  $call E.estate ()
   $decl c   $call E.emit_program (st, pr)
   $decl ret $call emitted (c, $call E.emit_errs (st), $call E.emit_notes (st))
+}.ret
+
+// `emit` for a driver that prints the C as it goes (`mplc`'s stdout, `print_text`): each output
+// is its body alone, given its declarations when it is printed (`E.finish_one`).
+$decl emit_lazy $func ($decl pr IR.proto_program) {
+  $decl lz  $call E.lazy_on (true)
+  $decl ret $call emit (pr)
+  $decl lf  $call E.lazy_on (false)
 }.ret
 
 // `emit` handed the outputs of modules whose closure is unchanged since they were emitted

@@ -150,7 +150,9 @@ $decl compile_main $func () {
   $decl bad $call C.verify (ckd.program)
   $decl nv  $call Pa.diags.length (bad, 0)
   $decl g2  $if ($call lt (0, nv)) ($call D.fail ($call D.first_msg (bad, "verify", nv, path))) ""
-  $decl out $call C.emit (ckd.program)
+  // Lazily for stdout: `print_text` puts each output's declarations in front as it prints it.
+  $decl out $if ($call eq_str (out_path, "")) ($call C.emit_lazy (ckd.program))
+                ($call C.emit (ckd.program))
   // Emit's notes are not fatal, and they used to be invisible here, because §8 gave a
   // program stdout (the C) and `panic` (fatal) and nothing between. BOOTSTRAP §2's
   // `eprint` is the between. Its errors are, after the notes, so a library that also
