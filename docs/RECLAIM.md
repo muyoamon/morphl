@@ -434,4 +434,9 @@ above are the same file, edited.
    built for them; `t_union`'s argument is freed after it copies. Inference's garbage
    **18.8 MB against 55.6**, in use at the end **144.9 MB against 183.0**, the peak **203 MB
    against 242**.
+   **Lowering's parameter lists, table copies and replaced trie leaves** (2026-12-03): `fn_ty`'s
+   lists through `T.t_func_own`, `t_block`'s sorted props, the lifted table's arrays
+   (`L.lf_free`), the function table's intermediate copies, `trie_put`'s old leaves and
+   `find_groups`' arrays. Lowering's garbage **13.6 MB against 20.2**, in use at the end
+   **135.3 MB against 145.3**, the peak **194 MB against 203**.
 

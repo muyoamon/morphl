@@ -5274,3 +5274,37 @@ With the previous entry, the peak is 262 MB → 203 MB, −23%. Inference now le
 
 Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
 
+## Lowering gives back its function types' parameter lists, its table copies and the trie leaves it replaces: peak 203 MB → 194 MB, in use at the end 145.3 MB → 135.3 MB (2026-12-03)
+
+Lowering left 20.2 MB of root garbage, the largest phase's once inference's lists went back.
+Six sources were about half of it:
+
+- **A function type's parameter list** (1.8 MB). `fn_ty` and `fn_ty_c` build it for one
+  `t_func`, which keeps none of it when it answers a stored node. They call `T.t_func_own`
+  now (`t_func_o` with `own`). `t_block` does the same for the props it sorts, in both
+  passes (`raw_block_o`).
+- **The lifted table's arrays** (1.4 MB). `lstate` is scratch, so the last pair `lf_grow`
+  made outlived it on the root heap. `compiler.lower_ok` frees them (`L.lf_free`) beside the
+  release. Not in `lower_file`, since `lcheck.mpl` and `lower_rec` read the table after it.
+- **Copies of the function table** (about 2.4 MB). `append_fns`, `drop_records` and
+  `mark_self` each copied the whole list, and the last two built it backwards and copied
+  again. The backwards copies are `rev_free`d, `drop_records` frees the list it rebuilt
+  from, and `lower_file` frees `done`'s and `drop_records`'s once copied.
+- **The IR trie's replaced leaves** (1.25 MB). `trie_put` builds a new leaf for each entry,
+  and the old one is now freed (`leaf_free`). Only the trie's own branches reach a leaf, and
+  only an empty leaf can sit in several slots, so an empty one is left alone.
+- **The adjacency and `seen` arrays of `find_groups`** (0.4 MB), freed once the groups are
+  found (`adj_free`).
+
+`merge_tys`'s old halves of the type table stay: a snapshot may hold them, and `put_snap`
+restores them.
+
+| self-emit | lowering's garbage | in use at `verify` | in use at `print_text` | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|---|
+| before | 20.2 MB | 94.5 MB | 145.3 MB | 203 MB | 12.89 billion |
+| given back | **13.6 MB** | **85.1 MB** | **135.3 MB** | **194 MB** | 12.90 billion |
+
+What is left of lowering's garbage is spread thin, each site under 0.7 MB.
+
+Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
+

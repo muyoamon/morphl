@@ -1112,6 +1112,9 @@ $decl t_func_fr $func ($decl ps tys.node, $decl r proto_ty, $decl fr P.boolean)
   $call t_func_rm (ps, r, fr, false)
 
 $decl t_func  $func ($decl ps tys.node, $decl r proto_ty) $call t_func_fr (ps, r, false)
+// `t_func` of a parameter list built for this call alone (`t_func_o`'s `own`).
+$decl t_func_own $func ($decl ps tys.node, $decl r proto_ty)
+  $call t_func_o (ps, r, false, false, cints.nil, cints.nil, true)
 
 // The same function type, marked as needing a mutable receiver (§4.10).
 $decl with_rmut $func ($decl t proto_ty) $match t (
@@ -1289,8 +1292,9 @@ $decl props_sort $func ($decl xs props.node, $decl acc props.node) $match xs (
   $case xs $call props.rev_free (acc, props.nil)
 )
 
+// The sorted props are this call's own (`props_sort` conses them afresh).
 $decl t_block $func ($decl fs fields.node, $decl ps props.node)
-  $call raw_block (fs, $call props_sort (ps, props.nil))
+  $call raw_block_o (fs, $call props_sort (ps, props.nil), false, true)
 
 // Key tag 12: the base and the props' names and values, as for a block's props — never a
 // prop's `ty`, which `same_props` ignores.

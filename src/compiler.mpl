@@ -434,6 +434,7 @@ $decl lower_ok $func ($decl items Pa.nodes.node, $decl fty T.proto_ty, $decl bas
   $decl prims $call L.prims_from (I.root_list, L.benv.nil)
   $decl prog  $call L.lower_file (st, items, fty, prims, base)
   $decl ret   $call checked (prog, $call Pa.diags.val (st.errs))
+  $decl lf    $call L.lf_free (st)
   $decl sr    $call P.scratch.release (sm)
 }.ret
 

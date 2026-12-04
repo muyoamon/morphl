@@ -642,9 +642,20 @@ $decl trie_add $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_t
 // replaced by its own update (emit's `emitted`, `em_ftags`, `em_dtags`), whose copies were
 // 21 MB of a self-emit's peak; and for lowering's type tables, which `put_snap` rolls back by
 // number instead (`trie_drop`, below).
+//
+// A leaf it replaces is given back: nothing else holds it, since only this trie's own
+// branches reach it. Not an empty one, which a new branch may hold in every slot.
+$decl leaf_free $func ($decl tr proto_trie) $match tr (
+  $case {$prop tag "leaf"}
+    $if ($call tyents.is_nil ($call tyents.val (tr.items))) ()
+        ($call P.raw_free ($call P.box_ptr (tr.items))),
+  $case tr ()
+)
 $decl trie_put $func ($decl tr proto_trie, $decl b 0, $decl d 0, $decl e proto_tyent)
-  $if ($call not ($call lt (d, trie_depth)))
-      ($call trie_leaf ($call tyents.cons (e, $call trie_items (tr)))) ($match tr (
+  $if ($call not ($call lt (d, trie_depth))) {
+    $decl ret $call trie_leaf ($call tyents.cons (e, $call trie_items (tr)))
+    $decl fr  $call leaf_free (tr)
+  }.ret ($match tr (
     $case {$prop tag "branch"} {
       $decl i   $call mod (b, trie_fan)
       $decl w   $set ($call at (tr.kids, i)) ($call trie_put ($call tval_trie ($call at (tr.kids,

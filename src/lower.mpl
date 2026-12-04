@@ -1762,6 +1762,13 @@ $decl lf_grow $func ($decl st proto_lst, $decl i 0) {
   $decl f1  $call P.raw_free ($call P.array_ptr (a))
   $decl ret $call P.raw_free ($call P.array_ptr (b))
 }.ret
+// The table's arrays given back where `lstate` is (`compiler.lower_ok`): they are the root's,
+// and `lstate` goes with the scratch arena. A record's rendering reads the table after
+// `lower_file` (`lcheck.mpl`, `lower_rec`), so not before.
+$decl lf_free $func ($decl st proto_lst) {
+  $decl f1  $call P.raw_free ($call P.array_ptr ($call fn_arr (st.lifted)))
+  $decl ret $call P.raw_free ($call P.array_ptr ($call int_arr (st.lfull)))
+}.ret
 $decl lf_push $func ($decl st proto_lst, $decl f IR.proto_fn, $decl full 0) {
   $decl i   $call P.ival (st.nlifted)
   $decl g   $if ($call lt (i, $call alen (st.lifted))) () $call lf_grow (st, i)
@@ -6964,8 +6971,8 @@ $decl param_tys $func ($decl st proto_lst, $decl ts T.tys.node, $decl xs IR.ints
 
 $decl fn_ty $func ($decl st proto_lst, $decl f IR.proto_fn) {
   $decl ts T.tys.nil
-  $decl ret  $call T.t_func ($call param_tys (st, ts, $call IR.ints.val (f.params), T.tys.nil),
-               $call ty_at (st, f.result))
+  $decl ret  $call T.t_func_own ($call param_tys (st, ts, $call IR.ints.val (f.params),
+               T.tys.nil), $call ty_at (st, f.result))
 }.ret
 // The type of a function `lower_func` just lowered, as its callers see it: a constructor's
 // region is a hidden last parameter (SPEC §5.3a, composition), which no call writes.
@@ -6978,7 +6985,8 @@ $decl fn_ty_c $func ($decl st proto_lst, $decl f IR.proto_fn) {
                 $case {$prop tag "cons"} ($call IR.ints.reverse (rv.tail, IR.ints.nil)),
                 $case rv ps0)) ps0
   $decl ts  T.tys.nil
-  $decl ret $call T.t_func ($call param_tys (st, ts, ps, T.tys.nil), $call ty_at (st, f.result))
+  $decl ret $call T.t_func_own ($call param_tys (st, ts, ps, T.tys.nil),
+                $call ty_at (st, f.result))
   // Both copies are this call's own, and `param_tys` keeps neither.
   $decl f1  $call IR.ints.free (rv)
   $decl f2  $if ($and hr $call P.not ($call IR.ints.is_nil (rv))) ($call IR.ints.free (ps)) ()
@@ -10434,6 +10442,11 @@ $decl adj_of $func ($decl es edges.node, $decl n 0, $decl back P.boolean)
   $call adj_fill ($call array (n, IR.ints.node), es, back)
 $decl adj_at $func ($decl a $call array (0, IR.ints.node), $decl i 0)
   $call IR.ints.val ($call at (a, i))
+// An adjacency array given back, each node's list and then the array.
+$decl adj_free $func ($decl a $call array (0, IR.ints.node), $decl i 0)
+  $if ($call lt (i, $call alen (a)))
+      ($do ($call IR.ints.free ($call adj_at (a, i))) ($call adj_free (a, $call add (i, 1))))
+      ($call P.raw_free ($call P.array_ptr (a)))
 
 $decl ints_cat $func ($decl xs IR.ints.node, $decl ys IR.ints.node) $match xs (
   $case {$prop tag "cons"}
@@ -10665,7 +10678,7 @@ $decl mark_self $func ($decl xs IR.fns.node, $decl i 0, $decl acc IR.fns.node) $
             $call self_tails (xs.head.body, i), xs.head.thunk, xs.head.env,
             xs.head.mod, xs.head.rank, xs.head.pub, xs.head.nmod),
             acc)),
-  $case xs ($call IR.fns.reverse (acc, IR.fns.nil))
+  $case xs ($call IR.fns.rev_free (acc, IR.fns.nil))
 )
 
 // `fty` is what `check_file` returned for this file (§3.3). Only `$decl` items
@@ -10918,7 +10931,7 @@ $decl rec_drop $func ($decl fs IR.fns.node, $decl i 0, $decl dead IR.ints.node, 
     $call rec_drop ($call IR.fns.val (fs.tail), $call add (i, 1), dead, eid,
         $call IR.fns.cons ($if ($call mem_int (dead, i)) ($call empty_thunk (fs.head, eid)) fs.head,
             acc)),
-  $case fs ($call IR.fns.reverse (acc, IR.fns.nil))
+  $case fs ($call IR.fns.rev_free (acc, IR.fns.nil))
 )
 
 $decl minus_ints $func ($decl xs IR.ints.node, $decl ys IR.ints.node, $decl acc IR.ints.node)
@@ -10950,6 +10963,8 @@ $decl drop_records $func ($decl st proto_lst, $decl all IR.fns.node) {
     $decl dead  $call minus_ints (cs, kept, IR.ints.nil)
     $decl eid   $call intern (st, $call T.t_block (T.fields.nil, T.props.nil))
     $decl ret2  $call rec_drop (all, 0, dead, eid, IR.fns.nil)
+    // `all` is this call's to give back once copied (`lower_file`).
+    $decl fa    $call IR.fns.free (all)
   }.ret2
 }.ret
 
@@ -11046,13 +11061,25 @@ $decl lower_file $func ($decl st proto_lst, $decl items Pa.nodes.node, $decl fty
   $decl effi    $call scan_effects (items, 0, strs.nil, eff_items.nil)
   $decl done    $call lower_top (st, env, items, flds, IR.fns.nil, effi, 0)
   $decl pend    $call resolve_late (st, $call IR.fns.val (done.funcs), 0)
+  // Each copy of the table below is read once into the next, and only `mark_self`'s is
+  // kept: `append_fns` copies `done`'s cells, `drop_records` takes `all0` (`lf_list`'s cells
+  // its tail) and hands back what it does not free.
   $decl all0 $call append_fns ($call IR.fns.val (done.funcs),
                  $call lf_list (st, $call isub ($call P.ival (st.nlifted), 1), IR.fns.nil))
-  $decl all $call mark_self ($call drop_records (st, all0), 0, IR.fns.nil)
-  $decl es  $call collect_edges (all, 0, edges.nil)
+  $decl fd   $call IR.fns.free ($call IR.fns.val (done.funcs))
+  $decl dr   $call drop_records (st, all0)
+  $decl all  $call mark_self (dr, 0, IR.fns.nil)
+  $decl fdr  $call IR.fns.free (dr)
+  $decl es   $call collect_edges (all, 0, edges.nil)
   $decl nfn  $call IR.fns.length (all, 0)
-  $decl gs   $call find_groups ($call adj_of (es, nfn, false), $call adj_of (es, nfn, true),
-                 $call array (nfn, -1), $call array (nfn, -1), 0, nfn, IR.groups.nil)
+  $decl adf  $call adj_of (es, nfn, false)
+  $decl adb  $call adj_of (es, nfn, true)
+  $decl sn1  $call array (nfn, -1)
+  $decl sn2  $call array (nfn, -1)
+  $decl gs   $call find_groups (adf, adb, sn1, sn2, 0, nfn, IR.groups.nil)
+  $decl fgs  $do ($call adj_free (adf, 0)) ($do ($call adj_free (adb, 0))
+                 ($do ($call P.raw_free ($call P.array_ptr (sn1)))
+                      ($call P.raw_free ($call P.array_ptr (sn2)))))
   // Newest first while they are collected, since a file and the modules it
   // imports both append here.
   // `st.fnbase` is the boundary §4.10 needs in the backend, not just here.
