@@ -439,4 +439,8 @@ above are the same file, edited.
    (`L.lf_free`), the function table's intermediate copies, `trie_put`'s old leaves and
    `find_groups`' arrays. Lowering's garbage **13.6 MB against 20.2**, in use at the end
    **135.3 MB against 145.3**, the peak **194 MB against 203**.
+   **The class tables' buckets** (2026-12-03): nine 16,381-bucket arrays held each entry's
+   key or types inline, 16.6 MB resident from the start and nearly all empty buckets. The
+   wide field is boxed, and `ckey` holds its lists inline. RSS at the start **12 MB against
+   23**, the peak **182 MB against 194**.
 

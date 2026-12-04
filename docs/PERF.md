@@ -5308,3 +5308,29 @@ What is left of lowering's garbage is spread thin, each site under 0.7 MB.
 
 Every output and diagnostic unchanged over 303 inputs; round 1 clean under ASan.
 
+
+## The class tables' buckets are a word or two: peak 194 MB → 182 MB, RSS at the start of a run 23 MB → 12 MB (2026-12-03)
+
+`types.mpl` keeps nine tables keyed by class (`ctable`, `rtable`, `ktable`, `bttable`,
+`mktable`, `untable`, `vntable`, `cntable`, `xtable`), each an array of 16,381 buckets, and a
+bucket is a list node held inline: its entry's full width. An entry of `cntable` and its
+three siblings held a whole type (2 MB a table), `vntable`'s two (3.6 MB), `ctable`'s a key
+(1.6 MB). They were 16.6 MB before a line was compiled, and almost all of it empty buckets:
+outside `ctable` (21,526 classes) the tables held between 189 and 5,108 entries each.
+
+The wide field of each entry is boxed now (`cent`'s key, `cnent`'s, `vnent`'s and `xent`'s
+types), so an empty bucket is 32 to 40 bytes. `array` fills every element, so each table was
+resident from the start; `malloc` mapped them separately, which is why the "in use" column
+never showed them.
+
+The key keeps its four lists inline in turn (`ckey`'s `kids`, `names`, `pnames`, `pvals`):
+they were boxed to keep `cent` narrow, and `cent` now boxes the key once, only when it makes
+a class. A lookup that hits, most of them, allocates four boxes fewer.
+
+| self-emit | RSS at `parse` | in use at `print_text` | peak (`VmHWM`) | instructions |
+|---|---|---|---|---|
+| before | 23 MB | 135.3 MB | 195 MB | 12.89 billion |
+| boxed entries | **12 MB** | **134.4 MB** | **182 MB** | 12.84 billion |
+
+`rtable` and `ktable` (a `cid` and a `Str`, 40 bytes a bucket, 0.6 MB each) are left as they
+are.

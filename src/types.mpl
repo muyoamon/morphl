@@ -679,11 +679,13 @@ $decl cints $specialize P.list 0
 $decl cvals $specialize P.list proto_cv
 $decl ckey $func ($decl t 0, $decl a "", $decl b "", $decl ks cints.node, $decl ns strs.node,
                   $decl pn strs.node, $decl pv cvals.node, $decl n 0) {
-  $decl tag    t  $decl s1 a  $decl s2 b  $decl kids $alloc ks  $decl names $alloc ns
-  $decl pnames $alloc pn  $decl pvals $alloc pv  $decl num n
+  $decl tag    t  $decl s1 a  $decl s2 b  $decl kids ks  $decl names ns
+  $decl pnames pn  $decl pvals pv  $decl num n
 }
 $decl proto_ckey $call ckey (0, "", "", cints.nil, strs.nil, strs.nil, cvals.nil, 0)
-$decl cent       $func ($decl k proto_ckey, $decl c 0) { $decl key k  $decl cid c }
+// The key is boxed so that a bucket, a list node held inline in `ctable`'s array, is a word or
+// two and not the whole key: 16,381 empty buckets were 1.6 MB.
+$decl cent       $func ($decl k proto_ckey, $decl c 0) { $decl key $alloc k  $decl cid c }
 $decl proto_cent $call cent (proto_ckey, 0)
 $decl cents      $specialize P.list proto_cent
 
@@ -774,16 +776,13 @@ $decl ckey_hash $func ($decl k proto_ckey)
                   $call key_go (k.s2, 0, $call key_go (k.s1, 0, $call kmix (k.tag, k.num)))))))
 
 // A key no class keeps, given back: each constructor builds its lists for the key alone, so
-// the cells and the storage boxing them are the key's (a class hit is most keys).
+// the cells are the key's (a class hit is most keys). Each list's first cell is the key's
+// own, held inline: the key is boxed once, by `cent`, and only when it makes a class.
 $decl key_free $func ($decl k proto_ckey) {
   $decl a   $call cints.free ($call cints.val (k.kids))
   $decl b   $call strs.free ($call strs.val (k.names))
   $decl c   $call strs.free ($call strs.val (k.pnames))
   $decl d   $call cvals.free ($call cvals.val (k.pvals))
-  $decl e   $call raw_free ($call box_ptr (k.kids))
-  $decl f   $call raw_free ($call box_ptr (k.names))
-  $decl g   $call raw_free ($call box_ptr (k.pnames))
-  $decl h   $call raw_free ($call box_ptr (k.pvals))
   $decl ret ()
 }.ret
 // The class of a key, made if it is new. `ok` false — a child was not interned — gives -1.
@@ -2100,8 +2099,10 @@ $decl occurs $func ($decl t proto_ty, $decl i 0)
   $case t false
 ))
 
-// A class-keyed table of types (`cid` to type): `bot_in`, `unroll` and `canon` below.
-$decl cnent       $func ($decl c 0, $decl t proto_ty) { $decl cid c  $decl ty t }
+// A class-keyed table of types (`cid` to type): `bot_in`, `unroll` and `canon` below. The type
+// is boxed, here and in `vnent` and `xent`, for `cent`'s reason: each table is 16,381 buckets
+// and few hold anything, and a bucket held a whole type inline (2 MB a table, 3.6 for `vntable`).
+$decl cnent       $func ($decl c 0, $decl t proto_ty) { $decl cid c  $decl ty $alloc t }
 $decl proto_cnent $call cnent (0, t_bot)
 $decl cnents      $specialize P.list proto_cnent
 $decl cn_scan $func ($decl xs cnents.node, $decl c 0) $match xs (
@@ -2659,7 +2660,7 @@ $decl untable $call array (nbuckets, cnents.node)
 // it every unrolling of one was rebuilt, and a library template specialised at a type with
 // derived members (`std/derive_test`, a `$derive` over a union in a list) took 4 GB.
 $decl vnent       $func ($decl c 0, $decl k proto_ty, $decl t proto_ty) {
-  $decl cid c  $decl key k  $decl ty t
+  $decl cid c  $decl key $alloc k  $decl ty $alloc t
 }
 $decl proto_vnent $call vnent (0, t_bot, t_bot)
 $decl vnents      $specialize P.list proto_vnent
@@ -4230,7 +4231,7 @@ $fwd restrict_at
 // 1,042 MB self-emit (PERF.md). It is a function of the two types' classes, as a rendering
 // is (`sort_key`), so each pair is narrowed once and kept, in a table like `rtable`.
 $decl xent       $func ($decl a 0, $decl b 0, $decl t proto_ty)
-  { $decl ca a  $decl cb b  $decl ty t }
+  { $decl ca a  $decl cb b  $decl ty $alloc t }
 $decl proto_xent $call xent (0, 0, t_bot)
 $decl xents      $specialize P.list proto_xent
 $decl xt_scan $func ($decl xs xents.node, $decl a 0, $decl b 0) $match xs (
